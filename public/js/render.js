@@ -1,0 +1,1277 @@
+// Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
+// for day/night, additive lights, weather, then readable overlays on top.
+import { cam, P, Pc, depthKey, onScreenX, ZMAX } from './cam.js';
+export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; }
+import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS } from './world.js';
+import { tele } from './telemetry.js';
+import * as A from './art.js';
+import { t as tr, nameOf } from './i18n.js';
+import * as Life from './moments.js';
+import * as Gs from './guests.js';
+import { lensWanted, recent, culprit } from './insight.js';
+import { fmtBytes } from './telemetry.js';
+import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
+
+export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
+export const hover = { x: -1, y: -1, item: null };
+
+let groundTex = null, groundKey = '';
+let vignette = null, vigKey = '';
+const stars = [];
+const clouds = [];
+(function seed() {
+  const r = mulberry(99);
+  for (let i = 0; i < 90; i++) stars.push([r(), r() * 0.6, r() * 6, 0.4 + r() * 0.8]);
+  for (let i = 0; i < 9; i++) clouds.push({ x: r() * 140 - 20, y: 0.08 + r() * 0.32, s: 0.7 + r() * 0.9, sp: 0.4 + r() * 0.6, seed: (r() * 100) | 0 });
+})();
+
+// ------------------------------------------------------------------ sky
+function skyCols(d) {
+  const SKY = theme.sky;
+  for (let i = 0; i < SKY.length - 1; i++) {
+    const a = SKY[i], b = SKY[i + 1];
+    if (d >= a[0] && d <= b[0]) { const u = smooth((d - a[0]) / (b[0] - a[0])); return [mixHex(a[1], b[1], u), mixHex(a[2], b[2], u)]; }
+  }
+  return [theme.sky[0][1], theme.sky[0][2]];
+}
+function horizonY() { return cam.groundY - ZMAX * cam.k * cam.depthF - 6; }
+Life.setHorizon(horizonY);
+
+function drawSky(ctx) {
+  const [top, bot] = skyCols(S.day);
+  const hy = horizonY();
+  const g = ctx.createLinearGradient(0, 0, 0, hy + 10);
+  g.addColorStop(0, top); g.addColorStop(1, bot);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, hy + 12);
+  const sunU = (S.day - 0.22) / 0.62;
+  if (sunU > -0.05 && sunU < 1.05) {
+    const sx = cam.W * (0.08 + sunU * 0.84), sy = hy - Math.sin(clamp(sunU) * Math.PI) * hy * 0.75 + hy * 0.12;
+    A.drawGlow(ctx, sx, sy, hy * 0.55, PAL.peach, 0.45);
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(sx, sy, Math.max(6, hy * 0.07), 0, TAU); ctx.fill();
+  }
+}
+// drawn after the night grade so they stay bright; kept to the upper sky
+function drawNightSky(ctx, t, night) {
+  if (night < 0.05) return;
+  const hy = horizonY();
+  for (const [x, y, ph, s] of stars) {
+    const a = night * (0.5 + 0.5 * Math.sin(t * 1.5 + ph)) * 0.75;
+    ctx.fillStyle = alpha(PAL.cream, a);
+    ctx.fillRect(x * cam.W, y * hy * 0.8, s * 1.4, s * 1.4);
+  }
+  const aur = night * clamp(tele.s.gpu * 1.3);
+  if (aur > 0.04) {
+    for (let b = 0; b < 3; b++) {
+      ctx.beginPath();
+      const yb = hy * (0.14 + b * 0.07);
+      for (let x = 0; x <= cam.W; x += 24) {
+        const y = yb + Math.sin(x * 0.006 + t * 0.4 + b) * hy * 0.05 + noise1(x * 0.01 + t * 0.2, b) * hy * 0.035;
+        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = alpha([PAL.core, PAL.lavender, PAL.sage][b], aur * 0.28);
+      ctx.lineWidth = hy * 0.06; ctx.stroke();
+    }
+  }
+  const sunU = (S.day - 0.22) / 0.62;
+  if (sunU > -0.05 && sunU < 1.05) return;
+  const mu = ((S.day + 1 - 0.84) % 1) / 0.38;
+  const mx = cam.W * (0.1 + mu * 0.8), my = hy * 0.22 + Math.abs(mu - 0.5) * hy * 0.4;
+  const r = Math.max(5, hy * 0.055);
+  A.drawGlow(ctx, mx, my, hy * 0.35, PAL.mist, 0.3 * night);
+  // crescent: outer half-disc plus an inner half-ellipse on the same side
+  ctx.fillStyle = PAL.cream;
+  ctx.beginPath();
+  ctx.arc(mx, my, r, -Math.PI / 2, Math.PI / 2, true);
+  ctx.ellipse(mx, my, r * 0.45, r, 0, Math.PI / 2, -Math.PI / 2, false);
+  ctx.closePath(); ctx.fill();
+}
+
+// one multiply pass grades the whole opaque scene: night blue, dusk warmth, overcast grey
+function gradeColor(night, dusk, cloud) {
+  const c = [255, 255, 255];
+  const mul = (rgb, t) => { for (let i = 0; i < 3; i++) c[i] *= 1 - t + (t * rgb[i]) / 255; };
+  const n = theme.night;
+  mul(n, night * n[3]);
+  mul([255, 208, 186], dusk * 0.42);
+  mul([212, 212, 226], Math.max(0, cloud - 0.5) * 1.0);
+  return c;
+}
+
+function cloudSprite(seed) {
+  return A.sprite('cloud:' + (seed % 5), 7, 2.4, (g) => {
+    const r = mulberry(seed);
+    for (let i = 0; i < 7; i++) {
+      const x = (i - 3) * 0.85 + (r() - 0.5) * 0.4, y = -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, rad = 0.7 + r() * 0.5;
+      const gr = g.createRadialGradient(x - 0.2, y - 0.3, 0.1, x, y, rad);
+      gr.addColorStop(0, alpha(PAL.cream, 0.95)); gr.addColorStop(1, alpha(PAL.haze, 0));
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, TAU); g.fill();
+    }
+  });
+}
+function drawClouds(ctx, dt, t) {
+  const hy = horizonY();
+  const w = S.weather;
+  for (const c of clouds) {
+    c.x += dt * c.sp * (0.4 + w.wind);
+    if (c.x > 125) c.x = -25;
+    const show = c.seed % 10 < 3 + w.cloud * 7;
+    if (!show) continue;
+    if (cam.view === 'side') {
+      const par = cam.showcase ? (c.x - cam.camX * 0.3) : c.x;
+      const sx = ((par + 20) / 140) * (cam.W + 300) - 150;
+      const sy = c.y * hy;
+      const s = cloudSprite(c.seed);
+      ctx.globalAlpha = 0.55 + w.cloud * 0.35;
+      A.blit(ctx, s, sx, sy + s.ay * 0.4, c.s * clamp(hy / (cam.ks * 6), 0.6, 1.6));
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+function drawCloudShadows(ctx) {
+  if (cam.view !== 'top') return;
+  const w = S.weather;
+  for (const c of clouds) {
+    if (c.seed % 10 >= 3 + w.cloud * 7) continue;
+    const sx = cam.W * (0.15 + ((c.seed * 37) % 70) / 100);
+    const sy = ((c.x + 20) / 140) * (cam.H + 200) - 100;
+    const r = cam.W * 0.35 * c.s;
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(1, 0.6);
+    const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    gr.addColorStop(0, 'rgba(59,46,69,0.13)'); gr.addColorStop(1, 'rgba(59,46,69,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ------------------------------------------------------------------ distant hills (side view)
+const HILLS = [
+  { par: 0.15, h: 0.95, col: 'hill1', amp: 0.55, f: 0.05, seed: 1 },
+  { par: 0.3, h: 0.7, col: 'hill2', amp: 0.4, f: 0.08, seed: 2 },
+  { par: 0.55, h: 0.42, col: 'hill3', amp: 0.3, f: 0.13, seed: 3 },
+];
+function drawHills(ctx) {
+  const hy = horizonY();
+  const span = cam.W;
+  const dl = 0.8;
+  for (const L of HILLS) {
+    const off = cam.showcase ? (cam.camX - 50) * cam.k * L.par : 0;
+    ctx.beginPath(); ctx.moveTo(0, cam.H);
+    for (let x = -10; x <= span + 10; x += 14) {
+      const wx = (x + off) / cam.k;
+      const n = noise1(wx * L.f, L.seed) * 0.6 + noise1(wx * L.f * 2.7, L.seed + 9) * 0.3;
+      const y = hy + 4 - (L.h + n * L.amp) * Math.min(cam.H * 0.32, hy * 0.75) * 0.6;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(span + 10, cam.H); ctx.closePath();
+    const g = ctx.createLinearGradient(0, hy - cam.H * 0.25, 0, hy + 6);
+    g.addColorStop(0, PAL[L.col]); g.addColorStop(1, mixHex(PAL[L.col], PAL.haze, 0.4 * dl));
+    ctx.fillStyle = g; ctx.fill();
+  }
+  // far tree line
+  const off = cam.showcase ? (cam.camX - 50) * cam.k * 0.8 : 0;
+  ctx.fillStyle = PAL.treeline;
+  ctx.beginPath(); ctx.moveTo(0, hy + 8);
+  for (let x = 0; x <= cam.W + 8; x += 6) {
+    const wx = (x + off) * 0.11;
+    ctx.lineTo(x, hy + 4 - Math.abs(Math.sin(wx)) * 5 - noise1(wx * 0.3, 4) * 3);
+  }
+  ctx.lineTo(cam.W + 8, hy + 8); ctx.closePath(); ctx.fill();
+}
+
+// ------------------------------------------------------------------ ground
+function buildGroundTex() {
+  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + PAL.grass;
+  if (groundKey === key) return;
+  groundKey = key;
+  groundTex = document.createElement('canvas');
+  groundTex.width = Math.round(cam.W * cam.dpr); groundTex.height = Math.round(cam.H * cam.dpr);
+  const g = groundTex.getContext('2d');
+  g.scale(cam.dpr, cam.dpr);
+  const r = mulberry(7);
+  if (cam.view === 'side') {
+    const hy = horizonY();
+    const gr = g.createLinearGradient(0, hy, 0, cam.H);
+    gr.addColorStop(0, PAL.groundFar); gr.addColorStop(0.35, PAL.grass); gr.addColorStop(1, PAL.groundNear);
+    g.fillStyle = gr; g.fillRect(0, hy, cam.W, cam.H - hy);
+    const n = (cam.W * (cam.H - hy)) / 90;
+    for (let i = 0; i < n; i++) {
+      const y = hy + Math.pow(r(), 0.8) * (cam.H - hy);
+      const dep = (y - hy) / (cam.H - hy);
+      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.12 + r() * 0.12);
+      g.beginPath(); g.ellipse(r() * cam.W, y, (2 + r() * 6) * (0.4 + dep), (0.8 + r()) * (0.4 + dep), 0, 0, TAU); g.fill();
+    }
+    // grass tufts
+    g.strokeStyle = alpha(PAL.grass3, 0.5); g.lineWidth = 1;
+    for (let i = 0; i < cam.W / 5; i++) {
+      const x = r() * cam.W, y = hy + 8 + r() * (cam.H - hy - 8), h = 2 + r() * 4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
+    }
+  } else {
+    const gr = g.createLinearGradient(0, 0, 0, cam.H);
+    gr.addColorStop(0, PAL.topFar); gr.addColorStop(0.25, PAL.topMid); gr.addColorStop(1, PAL.grass);
+    g.fillStyle = gr; g.fillRect(0, 0, cam.W, cam.H);
+    for (let i = 0; i < (cam.W * cam.H) / 70; i++) {
+      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.1 + r() * 0.12);
+      g.beginPath(); g.ellipse(r() * cam.W, r() * cam.H, 2 + r() * 7, 1 + r() * 3, r() * 3, 0, TAU); g.fill();
+    }
+    g.strokeStyle = alpha(PAL.grass3, 0.45); g.lineWidth = 1;
+    for (let i = 0; i < (cam.W * cam.H) / 400; i++) {
+      const x = r() * cam.W, y = r() * cam.H, h = 2 + r() * 3;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
+    }
+  }
+}
+
+let backdrop = null, backdropKey = '';
+let fore = null, foreKey = '', foreTop = 0, backTop = 0;
+function blitRows(ctx, c, y0) {
+  const y = Math.max(0, Math.floor(y0));
+  if (y >= cam.H) return;
+  ctx.drawImage(c, 0, y * cam.dpr, c.width, c.height - y * cam.dpr, 0, y, cam.W, cam.H - y);
+}
+// lowest screen y any baked sprite can reach upward (sprites extend above their feet)
+function layerTop(layer) {
+  let top = cam.H;
+  for (const o of decor) {
+    if (staticLayer(o) !== layer) continue;
+    const h = o.kind === 'tree' ? ({ pine: 4.6, cypress: 5.4, willow: 4.8 }[o.type] || 4.3) * o.size : 1.4;
+    top = Math.min(top, P(o.x, o.z, 0)[1] - h * cam.ks - 4);
+  }
+  return top;
+}
+// Scenery away from the road is baked once (per size) into a back layer and a
+// foreground layer; only the scenery near the action is drawn (and sways) live.
+function staticLayer(o) {
+  if (cam.showcase || o.grove || o.kind === 'lamp' || o.kind === 'prop') return null;
+  if (cam.view === 'side') return o.z <= -6 ? 'fore' : (o.z >= 1.2 || o.kind !== 'tree') ? 'back' : null;
+  return Math.abs(o.z) >= 1.2 || o.kind !== 'tree' ? 'back' : null;
+}
+function drawDecorStatic(ctx, o) {
+  const p = Pc(o.x, o.z, 0);
+  if (o.kind === 'tree') {
+    const tr = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+    A.blit(ctx, tr, p[0], p[1]); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks + 2);
+  } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
+  else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);
+  else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1]);
+}
+function bakeDecor(ctx, layer) {
+  const list = decor.filter((o) => staticLayer(o) === layer).sort((a, b) => depthKey(a.x, a.z) - depthKey(b.x, b.z));
+  for (const o of list) drawDecorStatic(ctx, o);
+}
+function drawForeground(ctx) {
+  if (cam.showcase || cam.view !== 'side') return;
+  const key = groundKey + '|' + cam.camX.toFixed(1);
+  if (key !== foreKey) {
+    foreKey = key;
+    fore = fore || document.createElement('canvas');
+    fore.width = Math.round(cam.W * cam.dpr); fore.height = Math.round(cam.H * cam.dpr);
+    const f = fore.getContext('2d');
+    f.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+    f.clearRect(0, 0, cam.W, cam.H);
+    bakeDecor(f, 'fore');
+    foreTop = layerTop('fore');
+  }
+  blitRows(ctx, fore, foreTop);
+}
+function drawBackdrop(ctx) {
+  // showcase pans constantly: draw live; strips: cache the static ground once
+  if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); return; }
+  const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '');
+  if (key !== backdropKey) {
+    backdropKey = key;
+    backdrop = backdrop || document.createElement('canvas');
+    backdrop.width = Math.round(cam.W * cam.dpr); backdrop.height = Math.round(cam.H * cam.dpr);
+    const b = backdrop.getContext('2d');
+    b.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+    b.clearRect(0, 0, cam.W, cam.H);
+    if (cam.view === 'side') drawHills(b);
+    b.drawImage(groundTex, 0, 0, cam.W, cam.H);
+    drawRoad(b);
+    bakeDecor(b, 'back');
+    backTop = cam.view === 'side' ? Math.min(layerTop('back'), horizonY() - Math.min(cam.H * 0.32, horizonY() * 0.75) * 0.95) : 0;
+  }
+  blitRows(ctx, backdrop, backTop);
+}
+
+function groundPoly(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach(([x, z], i) => { const p = P(x, z, 0); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+  ctx.closePath();
+}
+const pebbles = (() => { const r = mulberry(5); const a = []; for (let i = 0; i < 140; i++) a.push([5 + r() * 90, (r() - 0.5) * 1.6, r()]); return a; })();
+function drawRoad(ctx) {
+  const pts = [], pts2 = [];
+  for (let x = 3; x <= 95; x += 1.5) { pts.push([x, roadZ(x) + 0.95]); pts2.push([x, roadZ(x) - 0.95]); }
+  const poly = pts.concat(pts2.reverse());
+  groundPoly(ctx, poly);
+  ctx.fillStyle = PAL.road; ctx.fill();
+  ctx.strokeStyle = alpha(PAL.road2, 0.9); ctx.lineWidth = Math.max(1, cam.ks * 0.08); ctx.stroke();
+  // wheel ruts + pebbles
+  ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
+  for (const off of [-0.35, 0.35]) {
+    ctx.beginPath();
+    for (let x = 3; x <= 95; x += 2) { const p = P(x, roadZ(x) + off, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); }
+    ctx.stroke();
+  }
+  for (const [x, z, s] of pebbles) {
+    const p = P(x, roadZ(x) + z, 0);
+    ctx.fillStyle = s < 0.5 ? alpha(PAL.road2, 0.8) : alpha(PAL.cream, 0.6);
+    ctx.fillRect(p[0], p[1], 1 + s * 1.5, 1);
+  }
+  // castle courtyard + plaza
+  ctx.save();
+  const c = P(CORE_X + 2, 0, 0);
+  ctx.translate(c[0], c[1]);
+  ctx.scale(1, cam.view === 'side' ? cam.depthF * 1.2 : cam.kz / cam.k * 0.5);
+  ctx.fillStyle = alpha(PAL.road, 0.9);
+  ctx.beginPath(); ctx.arc(0, 0, 6 * cam.k, 0, TAU); ctx.fill();
+  ctx.restore();
+  // mine track
+  ctx.strokeStyle = alpha(PAL.woodDark, 0.6); ctx.lineWidth = Math.max(1, cam.ks * 0.06);
+  for (const off of [-0.25, 0.25]) {
+    ctx.beginPath();
+    const a = P(SITES.stonepile.x + 0.5, SITES.mine.z - 0.9 + off, 0); ctx.moveTo(a[0], a[1]);
+    const b = P(SITES.mine.x, SITES.mine.z - 0.9 + off, 0); ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+  }
+}
+
+function drawField(ctx, f, t) {
+  const poly = [[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]];
+  groundPoly(ctx, poly);
+  ctx.fillStyle = mixHex(PAL.dirt, PAL.grass2, 0.25); ctx.fill();
+  ctx.strokeStyle = alpha(PAL.wood2, 0.5); ctx.lineWidth = 1; ctx.stroke();
+  const wind = S.weather.wind;
+  const rows = 6;
+  for (let r = 0; r < rows; r++) {
+    const z = lerp(f.z1 + 0.25, f.z0 - 0.25, r / (rows - 1));
+    ctx.beginPath();
+    for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.28) {
+      const p = P(x, z, 0);
+      const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
+      const sway = Math.sin(t * 2 + x * 0.8 + r) * (1.5 + wind * 2.5);
+      ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + sway, p[1] - h);
+    }
+    ctx.strokeStyle = r % 2 ? PAL.wheat : PAL.wheat2;
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = Math.max(1, cam.ks * 0.07); ctx.stroke();
+    // grain heads
+    ctx.fillStyle = PAL.wheatHead;
+    ctx.beginPath();
+    for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.56) {
+      const p = P(x, z, 0);
+      const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
+      const sway = Math.sin(t * 2 + x * 0.8 + r) * (1.5 + wind * 2.5);
+      ctx.rect(p[0] + sway - 1, p[1] - h - 1.5, 2, 3);
+    }
+    ctx.fill();
+  }
+}
+
+// ------------------------------------------------------------------ pond with ducks (pure ambience)
+const POND = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
+const ducks = [{ ph: 0, sp: 0.09, r: 0.62 }, { ph: 2.4, sp: 0.07, r: 0.45 }, { ph: 4.1, sp: 0.11, r: 0.55, baby: true }];
+function pondPts(rx, rz, n = 28) {
+  const pts = [];
+  for (let i = 0; i < n; i++) { const a = (i / n) * TAU; pts.push([POND.x + Math.cos(a) * rx * (1 + 0.06 * Math.sin(a * 3)), POND.z + Math.sin(a) * rz]); }
+  return pts;
+}
+function drawPond(ctx, t) {
+  if (!onScreenX(POND.x, 4)) return;
+  groundPoly(ctx, pondPts(POND.rx + 0.25, POND.rz + 0.2));
+  ctx.fillStyle = PAL.dirt; ctx.fill();
+  groundPoly(ctx, pondPts(POND.rx, POND.rz));
+  const c = P(POND.x, POND.z, 0);
+  const g = ctx.createRadialGradient(c[0], c[1], 1, c[0], c[1], POND.rx * cam.k);
+  g.addColorStop(0, PAL.waterDeep); g.addColorStop(1, PAL.water);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.save(); ctx.clip();
+  // drifting shimmer
+  ctx.strokeStyle = 'rgba(255,250,240,0.55)'; ctx.lineWidth = 1;
+  for (let i = 0; i < 9; i++) {
+    const u = (i * 0.37 + t * 0.03) % 1;
+    const q = P(POND.x - POND.rx + u * POND.rx * 2, POND.z + Math.sin(i * 2.3) * POND.rz * 0.6, 0);
+    const w = cam.ks * (0.25 + 0.2 * Math.sin(t * 1.3 + i));
+    ctx.beginPath(); ctx.moveTo(q[0] - w, q[1]); ctx.lineTo(q[0] + w, q[1]); ctx.stroke();
+  }
+  // rain rings
+  if (S.weather.rain > 0.2) {
+    for (let i = 0; i < 6; i++) {
+      const u = (t * 0.9 + i * 0.173) % 1;
+      const q = P(POND.x + Math.sin(i * 7.1) * POND.rx * 0.7, POND.z + Math.cos(i * 3.3) * POND.rz * 0.6, 0);
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - u) * S.weather.rain})`;
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], cam.ks * 0.5 * u, cam.ks * 0.5 * u * (cam.view === 'side' ? 0.3 : 0.6), 0, 0, TAU); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // lily pads
+  for (const [dx, dz, r] of [[-1.6, 0.3, 0.32], [1.4, -0.4, 0.26], [0.9, 0.6, 0.2]]) {
+    const q = P(POND.x + dx, POND.z + dz, 0);
+    ctx.fillStyle = PAL.moss;
+    ctx.beginPath(); ctx.ellipse(q[0], q[1], cam.ks * r, cam.ks * r * (cam.view === 'side' ? 0.35 : 0.65), 0, 0.3, TAU - 0.1); ctx.fill();
+  }
+  // ducks paddling in loops, with a wake
+  for (const d of ducks) {
+    const a = d.ph + t * d.sp * TAU;
+    const x = POND.x + Math.cos(a) * POND.rx * d.r, z = POND.z + Math.sin(a) * POND.rz * d.r;
+    const q = P(x, z, 0);
+    const dir = cam.view === 'side' ? (-Math.sin(a) >= 0 ? 1 : -1) : (Math.cos(a) >= 0 ? -1 : 1);
+    const s = cam.ks * (d.baby ? 0.22 : 0.34);
+    const bob = Math.sin(t * 3 + d.ph) * s * 0.06;
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(q[0] - dir * s * 1.0, q[1] + 1); ctx.lineTo(q[0] - dir * s * 2.2, q[1] + s * 0.35); ctx.moveTo(q[0] - dir * s * 1.0, q[1] + 1); ctx.lineTo(q[0] - dir * s * 2.2, q[1] - s * 0.15); ctx.stroke();
+    ctx.fillStyle = d.baby ? PAL.wheatHead : PAL.cream;
+    ctx.beginPath(); ctx.ellipse(q[0], q[1] - s * 0.35 + bob, s, s * 0.5, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(q[0] + dir * s * 0.75, q[1] - s * 0.95 + bob, s * 0.38, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.ember; ctx.beginPath(); ctx.moveTo(q[0] + dir * s * 1.05, q[1] - s * 0.98 + bob); ctx.lineTo(q[0] + dir * s * 1.45, q[1] - s * 0.88 + bob); ctx.lineTo(q[0] + dir * s * 1.05, q[1] - s * 0.8 + bob); ctx.fill();
+    ctx.fillStyle = PAL.ink; ctx.fillRect(q[0] + dir * s * 0.85, q[1] - s * 1.05 + bob, 1.2, 1.2);
+  }
+}
+
+// ------------------------------------------------------------------ scene graph
+let items = [];
+function add(x, z, fn, bias = 0) { items.push({ k: depthKey(x, z) + bias, fn }); }
+function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kind, ref, label }); }
+
+function spriteHit(s, sx, sy, kind, ref, label) { hit(sx - s.ax, sy - s.ay, sx - s.ax + s.w, sy, kind, ref, label); }
+function isHover(ref) { return hover.item && hover.item.ref === ref; }
+function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(1, cam.view === 'side' ? 0.3 : 0.55);
+  ctx.strokeStyle = alpha(col, 0.55 + 0.35 * Math.sin(t * 5)); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.restore();
+}
+
+const lights = [];
+const archers = [];
+function light(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a]); }
+
+function treeItem(o, t) {
+  if (!onScreenX(o.x)) return;
+  add(o.x, o.z, (ctx) => {
+    const p = Pc(o.x, o.z, 0);
+    if (o.grove) {
+      if (o.fall > 0 && o.fall < 1) {
+        // falling tree
+        const tk = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+        ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((o.fallDir || 1) * smooth(o.fall) * 1.45);
+        ctx.globalAlpha = 1 - smooth(Math.max(0, o.fall - 0.6) / 0.4);
+        A.blit(ctx, tk, 0, 0); A.blit(ctx, cn, 0, -tk.meta.h * cam.ks + 2);
+        ctx.restore(); ctx.globalAlpha = 1;
+        return;
+      }
+      if (o.growth < 1) {
+        // stump + sapling growing back
+        ctx.fillStyle = PAL.wood2; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 2, cam.ks * 0.25, cam.ks * 0.12, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = PAL.road; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 3, cam.ks * 0.18, cam.ks * 0.07, 0, 0, TAU); ctx.fill();
+        if (o.growth > 0.15) {
+          const g = o.growth;
+          const tk = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+          const sc = 0.25 + g * 0.75;
+          A.blit(ctx, tk, p[0] + cam.ks * 0.6, p[1], sc); A.blit(ctx, cn, p[0] + cam.ks * 0.6, p[1] - tk.meta.h * cam.ks * sc + 2, sc);
+        }
+        return;
+      }
+    }
+    const tk = A.trunkSprite(o.type, o.size, o.seed);
+    const cn = A.canopySprite(o.type, o.size, o.seed);
+    A.blit(ctx, tk, p[0], p[1]);
+    const sway = Math.sin(t * (0.9 + (o.seed % 7) * 0.05) + o.seed) * (0.6 + S.weather.wind * 1.8) * cam.ks * 0.06;
+    ctx.save();
+    ctx.translate(p[0], p[1] - tk.meta.h * cam.ks + 2);
+    ctx.transform(1, 0, sway * 0.02, 1, 0, 0);
+    A.blit(ctx, cn, sway, 0);
+    ctx.restore();
+    if (o.grove) spriteHit(cn, p[0], p[1], 'lumber', 'lumber', tr('lbl.grove'));
+  });
+}
+
+// ------------------------------------------------------------------ kingdom projects in the world
+const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], library: [4, 4], observatory: [3.2, 4.6], spire: [1.8, 1.6] };
+const builder = { cloth: 'mustard', cloth2: 'cream', skin: PAL.skin2, hair: '#6b4a3a', hat: 'cap', capc: 'coral', tool: 'hammer', facing: 1, phase: 0, seed: 23, moving: false, h: 1, role: 'builder' };
+function projectItems(t, night) {
+  const sitesShown = (S.rank ?? 0) >= 3;
+  for (const pj of PROJECTS) {
+    const lvl = projLvl(pj.k), building = S.build && S.build.k === pj.k;
+    if (pj.k === 'keep') {
+      // scaffolding climbs behind the keep while a new spire goes up
+      if (building) add(CORE_X - 1.2, 1.4, (ctx) => { const p = Pc(CORE_X - 1.2, 1.4, 0), s = A.scaffoldSprite(1.6, 9, S.build.t / S.build.total); A.blit(ctx, s, p[0], p[1]); }, -0.6);
+      continue;
+    }
+    if (!onScreenX(pj.x, 6)) continue;
+    if (!lvl && !building && !sitesShown) continue;
+    const spots = pj.k === 'wards' ? [[pj.x, 1.9], [pj.x, -1.9]] : [[pj.x, pj.z]];
+    for (const [x, z] of spots) add(x, z, (ctx) => {
+      const p = Pc(x, z, 0);
+      const label = tr('proj.' + pj.k);
+      if (building) {
+        const u = S.build.t / S.build.total, [w, h] = SCAFF[pj.k];
+        const s = A.scaffoldSprite(w, h, u);
+        // an upgrade keeps the building standing; the spire grows a floor on top
+        let oy = 0;
+        if (lvl) { const b = A.projectSprite(pj.k, lvl); A.blit(ctx, b, p[0], p[1]); if (pj.k === 'spire') oy = b.meta.top * cam.ks; }
+        ctx.globalAlpha = lvl && pj.k !== 'spire' ? 0.8 : 1; A.blit(ctx, s, p[0], p[1] + oy); ctx.globalAlpha = 1;
+        builder.action = true; builder.actT = t; builder.facing = 1;
+        A.drawPerson(ctx, p[0] - (w / 2 + 0.4) * cam.ks, p[1], cam.ks * 0.95, builder, t);
+        hpBar(ctx, p[0], p[1] + oy - (h + 0.9) * cam.ks, cam.ks * Math.min(w, 3), u, PAL.gold);
+        spriteHit(s, p[0], p[1], 'project', pj.k, label);
+        return;
+      }
+      if (!lvl) {
+        const s = A.siteSprite();
+        A.blit(ctx, s, p[0], p[1]);
+        if (canAfford(projCost(pj)) && !S.build) hoverRing(ctx, p[0], p[1], cam.ks * 1.2, PAL.gold, t);
+        hit(p[0] - cam.ks * 1.3, p[1] - cam.ks * 1.2, p[0] + cam.ks * 1.3, p[1] + cam.ks * 0.4, 'project', pj.k, label);
+        return;
+      }
+      const s = A.projectSprite(pj.k, lvl), m = s.meta;
+      A.blit(ctx, s, p[0], p[1]);
+      spriteHit(s, p[0], p[1], 'project', pj.k, label);
+      if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
+      for (const [lx, ly] of m.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.6, PAL.emberHot, night * 0.85);
+      if (pj.k === 'fountain') {
+        // three arcs of water and a shimmer in the basin
+        const [sx, sy] = m.spout;
+        ctx.strokeStyle = alpha(PAL.water, 0.85); ctx.lineWidth = Math.max(1, cam.ks * 0.07);
+        for (const d of [-1, 0, 1]) {
+          const ph = (t * 1.6 + d) % 1;
+          ctx.beginPath(); ctx.moveTo(p[0] + sx * cam.ks, p[1] + sy * cam.ks);
+          ctx.quadraticCurveTo(p[0] + (sx + d * 0.5) * cam.ks, p[1] + (sy - 0.5) * cam.ks, p[0] + (sx + d * 0.95) * cam.ks, p[1] + (m.basin[1] - 0.05) * cam.ks); ctx.stroke();
+          ctx.fillStyle = alpha(PAL.cream, 0.8 * (1 - ph)); ctx.beginPath(); ctx.arc(p[0] + (sx + d * 0.95) * cam.ks, p[1] + m.basin[1] * cam.ks, cam.ks * 0.1 * (1 + ph), 0, TAU); ctx.fill();
+        }
+        if (m.gem) light(p[0] + m.gem[0] * cam.ks, p[1] + m.gem[1] * cam.ks, cam.ks * 1.3, PAL.core, 0.3 + night * 0.5);
+      } else if (pj.k === 'wards') {
+        light(p[0] + m.glow[0] * cam.ks, p[1] + m.glow[1] * cam.ks, cam.ks * 1.4, PAL.core, 0.25 + night * 0.5 + (live.enemies.some((e) => e.hp > 0 && e.x < GATE_X + 9) ? 0.4 : 0));
+      } else if (pj.k === 'bell') {
+        // the bell swings for a while when a wave is sighted
+        const sw = live.bellT > 0 ? Math.sin(t * 9) * 0.5 * Math.min(1, live.bellT) : 0;
+        const [bx, by] = m.bell;
+        ctx.save(); ctx.translate(p[0] + bx * cam.ks, p[1] + (by - 0.25) * cam.ks); ctx.rotate(sw);
+        ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.moveTo(-cam.ks * 0.28, cam.ks * 0.55); ctx.quadraticCurveTo(-cam.ks * 0.24, 0, 0, 0); ctx.quadraticCurveTo(cam.ks * 0.24, 0, cam.ks * 0.28, cam.ks * 0.55); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        light(p[0] + m.clock[0] * cam.ks, p[1] + m.clock[1] * cam.ks, cam.ks * 1.2, PAL.emberHot, night * 0.6);
+      } else if (pj.k === 'spire' && m.crown) {
+        light(p[0] + m.crown[0] * cam.ks, p[1] + m.crown[1] * cam.ks, cam.ks * (3 + Math.sin(t * 1.5)), PAL.core, 0.5 + night * 0.5);
+      } else if (pj.k === 'observatory') {
+        light(p[0] + m.slit[0] * cam.ks, p[1] + m.slit[1] * cam.ks, cam.ks * 1.4, PAL.lavender, night * 0.9);
+      }
+    });
+  }
+}
+
+function collect(t) {
+  items = [];
+  hits.length = 0;
+  lights.length = 0;
+  const night = 1 - daylight();
+  const top = cam.view === 'top';
+  projectItems(t, night);
+  Life.collectLife({ add, light, hit, hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
+  Gs.collectGuests({ add, light, hit }, t, night);
+  // decor
+  for (const o of decor) {
+    if (staticLayer(o)) continue;
+    if (o.kind === 'tree') { treeItem(o, t); continue; }
+    if (!onScreenX(o.x)) continue;
+    add(o.x, o.z, (ctx) => {
+      const p = P(o.x, o.z, 0);
+      if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
+      else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);
+      else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1]);
+      else if (o.kind === 'lamp') {
+        const s = A.propSprite('lamp');
+        A.blit(ctx, s, p[0], p[1]);
+        const idx = [9.5, 17.5, 26, 34, 42.5, 49].indexOf(o.x);
+        const lit = idx < live.lampsLit || (isNight() && S.day < 0.21);
+        if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 3.2, PAL.emberHot, 0.8 * Math.max(night, 0.2));
+      } else if (o.kind === 'prop') {
+        const s = A.propSprite(o.p);
+        const q = Pc(o.x, o.z, 0);
+        A.blit(ctx, s, q[0], q[1]);
+        if (o.p === 'logs') spriteHit(s, q[0], q[1], 'lumber', 'lumber', tr('lbl.logs'));
+        if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'quarry', tr('lbl.stones'));
+        if (o.p === 'hay' || o.p === 'well') spriteHit(s, q[0], q[1], o.p === 'hay' ? 'farm' : 'info', o.p, tr(o.p === 'hay' ? 'lbl.hay' : 'lbl.well'));
+      }
+    });
+  }
+  // castle + core + per-core braziers
+  add(CORE_X, 0.6, (ctx) => {
+    const p = Pc(CORE_X, 0.6, 0);
+    const s = A.castleSprite(1 + projLvl('keep'));
+    A.blit(ctx, s, p[0], p[1]);
+    spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'));
+    const m = s.meta;
+    // per-core braziers along the battlement: flame height = that core's load
+    const cores = tele.cores.length ? tele.cores : [tele.s.cpu];
+    const n = Math.min(16, cores.length);
+    const [bx0, bx1, by] = m.battlement;
+    for (let i = 0; i < n; i++) {
+      const u = n === 1 ? 0.5 : i / (n - 1);
+      const x = p[0] + (bx0 + (bx1 - bx0) * u) * cam.ks, y = p[1] + by * cam.ks;
+      const ld = clamp(cores[i] || 0);
+      const fh = cam.ks * (0.15 + ld * 0.65) * (1 + Math.sin(t * 13 + i * 2.1) * 0.12);
+      ctx.fillStyle = PAL.stoneDark; ctx.fillRect(x - cam.ks * 0.12, y - 1, cam.ks * 0.24, cam.ks * 0.14);
+      ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, ld);
+      ctx.beginPath(); ctx.moveTo(x - cam.ks * 0.1, y - 1); ctx.quadraticCurveTo(x - cam.ks * 0.08, y - fh * 0.6, x, y - fh); ctx.quadraticCurveTo(x + cam.ks * 0.08, y - fh * 0.6, x + cam.ks * 0.1, y - 1); ctx.fill();
+      light(x, y - fh * 0.5, cam.ks * (0.6 + ld * 1.3), PAL.ember, 0.35 + night * 0.5);
+    }
+    // Core crystal
+    const cy = p[1] + m.coreY * cam.ks;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+    A.drawCore(ctx, p[0], cy, cam.ks, t, S.core.hp / S.core.max, pulse);
+    light(p[0], cy, cam.ks * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
+    for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.6, PAL.emberHot, night * 0.8);
+    // pennants for each completed relic set fly from the battlement
+    const sets = Object.keys(RELIC_SETS).filter(setDone);
+    sets.forEach((k, i) => { const x = p[0] + (m.battlement[0] + 0.6 + i * 0.9) * cam.ks, y = p[1] + m.battlement[2] * cam.ks; A.drawBanner(ctx, x, y, cam.ks * 0.7, t + i * 1.3, { crown: PAL.gold, wild: PAL.sage, deep: PAL.peach, star: PAL.lavender }[k], 0.7); });
+    // flags flutter faster with network traffic
+    // banners grow in number and colour with the kingdom's rank
+    const rank = S.rank || 0;
+    const cols = [PAL.sky, PAL.sky, PAL.coral, PAL.mustard, PAL.lavender, PAL.gold, PAL.teal, PAL.rose];
+    // the player's heraldry (colour and emblem) when chosen, else the rank's colour
+    const bn = S.banner || {}, bcol = bn.c ? PAL[bn.c] : cols[rank], bs = cam.ks * (1 + rank * 0.08);
+    m.flagTops.forEach(([fx, fy], i) => {
+      const bx = p[0] + fx * cam.ks, by = p[1] + fy * cam.ks, sp = 0.6 + tele.s.net * 1.6;
+      A.drawBanner(ctx, bx, by, bs, t + i, bcol, sp);
+      if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
+    });
+    if (live.dimFlash > 0) light(p[0], cy, cam.ks * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
+  }, -0.5);
+  // houses
+  for (const h of S.houses) {
+    if (!onScreenX(h.x)) continue;
+    add(h.x, h.z, (ctx) => {
+      const p = Pc(h.x, h.z, 0);
+      if (h.lvl <= 0) {
+        const s = A.plotSprite();
+        A.blit(ctx, s, p[0], p[1]);
+        const sg = A.propSprite('sign');
+        A.blit(ctx, sg, p[0] - cam.ks * 0.6, p[1] + 1, 0.7);
+        const aff = canAfford(COSTS.house[0]);
+        if (aff || isHover(h)) hoverRing(ctx, p[0], p[1], cam.ks * 1.3, aff ? PAL.gold : PAL.cream, t);
+        hit(p[0] - cam.ks * 1.4, p[1] - cam.ks * 1.4, p[0] + cam.ks * 1.4, p[1] + cam.ks * 0.4, 'house', h, tr('lbl.plot'));
+        return;
+      }
+      const s = A.houseSprite(h);
+      const pop = h.flash > 0 ? 1 + Math.sin(h.flash * Math.PI) * 0.08 : 1;
+      A.blit(ctx, s, p[0], p[1], pop);
+      spriteHit(s, p[0], p[1], 'house', h, tr('lbl.cottage'));
+      if (isHover(h)) hoverRing(ctx, p[0], p[1], cam.ks * 2, PAL.cream, t);
+      const winOn = night > 0.25 || S.weather.rain > 0.5;
+      if (winOn) for (const [lx, ly] of s.meta.lights) {
+        const x = p[0] + lx * cam.ks, y = p[1] + ly * cam.ks;
+        ctx.fillStyle = alpha(PAL.emberHot, 0.85 * Math.max(night, 0.4));
+        ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.17, cam.ks * 0.2, 0, 0, TAU); ctx.fill();
+        light(x, y, cam.ks * 1.6, PAL.emberHot, Math.max(night, 0.25) * 0.9);
+      }
+    });
+  }
+  // granary (RAM sacks)
+  {
+    const g = SITES.granary;
+    add(g.x, g.z, (ctx) => {
+      const p = Pc(g.x, g.z, 0);
+      const s = A.granarySprite();
+      A.blit(ctx, s, p[0], p[1]);
+      spriteHit(s, p[0], p[1], 'farm', 'farm', tr('lbl.granary'));
+      // sacks pile up with RAM usage
+      const n = Math.round(tele.s.ram * 12);
+      for (let i = 0; i < n; i++) {
+        const col = i % 4, row = Math.floor(i / 4);
+        const x = p[0] + (2.1 + col * 0.42 - row * 0.2) * cam.ks * (top ? 0.9 : 1), y = p[1] - row * cam.ks * 0.33 + (top ? cam.ks * 0.4 : 0);
+        ctx.fillStyle = i >= 10 ? mixHex(PAL.plaster2, PAL.coral, 0.4) : PAL.plaster2;
+        ctx.beginPath(); ctx.ellipse(x, y - cam.ks * 0.18, cam.ks * 0.22, cam.ks * 0.19, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = alpha(PAL.wood2, 0.7); ctx.lineWidth = 1; ctx.stroke();
+      }
+    });
+  }
+  // windmill (CPU)
+  {
+    const m = SITES.mill;
+    add(m.x, m.z, (ctx) => {
+      const p = Pc(m.x, m.z, 0);
+      const s = A.windmillSprite();
+      A.blit(ctx, s, p[0], p[1]);
+      spriteHit(s, p[0], p[1], 'farm', 'mill', tr('lbl.mill'));
+      const hx = p[0] + s.meta.hub[0] * cam.ks, hy = p[1] + s.meta.hub[1] * cam.ks;
+      ctx.save(); ctx.translate(hx, hy);
+      if (top) ctx.scale(1, 0.75);
+      ctx.rotate(live.millAngle);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = PAL.wood2; ctx.fillRect(-cam.ks * 0.05, 0, cam.ks * 0.1, cam.ks * 2.3);
+        ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.fillRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
+        ctx.strokeStyle = alpha(PAL.wood2, 0.6); ctx.lineWidth = 1; ctx.strokeRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
+      }
+      ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, cam.ks * 0.16, 0, TAU); ctx.fill();
+      ctx.restore();
+      for (const [lx, ly] of s.meta.lights) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.4, PAL.emberHot, night * 0.7);
+    });
+  }
+  // forge (GPU)
+  {
+    const f = SITES.forge;
+    add(f.x, f.z, (ctx) => {
+      const p = Pc(f.x, f.z, 0);
+      const s = A.forgeSprite();
+      A.blit(ctx, s, p[0], p[1]);
+      spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'));
+      const g = tele.s.gpu;
+      const fx = p[0] + s.meta.fire[0] * cam.ks, fy = p[1] + s.meta.fire[1] * cam.ks;
+      const fl = 0.6 + 0.4 * Math.sin(t * 11) * Math.sin(t * 7.3);
+      ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, g);
+      ctx.beginPath(); ctx.ellipse(fx, fy, cam.ks * (0.35 + g * 0.2), cam.ks * (0.25 + g * 0.35 * fl), 0, 0, TAU); ctx.fill();
+      light(fx, fy, cam.ks * (1.5 + g * 3.5) * (0.9 + fl * 0.2), PAL.ember, 0.45 + g * 0.5);
+      const cx = p[0] + s.meta.chimney[0] * cam.ks, cy = p[1] + s.meta.chimney[1] * cam.ks;
+      light(cx, cy, cam.ks * (0.6 + g * 1.4), PAL.emberHot, 0.3 + g * 0.6);
+    });
+  }
+  // mine (Disk)
+  {
+    const m = SITES.mine;
+    add(m.x, m.z, (ctx) => {
+      const p = Pc(m.x, m.z, 0);
+      const s = A.mineSprite();
+      A.blit(ctx, s, p[0], p[1]);
+      spriteHit(s, p[0], p[1], 'quarry', 'quarry', tr('lbl.mine'));
+      const lx = p[0] + s.meta.lantern[0] * cam.ks, ly = p[1] + s.meta.lantern[1] * cam.ks;
+      ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
+      light(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
+    }, -0.2);
+  }
+  // ore carts
+  for (const c of live.carts) {
+    add(c.x, c.z, (ctx) => {
+      const p = Pc(c.x, c.z, 0);
+      const k = cam.ks;
+      ctx.fillStyle = PAL.ink; for (const dx of [-0.35, 0.35]) { ctx.beginPath(); ctx.arc(p[0] + dx * k, p[1] - k * 0.15, k * 0.15, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(p[0] - 0.6 * k, p[1] - 0.75 * k); ctx.lineTo(p[0] + 0.6 * k, p[1] - 0.75 * k); ctx.lineTo(p[0] + 0.5 * k, p[1] - 0.25 * k); ctx.lineTo(p[0] - 0.5 * k, p[1] - 0.25 * k); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = alpha(PAL.woodDark, 0.8); ctx.lineWidth = 1; ctx.stroke();
+      if (c.load) { ctx.fillStyle = PAL.stone2; for (const [dx, dy] of [[-0.25, 0], [0.1, -0.05], [0.3, 0.02], [-0.05, -0.15]]) { ctx.beginPath(); ctx.arc(p[0] + dx * k, p[1] - 0.8 * k + dy * k, k * 0.17, 0, TAU); ctx.fill(); } ctx.fillStyle = PAL.core; ctx.fillRect(p[0], p[1] - 0.95 * k, 2, 2); }
+    });
+  }
+  // fields: hit regions (drawn on the ground pass)
+  for (const f of [SITES.field1, SITES.field2]) {
+    const a = Pc(f.x0, f.z0, 0), b = P(f.x1, f.z1, 0);
+    hit(Math.min(a[0], b[0]), Math.min(a[1], b[1]) - cam.ks * 0.8, Math.max(a[0], b[0]), Math.max(a[1], b[1]), 'farm', 'farm', tr('lbl.field'));
+  }
+  // gate
+  add(GATE_X, 0, (ctx) => {
+    const p = Pc(GATE_X, 0, 0);
+    const s = A.gateSprite(S.gate.lvl);
+    const broken = S.gate.hp <= 0;
+    A.blit(ctx, s, p[0], p[1]);
+    // the gate door: lowers when broken, shakes when hit
+    const dw = s.meta.doorW * cam.ks, dt = s.meta.doorTop * cam.ks;
+    const hpU = S.gate.hp / S.gate.max;
+    const shake = live.enemies.some((e) => e.hp > 0 && e.atk > 0.85 && e.x < GATE_X + 3) ? (Math.random() - 0.5) * 2 : 0;
+    if (!broken) {
+      ctx.fillStyle = mixHex(S.gate.lvl >= 2 ? PAL.wood : PAL.wood2, '#5d4a52', 1 - hpU);
+      ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt, dw, -dt);
+      ctx.strokeStyle = alpha(PAL.woodDark, 0.8); ctx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(p[0] - dw / 2 + (dw * i) / 4 + shake, p[1] + dt); ctx.lineTo(p[0] - dw / 2 + (dw * i) / 4 + shake, p[1]); ctx.stroke(); }
+      if (S.gate.lvl >= 3) { ctx.fillStyle = '#6f6d80'; ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt * 0.7, dw, 2); ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt * 0.3, dw, 2); }
+    } else {
+      ctx.fillStyle = alpha('#3c3147', 0.5); ctx.fillRect(p[0] - dw / 2, p[1] + dt, dw, -dt);
+      ctx.fillStyle = PAL.wood2; ctx.save(); ctx.translate(p[0] - dw / 2, p[1]); ctx.rotate(-0.3); ctx.fillRect(0, -3, dw * 0.6, 4); ctx.restore();
+    }
+    spriteHit(s, p[0], p[1], 'gate', 'gate', tr('lbl.gate'));
+    if (isHover('gate')) hoverRing(ctx, p[0], p[1], cam.ks * 2.4, PAL.cream, t);
+    for (const [tx, ty] of s.meta.torches) {
+      const x = p[0] + tx * cam.ks, y = p[1] + ty * cam.ks;
+      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.1, cam.ks * 0.18 * (1 + Math.sin(t * 12 + tx) * 0.2), 0, 0, TAU); ctx.fill();
+      light(x, y, cam.ks * 2.2, PAL.ember, 0.3 + night * 0.6);
+    }
+  }, top ? 0 : 0.5);
+  // tower plots + towers
+  S.towers.forEach((tw, i) => {
+    if (!onScreenX(tw.x)) return;
+    add(tw.x, tw.z, (ctx) => {
+      const p = Pc(tw.x, tw.z, 0);
+      if (!tw.type) {
+        const s = A.plotSprite();
+        A.blit(ctx, s, p[0], p[1]);
+        const aff = canAfford(COSTS.archer[0]);
+        hoverRing(ctx, p[0], p[1], cam.ks * 1.3, aff ? PAL.gold : PAL.cream, t);
+        if (aff) { const gy = p[1] - cam.ks * (1.1 + Math.sin(t * 3) * 0.15); ctx.fillStyle = alpha(PAL.gold, 0.9); ctx.font = `600 ${Math.round(cam.ks * 0.9)}px Georgia, serif`; ctx.textAlign = 'center'; ctx.fillText('+', p[0], gy); }
+        hit(p[0] - cam.ks * 1.3, p[1] - cam.ks * 1.6, p[0] + cam.ks * 1.3, p[1] + cam.ks * 0.5, 'tower', tw, tr('lbl.towerPlot'));
+        return;
+      }
+      const s = A.towerSprite(tw.type, tw.lvl);
+      const pop = tw.flash > 0 ? 1 + Math.sin(tw.flash * Math.PI) * 0.1 : 1;
+      A.blit(ctx, s, p[0], p[1], pop);
+      spriteHit(s, p[0], p[1], 'tower', tw, tr('lbl.' + tw.type));
+      if (isHover(tw)) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
+      for (const [lx, ly] of s.meta.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.3, PAL.emberHot, night * 0.7);
+      if (tw.type === 'archer') {
+        // archer on the platform
+        const mx = p[0] + s.meta.muzzle[0] * cam.ks, my = p[1] + s.meta.muzzle[1] * cam.ks;
+        A.drawPerson(ctx, mx, my + cam.ks * 0.55, cam.ks * 0.8, archers[i] || (archers[i] = { cloth: 'sage', skin: PAL.skin, hair: '#6b4a3a', hat: 'hood', tool: 'bow', facing: 1, phase: 0, seed: i * 7 + 3, moving: false, h: 1 }), t);
+        if (tw.lvl >= 3) A.drawBanner(ctx, p[0] + s.meta.flag[0] * cam.ks, p[1] + s.meta.flag[1] * cam.ks, cam.ks * 0.8, t, PAL.coral, 0.8 + tele.s.net);
+      } else {
+        const ox = p[0] + s.meta.orb[0] * cam.ks, oy = p[1] + s.meta.orb[1] * cam.ks + Math.sin(t * 2 + i) * cam.ks * 0.12;
+        const ch = 1 - Math.max(0, tw.cd) / 2.4;
+        ctx.fillStyle = mixHex(PAL.lavender, PAL.cream, ch);
+        ctx.beginPath(); ctx.arc(ox, oy, cam.ks * (0.2 + ch * 0.08), 0, TAU); ctx.fill();
+        if (tw.lvl >= 3) { ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ox, oy, cam.ks * 0.55, cam.ks * 0.18, Math.sin(t) * 0.3, 0, TAU); ctx.stroke(); }
+        light(ox, oy, cam.ks * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
+      }
+    });
+  });
+  // rift
+  add(RIFT_X, 0, (ctx) => {
+    const p = Pc(RIFT_X, 0, 0);
+    const fr = A.riftFrameSprite();
+    const power = clamp(tele.s.cpu * 0.8 + live.riftPulse * 0.5);
+    if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
+    else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false); }
+    light(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), PAL.lavender, 0.4 + power * 0.4);
+    hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
+  });
+  // villagers
+  for (const v of live.villagers) {
+    if (!v.visible || !onScreenX(v.x, 2)) continue;
+    add(v.x, v.z, (ctx) => {
+      const p = Pc(v.x, v.z, 0);
+      const sc = v.emerge > 0 ? 1 - v.emerge : 1;
+      A.drawPerson(ctx, p[0], p[1], cam.ks * sc, v, t);
+      if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * cam.ks * 0.3, p[1] - cam.ks * 0.6, cam.ks * 1.8, PAL.emberHot, 0.6);
+      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'villager', v, nameOf(v.ni));
+    });
+  }
+  // guards
+  for (const g of live.guards) {
+    if (!onScreenX(g.x, 2)) continue;
+    add(g.x, g.z, (ctx) => {
+      const p = Pc(g.x, g.z, 0);
+      const gg = g.action === 'thrust' ? { ...g, action: 'chop', actT: g.actT } : g;
+      ctx.globalAlpha = g.state === 'ko' ? 0.75 : 1;
+      A.drawPerson(ctx, p[0], p[1], cam.ks, gg, t);
+      ctx.globalAlpha = 1;
+      if (g.hp < g.max && g.hp > 0) hpBar(ctx, p[0], p[1] - cam.ks * 1.65, cam.ks * 0.9, g.hp / g.max, PAL.sky);
+      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'guard', g, tr('lbl.guard'));
+    });
+  }
+  // enemies
+  for (const e of live.enemies) {
+    if (!onScreenX(e.x, 3)) continue;
+    add(e.x, e.z, (ctx) => {
+      const p = Pc(e.x, e.z, 0);
+      const appear = Math.min(1, e.spawnT * 2);
+      let a = appear;
+      if (e.hp <= 0) a = 1 - e.dieT * 2;
+      ctx.globalAlpha = clamp(a);
+      const sc = e.hp <= 0 ? 1 + e.dieT * 0.6 : appear;
+      A.drawEnemy(ctx, p[0], p[1], cam.ks * sc, e, t);
+      ctx.globalAlpha = 1;
+      if (e.hp > 0) {
+        if (e.rank) {
+          light(p[0], p[1] - e.alt * cam.ks - e.size * cam.ks * 0.5, cam.ks * e.size * 1.6, e.auraColor, 0.25 + night * 0.4);
+          // rank pips
+          for (let i = 0; i < e.rank; i++) { ctx.fillStyle = e.auraColor; ctx.beginPath(); ctx.arc(p[0] + (i - (e.rank - 1) / 2) * cam.ks * 0.35, p[1] - (e.alt + e.size * 1.45 + 0.35) * cam.ks, cam.ks * 0.12, 0, TAU); ctx.fill(); }
+        }
+        if (e.hp < e.max) hpBar(ctx, p[0], p[1] - (e.alt + e.size * 1.42) * cam.ks, cam.ks * (0.7 + e.size * 0.35), e.hp / e.max, e.rank ? e.auraColor : PAL.rose);
+        const r = cam.ks * (0.5 + e.size * 0.3);
+        hit(p[0] - r, p[1] - (e.alt + e.size * 1.3) * cam.ks, p[0] + r, p[1] + 2, 'enemy', e, e.rank ? `${tr('foe.' + e.kind)} ${'I'.repeat(e.rank)}${e.culprit ? ' · ' + e.culprit : ''}` : tr('foe.' + e.kind));
+        if (isHover(e)) hoverRing(ctx, p[0], p[1], r * 1.2, S.smiteCd <= 0 ? PAL.core : PAL.cream, t);
+      }
+    });
+  }
+  // projectiles
+  for (const pr of live.projectiles) {
+    add(pr.x, pr.z, (ctx) => {
+      const a = Pc(pr.x, pr.z, pr.y), b = P(pr.px, pr.pz, pr.py);
+      if (pr.kind === 'arrow') {
+        const ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
+        ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
+        ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, cam.ks * 0.06);
+        ctx.beginPath(); ctx.moveTo(-cam.ks * 0.55, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = PAL.cream; ctx.fillRect(-cam.ks * 0.55, -1.5, cam.ks * 0.15, 3);
+        ctx.restore();
+      } else {
+        A.drawGlow(ctx, a[0], a[1], cam.ks * 0.9, PAL.lavender, 0.9);
+        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.16, 0, TAU); ctx.fill();
+        light(a[0], a[1], cam.ks * 2, PAL.lavender, 0.5);
+      }
+    }, -5);
+  }
+}
+
+function hpBar(ctx, x, y, w, u, col) {
+  ctx.fillStyle = 'rgba(59,46,69,0.45)';
+  ctx.beginPath(); ctx.roundRect(x - w / 2 - 1, y - 1, w + 2, 5, 2.5); ctx.fill();
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y, Math.max(1, w * clamp(u)), 3, 1.5); ctx.fill();
+}
+
+// ------------------------------------------------------------------ particles, birds, bolts
+function drawParticles(ctx) {
+  for (const p of live.particles) {
+    if (!onScreenX(p.x, 2)) continue;
+    const q = P(p.x, p.z, p.y);
+    const u = p.t / p.life;
+    const s = p.s * cam.ks;
+    switch (p.type) {
+      case 'smoke':
+        ctx.fillStyle = alpha(p.col, 0.35 * (1 - u));
+        ctx.beginPath(); ctx.arc(q[0], q[1], s * 1.4, 0, TAU); ctx.fill(); break;
+      case 'spark': case 'ember':
+        ctx.fillStyle = alpha(p.col || PAL.emberHot, 1 - u);
+        ctx.fillRect(q[0] - s / 2, q[1] - s / 2, Math.max(1.5, s), Math.max(1.5, s)); break;
+      case 'magic':
+        ctx.fillStyle = alpha(p.col || PAL.lavender, 0.9 * (1 - u));
+        ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1, s * (1 - u * 0.5)), 0, TAU); ctx.fill(); break;
+      case 'chip':
+        ctx.fillStyle = alpha(p.col || PAL.wood, 1 - u * 0.5); ctx.fillRect(q[0], q[1], Math.max(1.5, s), Math.max(1.5, s)); break;
+      case 'dust':
+        ctx.fillStyle = alpha(p.col || PAL.road, 0.45 * (1 - u)); ctx.beginPath(); ctx.arc(q[0], q[1], s * (0.6 + u), 0, TAU); ctx.fill(); break;
+      case 'coin':
+        ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.5, s) * Math.abs(Math.cos(p.t * 12)), Math.max(1.5, s), 0, 0, TAU); ctx.fill(); break;
+      case 'wisp': {
+        const a = Math.min(1, p.t * 3);
+        A.drawGlow(ctx, q[0], q[1], s * 5, p.col, 0.5 * a);
+        ctx.fillStyle = alpha(PAL.coreHot, 0.9 * a); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.2, s * 0.9), 0, TAU); ctx.fill();
+        light(q[0], q[1], s * 6, p.col, 0.5);
+        break;
+      }
+      case 'leaf':
+        ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(p.ph);
+        ctx.fillStyle = alpha(p.col, Math.min(1, (1 - u) * 3)); ctx.beginPath(); ctx.ellipse(0, 0, Math.max(2, s), Math.max(1, s * 0.5), 0, 0, TAU); ctx.fill();
+        ctx.restore(); break;
+    }
+  }
+}
+function drawBirds(ctx) {
+  for (const b of live.birds) {
+    const q = P(b.x, b.z, b.y);
+    const s = Math.max(3, cam.ks * 0.32);
+    const f = Math.sin(b.phase) * s * 0.7;
+    if (cam.view === 'top') {
+      const g = P(b.x, b.z, 0);
+      ctx.fillStyle = 'rgba(59,46,69,0.15)'; ctx.beginPath(); ctx.ellipse(g[0] + 6, g[1], s, s * 0.4, 0, 0, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = Math.max(1.2, s * 0.25);
+    ctx.beginPath(); ctx.moveTo(q[0] - s, q[1] - f); ctx.quadraticCurveTo(q[0] - s * 0.4, q[1] - f * 0.2, q[0], q[1]); ctx.quadraticCurveTo(q[0] + s * 0.4, q[1] - f * 0.2, q[0] + s, q[1] - f); ctx.stroke();
+    if (b.letter) { ctx.fillStyle = PAL.cream; ctx.fillRect(q[0] - s * 0.3, q[1] + 1, s * 0.6, s * 0.4); }
+  }
+}
+function drawBolts(ctx, t) {
+  for (const b of live.bolts) {
+    const u = b.t / b.life;
+    const g = P(b.x, b.z, b.y);
+    if (b.lightning) {
+      const gx = g[0], gy = g[1];
+      ctx.strokeStyle = alpha(PAL.coreHot, 1 - u); ctx.lineWidth = Math.max(2, cam.ks * 0.18) * (1 - u);
+      ctx.beginPath(); let x = gx + (Math.random() - 0.5) * 20; ctx.moveTo(x, -10);
+      const steps = 9;
+      for (let i = 1; i <= steps; i++) { x = lerp(x, gx, i / steps) + (Math.random() - 0.5) * cam.ks * (1 - i / steps) * 1.6; ctx.lineTo(x, lerp(-10, gy - cam.ks * 0.5, i / steps)); }
+      ctx.stroke();
+      light(gx, gy - cam.ks, cam.ks * 7 * (1 - u), PAL.coreHot, 1 - u);
+      ctx.fillStyle = alpha(PAL.coreHot, 0.4 * (1 - u)); ctx.beginPath(); ctx.ellipse(gx, gy, cam.ks * b.r * (0.5 + u), cam.ks * b.r * 0.3 * (0.5 + u), 0, 0, TAU); ctx.fill();
+    } else if (b.beam) {
+      const c = P(CORE_X, 0.6, cam.view === 'top' ? 4 : 7.6);
+      const cx = c[0], cy = c[1];
+      ctx.strokeStyle = alpha(PAL.core, 1 - u); ctx.lineWidth = Math.max(2, cam.ks * 0.2) * (1 - u);
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
+      light(g[0], g[1], cam.ks * 3, PAL.core, 1 - u);
+    } else {
+      ctx.strokeStyle = alpha(PAL.cream, 0.8 * (1 - u)); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u, cam.ks * b.r * u * (cam.view === 'side' ? 0.3 : 0.6), 0, 0, TAU); ctx.stroke();
+      light(g[0], g[1], cam.ks * 3, PAL.lavender, 0.8 * (1 - u));
+    }
+  }
+}
+
+// ------------------------------------------------------------------ atmosphere
+const fireflies = Array.from({ length: 26 }, (_, i) => ({ x: Math.random() * 100, z: (Math.random() - 0.5) * 12, y: 0.5 + Math.random() * 2, ph: Math.random() * 10 }));
+// aerial perspective: the far field melts into the colour of the horizon sky
+function drawHaze(ctx) {
+  if (cam.view !== 'side') return;
+  const hy = horizonY(), d = cam.groundY - hy;
+  const bot = skyCols(S.day)[1];
+  const g = ctx.createLinearGradient(0, hy - d * 0.2, 0, hy + d * 0.6);
+  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.3, alpha(bot, 0.24)); g.addColorStop(1, alpha(bot, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.2, cam.W, d * 0.8);
+}
+function drawFireflies(ctx, t, night) {
+  if (night < 0.3) {
+    // by day: drifting pollen and dandelion fluff
+    const a0 = (0.3 - night) / 0.3 * 0.55;
+    ctx.fillStyle = alpha(PAL.cream, a0);
+    for (let i = 0; i < 14; i++) {
+      const f = fireflies[i];
+      const x = ((f.x + t * (0.35 + (i % 3) * 0.15)) % 104) - 2, y = 0.8 + ((f.y + t * 0.05 + Math.sin(t * 0.7 + f.ph) * 0.3) % 3.2);
+      if (!onScreenX(x)) continue;
+      const q = P(x, f.z, y);
+      ctx.fillRect(q[0], q[1], 1.6, 1.6);
+    }
+    return;
+  }
+  for (const f of fireflies) {
+    const x = f.x + Math.sin(t * 0.3 + f.ph) * 1.5, y = f.y + Math.sin(t * 0.9 + f.ph * 2) * 0.4;
+    if (!onScreenX(x)) continue;
+    const q = P(x, f.z, y);
+    const a = (night - 0.3) * (0.5 + 0.5 * Math.sin(t * 3 + f.ph * 5));
+    light(q[0], q[1], cam.ks * 0.8, PAL.glassLit, a);
+    ctx.fillStyle = alpha(PAL.cream, a); ctx.fillRect(q[0] - 1, q[1] - 1, 2, 2);
+  }
+}
+function drawFog(ctx, t) {
+  const f = live.fog;
+  if (f < 0.02) return;
+  if (cam.view === 'side') {
+    const y = cam.groundY;
+    for (let i = 0; i < 3; i++) {
+      const yy = y - cam.ks * (0.2 + i * 0.9);
+      const g = ctx.createLinearGradient(0, yy - cam.ks * 1.6, 0, yy + cam.ks * 1.6);
+      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.42 - i * 0.1))); g.addColorStop(1, alpha(PAL.mist, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, yy - cam.ks * 1.6, cam.W, cam.ks * 3.2);
+    }
+  } else {
+    for (let i = 0; i < 7; i++) {
+      const x = (Math.sin(t * 0.05 + i * 1.7) * 0.5 + 0.5) * cam.W, y = ((i / 7 + t * 0.008) % 1) * cam.H;
+      A.drawGlow(ctx, x, y, cam.W * 0.6, PAL.mist, f * 0.35);
+    }
+  }
+}
+function drawRain(ctx, t) {
+  const r = S.weather.rain;
+  if (r < 0.03 || PAL.snow) return;   // in winter it snows instead (moments.js)
+  ctx.strokeStyle = alpha(PAL.mist, 0.4 * r); ctx.lineWidth = 1;
+  ctx.beginPath();
+  const n = Math.round(cam.W * cam.H / 4500 * r);
+  const slant = 3 + S.weather.wind * 6;
+  for (let i = 0; i < n; i++) {
+    const x = ((i * 97.13 + t * 40 * ((i % 3) + 2)) % (cam.W + 40)) - 20;
+    const y = ((i * 53.7 + t * 600 * (0.8 + (i % 5) * 0.08)) % (cam.H + 30)) - 15;
+    ctx.moveTo(x, y); ctx.lineTo(x - slant, y + 10);
+  }
+  ctx.stroke();
+}
+function corruption(ctx) {
+  // the wilds near the Rift tinge purple; deeper under CPU pressure
+  const a = 0.12 + tele.s.cpu * 0.22 + live.riftPulse * 0.1;
+  if (cam.view === 'side') {
+    const x0 = P(70, 0, 0)[0], x1 = P(101, 0, 0)[0];
+    const g = ctx.createLinearGradient(x0, 0, x1, 0);
+    g.addColorStop(0, alpha(PAL.gloom, 0)); g.addColorStop(1, alpha(PAL.gloom, a));
+    ctx.fillStyle = g; ctx.fillRect(x0, 0, x1 - x0, cam.H);
+  } else {
+    const y0 = P(70, 0, 0)[1], y1 = P(101, 0, 0)[1];
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, alpha(PAL.gloom, 0)); g.addColorStop(1, alpha(PAL.gloom, a));
+    ctx.fillStyle = g; ctx.fillRect(0, y1, cam.W, y0 - y1);
+  }
+}
+function drawVignette(ctx) {
+  const key = cam.W + 'x' + cam.H;
+  if (vigKey !== key) {
+    vigKey = key;
+    vignette = document.createElement('canvas');
+    vignette.width = Math.max(1, Math.round(cam.W / 2)); vignette.height = Math.max(1, Math.round(cam.H / 2));
+    const g = vignette.getContext('2d');
+    const w = vignette.width, h = vignette.height;
+    const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+    gr.addColorStop(0, 'rgba(70,55,79,0)'); gr.addColorStop(1, 'rgba(70,55,79,0.16)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // paper grain
+    const r = mulberry(3);
+    for (let i = 0; i < (w * h) / 30; i++) { g.fillStyle = r() < 0.5 ? 'rgba(255,248,234,0.05)' : 'rgba(59,46,69,0.04)'; g.fillRect(r() * w, r() * h, 1, 1); }
+  }
+  ctx.drawImage(vignette, 0, 0, cam.W, cam.H);
+}
+
+// ------------------------------------------------------------------ text overlays
+function drawTexts(ctx) {
+  ctx.textAlign = 'center';
+  const fs = Math.round(clamp(cam.ks * 0.75, 11, 18));
+  ctx.font = `700 ${fs}px "Palatino Linotype", Georgia, "Leelawadee UI", serif`;
+  for (const tx of live.texts) {
+    if (!onScreenX(tx.x)) continue;
+    const q = P(tx.x, tx.z, tx.y);
+    const u = tx.t / tx.life;
+    const a = u < 0.15 ? u / 0.15 : 1 - smooth((u - 0.5) / 0.5) * (u > 0.5 ? 1 : 0);
+    const col = tx.kind === 'gold' ? PAL.gold : tx.kind === 'wood' ? PAL.peach : PAL.stone;
+    ctx.lineWidth = 3; ctx.strokeStyle = alpha(PAL.ink, 0.42 * a);
+    ctx.strokeText(tx.text, q[0], q[1]);
+    ctx.fillStyle = alpha(col, a); ctx.fillText(tx.text, q[0], q[1]);
+    ctx.fillStyle = alpha(col, a);
+    ctx.beginPath(); ctx.arc(q[0] + ctx.measureText(tx.text).width / 2 + fs * 0.45, q[1] - fs * 0.33, fs * 0.28, 0, TAU); ctx.fill();
+  }
+}
+function drawBubbles(ctx) {
+  const fs = Math.round(clamp(cam.ks * 0.62, 10, 14));
+  ctx.font = `600 ${fs}px "Segoe UI", "Leelawadee UI", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  for (const b of live.bubbles) {
+    const v = b.who;
+    if (!onScreenX(v.x)) continue;
+    const q = P(v.x, v.z, (v.h || 1) * 1.9);
+    const u = b.t / b.life;
+    const a = Math.min(1, b.t * 5, (1 - u) * 5);
+    const w = ctx.measureText(b.text).width + 14, h = fs + 9;
+    let x = clamp(q[0], w / 2 + 2, cam.W - w / 2 - 2), y = Math.max(h + 2, q[1] - 4 * Math.sin(Math.min(1, b.t * 4) * Math.PI / 2));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = alpha(PAL.cream, 0.92);
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(q[0] - 4, y - 1); ctx.lineTo(q[0], y + 5); ctx.lineTo(q[0] + 4, y - 1); ctx.fill();
+    ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.stroke();
+    ctx.fillStyle = PAL.ink; ctx.fillText(b.text, x, y - 6);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ------------------------------------------------------------------ the Warden's Lens
+// Live readings pinned to the scenery each one drives, with a half-hour sparkline and the
+// busiest process. Shown on demand only (toggle, hover on its button, or a herald's peek).
+const LENS = [
+  { k: 'cpu', col: 'coral', at: () => [RIFT_X - 2, 0, 3.6] },
+  { k: 'gpu', col: 'lavender', at: () => [SITES.forge.x - 0.4, SITES.forge.z, 3.2] },
+  { k: 'ram', col: 'sage', at: () => [SITES.granary.x + 0.4, SITES.granary.z, 4.4] },
+  { k: 'disk', col: 'peach', at: () => [SITES.mine.x, SITES.mine.z, 3.0] },
+  { k: 'net', col: 'teal', at: () => [CORE_X + 3.4, 0.6, cam.view === 'top' ? 5 : 9.5] },
+  { k: 'procs', col: 'gold', at: () => [SITES.well.x, SITES.well.z, 2.2] },
+];
+let lensA = 0;
+const pct = (v) => Math.round(v * 100) + '%';
+function lensText(k) {
+  const live = tele.mode === 'live';
+  const r = tele.s;
+  let val = '', sub = '';
+  if (k === 'cpu') { val = pct(r.cpu); const c = culprit('cpu'); if (c) sub = c.name + ' ' + c.txt; }
+  else if (k === 'gpu') { val = tele.avail.gpu ? pct(r.gpu) : 'n/a'; const c = culprit('gpu'); if (c) sub = c.name + ' ' + c.txt; }
+  else if (k === 'ram') { val = pct(r.ram) + ' · ' + (r.ram * tele.ramGB).toFixed(1) + '/' + Math.round(tele.ramGB) + ' GB'; const c = culprit('ram'); if (c) sub = c.name + ' ' + c.txt; }
+  else if (k === 'disk') { val = tele.avail.disk ? pct(r.disk) + ' · ' + fmtBytes(tele.diskBps) : 'n/a'; if (tele.diskFree) sub = tr('lens.free', { d: tele.diskFree[2], gb: Math.round(tele.diskFree[1]) }); }
+  else if (k === 'net') val = tele.avail.net ? fmtBytes(tele.netBps) : 'n/a';
+  else if (k === 'procs') { val = String(Math.round(tele.raw.procs)); sub = tr('lens.procsSub'); }
+  if (!live) sub = tr('lens.sim');
+  return { title: tr('lens.' + k), val, sub };
+}
+const F_T = '700 9.5px "Segoe UI", "Leelawadee UI", sans-serif', F_V = '600 12px "Segoe UI", "Leelawadee UI", sans-serif', F_S = '500 10px "Segoe UI", "Leelawadee UI", sans-serif';
+function drawLens(ctx) {
+  lensA += ((lensWanted() ? 1 : 0) - lensA) * 0.25;
+  if (lensA < 0.02) return;
+  const small = cam.H < 190 && cam.view === 'side';
+  const boxes = [];
+  for (const L of LENS) {
+    const [x, z, y] = L.at();
+    if (!onScreenX(x, 2)) continue;
+    const a = Pc(x, z, y);
+    const tx = lensText(L.k);
+    ctx.font = F_T; const tw = ctx.measureText(tx.title).width;
+    ctx.font = F_V; const vw = ctx.measureText(tx.val).width;
+    ctx.font = F_S; const sw = tx.sub && !small ? ctx.measureText(tx.sub).width : 0;
+    const spark = recent[L.k] && recent[L.k].length > 2 && !small;
+    const w = Math.ceil(Math.max(tw + vw + 28 + (spark ? 48 : 0), sw + 22)), h = tx.sub && !small ? 34 : 22;
+    boxes.push({ L, tx, a, w, h, x: a[0] - w / 2, y: a[1] - h - 14, spark });
+  }
+  // keep the labels inside the strip and off each other
+  // stay clear of the HUD pills along the top (they stack higher on side strips)
+  const minY = cam.view === 'top' ? 92 : 40;
+  const clampB = (b) => { b.x = clamp(b.x, 4, cam.W - b.w - 4); b.y = clamp(b.y, minY, Math.max(minY, cam.H - b.h - 4)); };
+  boxes.forEach(clampB);
+  for (let it = 0; it < 10; it++) {
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const A = boxes[i], Q = boxes[j];
+      const ox = Math.min(A.x + A.w, Q.x + Q.w) - Math.max(A.x, Q.x) + 4, oy = Math.min(A.y + A.h, Q.y + Q.h) - Math.max(A.y, Q.y) + 4;
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox < oy) { const d = ox / 2 * (A.x < Q.x ? 1 : -1); A.x -= d; Q.x += d; }
+      else { const d = oy / 2 * (A.y < Q.y ? 1 : -1); A.y -= d; Q.y += d; }
+    }
+    boxes.forEach(clampB);
+  }
+  ctx.globalAlpha = lensA;
+  for (const b of boxes) {
+    const col = PAL[b.L.col];
+    // a thread from the label to the thing it describes
+    const cx = clamp(b.a[0], b.x + 8, b.x + b.w - 8), cy = b.a[1] < b.y ? b.y : b.y + b.h;
+    ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(b.a[0], b.a[1]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.a[0], b.a[1], 2.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 9); ctx.fill();
+    ctx.strokeStyle = alpha(PAL.ink, 0.14); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.x + 10, b.y + 11, 3.2, 0, TAU); ctx.fill();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = F_T; ctx.fillStyle = alpha(PAL.ink, 0.62); ctx.fillText(b.tx.title, b.x + 18, b.y + 11.5);
+    const tw = ctx.measureText(b.tx.title).width;
+    ctx.font = F_V; ctx.fillStyle = PAL.ink; ctx.fillText(b.tx.val, b.x + 24 + tw, b.y + 11.5);
+    if (b.spark) {
+      const sp = recent[b.L.k], sx = b.x + b.w - 50, sy = b.y + 5, sw = 42, sh = 12;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath();
+      sp.forEach((v, i) => { const px = sx + (i / Math.max(1, sp.length - 1)) * sw, py = sy + sh - clamp(v) * sh; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      ctx.stroke();
+    }
+    if (b.h > 22) { ctx.font = F_S; ctx.fillStyle = alpha(PAL.ink, 0.6); ctx.fillText(b.tx.sub, b.x + 10, b.y + 25); }
+    hit(b.x, b.y, b.x + b.w, b.y + b.h, 'lens', b.L.k, b.tx.title);
+  }
+  ctx.textBaseline = 'alphabetic';
+  ctx.globalAlpha = 1;
+}
+
+// ------------------------------------------------------------------ frame
+export function renderFrame(ctx, dt, t) {
+  buildGroundTex();
+  collect(t);
+  items.sort((a, b) => a.k - b.k);
+  const night = 1 - daylight();
+  const top = cam.view === 'top';
+  // 1) sky, clouds and the cached ground
+  if (!top) { drawSky(ctx); drawClouds(ctx, dt, t); Life.drawSkyLife(ctx, t, horizonY(), light); }
+  drawBackdrop(ctx);
+  drawHaze(ctx);
+  drawCloudShadows(ctx);
+  Life.drawGroundShadows(ctx, t);
+  drawField(ctx, SITES.field1, t);
+  drawField(ctx, SITES.field2, t);
+  drawPond(ctx, t);
+  corruption(ctx);
+  // 2) the diorama, far to near
+  for (const it of items) it.fn(ctx);
+  Life.drawAirLife(ctx, t, light);
+  drawForeground(ctx);
+  drawParticles(ctx);
+  drawBolts(ctx, t);
+  drawBirds(ctx);
+  // 3) grade: multiply keeps contrast (no milky haze at night)
+  const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
+  const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
+  if (gc[0] < 252 || gc[1] < 252 || gc[2] < 252) {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${gc[0] | 0},${gc[1] | 0},${gc[2] | 0})`;
+    ctx.fillRect(0, 0, cam.W, cam.H);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  if (!top) drawNightSky(ctx, t, night);
+  Life.drawNightLife(ctx, t, night, horizonY(), gc, light);
+  drawFog(ctx, t);
+  // 4) additive lights
+  drawFireflies(ctx, t, night);
+  ctx.globalCompositeOperation = 'lighter';
+  const lightBoost = 0.2 + night * 0.8;
+  for (const [x, y, r, c, a] of lights) { const v = Math.min(1, a) * lightBoost * 0.5; if (v > 0.035) A.drawGlow(ctx, x, y, r, c, v); }
+  ctx.globalCompositeOperation = 'source-over';
+  drawRain(ctx, t);
+  Life.drawWeatherLife(ctx, t);
+  if (!document.body.classList.contains('app')) drawVignette(ctx);
+  // moments on the glass itself (someone peeks out, a window-washer, a letter)
+  Gs.drawGlass(ctx, t);
+  // 5) readable overlays
+  drawTexts(ctx);
+  drawBubbles(ctx);
+  drawLens(ctx);
+}
+
+export function hitTest(x, y) {
+  // later-drawn (front) items take priority; enemies first for smite friendliness
+  let best = null;
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) {
+      if (h.kind === 'enemy') return h;
+      if (!best) best = h;
+    }
+  }
+  return best;
+}

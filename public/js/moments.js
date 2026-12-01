@@ -1,0 +1,596 @@
+// Ambient life and rare moments: the things that reward a glance at the strip.
+//  * always there: Biscuit the cat, the Elder Oak (lanterns + swing), two sky isles
+//  * now and then: a patchwork balloon, a merchant caravan, lantern night, a rainbow
+//    after rain, shooting stars, deer at dawn and dusk, a cloud shaped like a whale
+// None of it touches the economy; it only adds to the Almanac's Sightings.
+import { cam, P, Pc, onScreenX } from './cam.js';
+import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B } from './world.js';
+import * as A from './art.js';
+import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry } from './util.js';
+import { t as tr, tl } from './i18n.js';
+import { note } from './insight.js';
+
+export const MOMENT_KEYS = ['balloon', 'caravan', 'lanterns', 'rainbow', 'star', 'deer', 'whale'];
+// rare visitors, each tied to a season or an hour; the Observatory makes them likelier
+export const CREATURE_KEYS = ['stag', 'foxes', 'tortoise', 'spirit', 'owl', 'dragon'];
+const M = { next: 45, balloon: null, caravan: null, lanterns: null, rainbow: 0, whale: null, deer: null, stars: [], starT: 15, wasRain: 0, lanternDay: -1,
+  stag: null, foxes: null, tortoise: null, spirit: null, owl: null, dragon: null, cnext: 70, festC: -1 };
+
+function see(k, toastKey, onlyFirst = false) {
+  const first = !S.seen[k];
+  S.seen[k] = (S.seen[k] || 0) + 1;
+  if (k !== 'star' || first) note('seen', k, CREATURE_KEYS.includes(k) ? 'cr' : 'm');
+  if (toastKey && (first || !onlyFirst)) toast(tr(toastKey), 'moment');
+  // someone in the village notices
+  const lines = tl(k);
+  const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');
+  if (lines.length > 1 && folk.length) say(pick(folk), pick(lines));
+}
+const fade = (u, a = 0.12) => Math.min(1, u / a, (1 - u) / a);
+
+// ------------------------------------------------------------------ the cat
+const CAT_SPOTS = [
+  { x: SITES.well.x + 1.1, z: SITES.well.z - 0.5 }, { x: SITES.forge.x + 1.9, z: SITES.forge.z - 0.3, warm: true },
+  { x: 23.4, z: 1.4 }, { x: 8.6, z: -0.9 }, { x: SITES.granary.x - 1.4, z: SITES.granary.z - 0.6 }, { x: ELDER.x + 1.2, z: ELDER.z - 1.4 },
+];
+const cat = { x: CAT_SPOTS[0].x, z: CAT_SPOTS[0].z, tx: 0, tz: 0, state: 'nap', t: 30, face: 1, phase: 0 };
+function updateCat(dt) {
+  cat.t -= dt;
+  if (cat.state === 'walk') {
+    const dx = cat.tx - cat.x, dz = cat.tz - cat.z, d = Math.hypot(dx, dz);
+    if (d < 0.1) { cat.state = Math.random() < 0.4 ? 'sit' : 'nap'; cat.t = cat.state === 'sit' ? rand(8, 16) : rand(35, 90); return; }
+    const sp = 0.85 * dt;
+    cat.x += (dx / d) * Math.min(sp, d); cat.z += (dz / d) * Math.min(sp, d);
+    cat.face = dx >= 0 ? 1 : -1; cat.phase += dt * 9;
+  } else if (cat.t <= 0) {
+    // by night the cat heads for the forge's warmth; by day anywhere sunny
+    const spots = isNight() ? CAT_SPOTS.filter((s) => s.warm) : CAT_SPOTS;
+    const s = pick(spots);
+    cat.tx = s.x + rand(-0.3, 0.3); cat.tz = s.z + rand(-0.2, 0.2);
+    cat.state = 'walk';
+  }
+}
+function drawCat(ctx, t) {
+  const p = Pc(cat.x, cat.z, 0), s = cam.ks * 0.62, f = cat.face;
+  const fur = PAL.peach, dark = shade(PAL.peach, 0.35);
+  ctx.fillStyle = 'rgba(70,55,79,0.18)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.7, s * 0.16, 0, 0, TAU); ctx.fill();
+  if (cat.state === 'nap') {
+    // a curled loaf, tail wrapped round, breathing
+    const br = 1 + Math.sin(t * 1.8) * 0.04;
+    ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.28, s * 0.62 * br, s * 0.32 * br, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(p[0] + f * s * 0.45, p[1] - s * 0.36, s * 0.24, 0, TAU); ctx.fill();
+    ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(p[0] + f * s * 0.32, p[1] - s * 0.52); ctx.lineTo(p[0] + f * s * 0.4, p[1] - s * 0.72); ctx.lineTo(p[0] + f * s * 0.5, p[1] - s * 0.55); ctx.fill();
+    ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(p[0], p[1] - s * 0.22, s * 0.55, 0.3, 1.9); ctx.stroke();
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p[0] - s * 0.3 + i * s * 0.2, p[1] - s * 0.52); ctx.lineTo(p[0] - s * 0.26 + i * s * 0.2, p[1] - s * 0.4); ctx.stroke(); }
+    // z's drift up now and then
+    const zu = (t * 0.35) % 1;
+    if (s > 4 && zu < 0.7) { ctx.fillStyle = alpha(PAL.ink, 0.5 * (1 - zu / 0.7)); ctx.font = `600 ${Math.round(s * 0.55)}px Georgia, serif`; ctx.fillText('z', p[0] + f * s * 0.6 + zu * s * 0.5, p[1] - s * (0.8 + zu)); }
+    return;
+  }
+  const walk = cat.state === 'walk';
+  const bob = walk ? Math.abs(Math.sin(cat.phase)) * s * 0.05 : 0;
+  const sit = cat.state === 'sit';
+  ctx.fillStyle = fur;
+  // body
+  ctx.beginPath(); ctx.ellipse(p[0] - f * s * (sit ? 0.05 : 0.08), p[1] - s * (sit ? 0.42 : 0.4) - bob, s * (sit ? 0.32 : 0.48), s * (sit ? 0.36 : 0.22), sit ? -0.5 * f : 0, 0, TAU); ctx.fill();
+  // legs
+  ctx.strokeStyle = fur; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = 'round';
+  if (!sit) for (const [lx, ph] of [[-0.35, 0], [-0.2, Math.PI], [0.18, Math.PI], [0.32, 0]]) {
+    const sw = walk ? Math.sin(cat.phase + ph) * s * 0.1 : 0;
+    ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.3 - bob); ctx.lineTo(p[0] + f * lx * s + sw, p[1] - 1); ctx.stroke();
+  }
+  // tail: up and curling when walking, a slow swish when sitting
+  const sw = Math.sin(t * (walk ? 4 : 1.4)) * 0.25;
+  ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, s * 0.11);
+  ctx.beginPath(); ctx.moveTo(p[0] - f * s * 0.5, p[1] - s * 0.45 - bob);
+  if (walk) ctx.quadraticCurveTo(p[0] - f * s * 0.8, p[1] - s * 0.9, p[0] - f * s * (0.65 + sw * 0.4), p[1] - s * 1.15);
+  else ctx.quadraticCurveTo(p[0] - f * s * 0.75, p[1] - s * 0.1, p[0] - f * s * (0.45 + sw), p[1] - s * 0.05);
+  ctx.stroke();
+  // head with ears
+  const hx = p[0] + f * s * (sit ? 0.12 : 0.42), hy = p[1] - s * (sit ? 0.82 : 0.6) - bob;
+  ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(hx, hy, s * 0.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = dark;
+  for (const e of [-0.12, 0.1]) { ctx.beginPath(); ctx.moveTo(hx + e * s - s * 0.07, hy - s * 0.12); ctx.lineTo(hx + e * s, hy - s * 0.32); ctx.lineTo(hx + e * s + s * 0.07, hy - s * 0.12); ctx.fill(); }
+  if (s > 5) { ctx.fillStyle = PAL.ink; const bl = ((t + 3) % 3.7) < 0.15; ctx.fillRect(hx + f * s * 0.07, hy - s * 0.02, Math.max(1, s * 0.05), bl ? 0.6 : Math.max(1, s * 0.06)); }
+}
+
+// ------------------------------------------------------------------ deer
+function drawDeer(ctx, d, t, dx, small, white = false) {
+  const p = Pc(d.x + dx, d.z + (small ? -0.6 : 0), 0), s = cam.ks * (small ? 0.55 : white ? 1.0 : 0.8), f = d.face;
+  const coat = white ? '#f3f0ec' : mixHex(PAL.wood, PAL.peach, 0.35);
+  const graze = d.graze, step = d.moving ? Math.sin(t * 7 + dx) : 0;
+  ctx.fillStyle = 'rgba(70,55,79,0.15)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.6, s * 0.12, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = shade(coat, 0.2); ctx.lineWidth = Math.max(1, s * 0.08); ctx.lineCap = 'round';
+  for (const [lx, ph] of [[-0.38, 0], [-0.24, 1], [0.22, 1], [0.36, 0]]) { ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.55); ctx.lineTo(p[0] + f * lx * s + step * (ph ? 1 : -1) * s * 0.08, p[1]); ctx.stroke(); }
+  ctx.fillStyle = coat; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.68, s * 0.5, s * 0.2, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(p[0] - f * s * 0.48, p[1] - s * 0.74, s * 0.07, s * 0.09, 0, 0, TAU); ctx.fill();
+  if (small) { ctx.fillStyle = alpha(PAL.cream, 0.8); for (const k of [-0.2, 0, 0.18]) { ctx.beginPath(); ctx.arc(p[0] + k * s, p[1] - s * 0.74, s * 0.04, 0, TAU); ctx.fill(); } }
+  // neck and head: lowered to graze, lifted to listen
+  const nx = p[0] + f * s * 0.4, ny = p[1] - s * 0.78;
+  const hx = nx + f * s * (0.18 + graze * 0.12), hy = ny - s * (0.5 - graze * 0.85);
+  ctx.strokeStyle = coat; ctx.lineWidth = Math.max(1.5, s * 0.16); ctx.beginPath(); ctx.moveTo(nx, ny); ctx.lineTo(hx, hy); ctx.stroke();
+  ctx.fillStyle = coat; ctx.beginPath(); ctx.ellipse(hx + f * s * 0.08, hy, s * 0.15, s * 0.09, f * 0.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = shade(coat, 0.15); ctx.beginPath(); ctx.ellipse(hx - f * s * 0.06, hy - s * 0.12, s * 0.05, s * 0.1, -f * 0.6, 0, TAU); ctx.fill();
+  if (white) {
+    // a crown of antlers that catches the light
+    ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(1, s * 0.05);
+    for (const side of [-1, 1]) { ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.1); ctx.quadraticCurveTo(hx + side * s * 0.25, hy - s * 0.4, hx + side * s * 0.15, hy - s * 0.65); ctx.moveTo(hx + side * s * 0.12, hy - s * 0.3); ctx.lineTo(hx + side * s * 0.3, hy - s * 0.42); ctx.moveTo(hx + side * s * 0.18, hy - s * 0.48); ctx.lineTo(hx + side * s * 0.32, hy - s * 0.62); ctx.stroke(); }
+  } else if (!small) { ctx.strokeStyle = PAL.parchment; ctx.lineWidth = Math.max(1, s * 0.05); ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.1); ctx.lineTo(hx - f * s * 0.05, hy - s * 0.38); ctx.lineTo(hx - f * s * 0.15, hy - s * 0.48); ctx.moveTo(hx - f * s * 0.04, hy - s * 0.28); ctx.lineTo(hx + f * s * 0.08, hy - s * 0.4); ctx.stroke(); }
+}
+
+// ------------------------------------------------------------------ caravan
+function drawCaravan(ctx, c, t) {
+  const z = roadZ(c.x) - 0.55, p = Pc(c.x, z, 0), s = cam.ks, f = c.dir;
+  const moving = c.state !== 'stop';
+  const step = moving ? t * 8 : 0;
+  // wagon (behind the pony)
+  const wx = p[0] - f * s * 1.7, wy = p[1];
+  ctx.fillStyle = 'rgba(70,55,79,0.18)'; ctx.beginPath(); ctx.ellipse(wx + f * s * 0.6, wy, s * 2.2, s * 0.3, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.roundRect(wx - s * 1.0, wy - s * 1.1, s * 2.0, s * 0.62, s * 0.08); ctx.fill();
+  // striped canopy
+  ctx.save(); ctx.beginPath(); ctx.moveTo(wx - s * 1.0, wy - s * 1.05); ctx.quadraticCurveTo(wx, wy - s * 2.6, wx + s * 1.0, wy - s * 1.05); ctx.closePath(); ctx.clip();
+  for (let i = -3; i < 4; i++) { ctx.fillStyle = i % 2 ? PAL.cream : PAL.coral; ctx.fillRect(wx + i * s * 0.3 - s * 0.15, wy - s * 2.6, s * 0.3, s * 1.6); }
+  ctx.restore();
+  ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(wx - s * 1.0, wy - s * 1.05); ctx.quadraticCurveTo(wx, wy - s * 2.6, wx + s * 1.0, wy - s * 1.05); ctx.stroke();
+  // pennant on a pole
+  ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(wx - f * s * 0.8, wy - s * 1.1); ctx.lineTo(wx - f * s * 0.8, wy - s * 2.4); ctx.stroke();
+  ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.moveTo(wx - f * s * 0.8, wy - s * 2.4); ctx.lineTo(wx - f * s * (0.8 + 0.55 + Math.sin(t * 5) * 0.06), wy - s * 2.28); ctx.lineTo(wx - f * s * 0.8, wy - s * 2.15); ctx.fill();
+  // wheels with turning spokes
+  for (const ox of [-0.62, 0.62]) {
+    const cx = wx + ox * s, cy = wy - s * 0.36, r = s * 0.36;
+    ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.arc(cx, cy, r * 0.75, 0, TAU); ctx.fill();
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, s * 0.06);
+    for (let k = 0; k < 3; k++) { const a = f * step * 0.5 + (k * Math.PI) / 3; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r * 0.75, cy + Math.sin(a) * r * 0.75); ctx.lineTo(cx - Math.cos(a) * r * 0.75, cy - Math.sin(a) * r * 0.75); ctx.stroke(); }
+  }
+  // the merchant on the bench
+  A.drawPerson(ctx, wx + f * s * 0.95, wy - s * 0.95, s * 0.8, c.merchant, t);
+  // pony
+  const px = p[0], py = p[1], body = PAL.stone, mane = PAL.woodDark;
+  ctx.strokeStyle = shade(body, 0.25); ctx.lineWidth = Math.max(1.2, s * 0.13); ctx.lineCap = 'round';
+  for (const [lx, ph] of [[-0.45, 0], [-0.3, Math.PI], [0.3, Math.PI], [0.45, 0]]) { const sw = moving ? Math.sin(step + ph) * s * 0.12 : 0; ctx.beginPath(); ctx.moveTo(px + f * lx * s, py - s * 0.7); ctx.lineTo(px + f * lx * s + sw, py); ctx.stroke(); }
+  ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(px, py - s * 0.85, s * 0.62, s * 0.3, 0, 0, TAU); ctx.fill();
+  const nod = moving ? Math.sin(step * 2) * s * 0.04 : Math.sin(t * 0.8) * s * 0.05;
+  ctx.beginPath(); ctx.moveTo(px + f * s * 0.4, py - s * 1.0); ctx.lineTo(px + f * s * 0.72, py - s * 1.55 + nod); ctx.lineTo(px + f * s * 0.95, py - s * 1.35 + nod); ctx.lineTo(px + f * s * 0.62, py - s * 0.8); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(px + f * s * 0.95, py - s * 1.35 + nod, s * 0.22, s * 0.13, f * 0.5, 0, TAU); ctx.fill();
+  ctx.strokeStyle = mane; ctx.lineWidth = Math.max(1, s * 0.1); ctx.beginPath(); ctx.moveTo(px + f * s * 0.42, py - s * 1.08); ctx.lineTo(px + f * s * 0.7, py - s * 1.6 + nod); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px - f * s * 0.6, py - s * 0.9); ctx.quadraticCurveTo(px - f * s * 0.85, py - s * 0.7, px - f * s * 0.78, py - s * 0.45); ctx.stroke();
+  // harness line to the wagon
+  ctx.strokeStyle = alpha(PAL.woodDark, 0.7); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px - f * s * 0.4, py - s * 0.85); ctx.lineTo(wx + f * s * 1.0, wy - s * 0.8); ctx.stroke();
+}
+
+// ------------------------------------------------------------------ sky
+let whaleSprite = null, whaleKey = '';
+function whale() {
+  const k = cam.ks.toFixed(2) + PAL.cream;
+  if (whaleKey === k) return whaleSprite;
+  whaleKey = k;
+  whaleSprite = A.sprite('whale', 9, 3.4, (g) => {
+    const puff = (x, y, r) => { const gr = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0.1, x, y, r); gr.addColorStop(0, alpha(PAL.cream, 0.95)); gr.addColorStop(1, alpha(PAL.haze, 0)); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
+    for (const [x, y, r] of [[-1.6, -1.2, 1.2], [-0.4, -1.4, 1.35], [0.9, -1.3, 1.2], [2.0, -1.05, 0.9], [-2.6, -1.0, 0.8], [3.0, -0.95, 0.6], [3.7, -1.5, 0.55], [3.8, -0.6, 0.5]]) puff(x, y, r);
+    g.fillStyle = alpha(PAL.ink, 0.25); g.beginPath(); g.arc(-2.4, -1.25, 0.12, 0, TAU); g.fill();
+    for (const [x, y, r] of [[-2.0, -2.6, 0.35], [-1.7, -2.95, 0.3], [-2.3, -2.95, 0.3]]) puff(x, y, r);
+  });
+  return whaleSprite;
+}
+export function drawSkyLife(ctx, t, hy, light) {
+  if (cam.view !== 'side') return;
+  const W = cam.W;
+  // rainbow: soft bands, the far end tucked behind the hills
+  if (M.rainbow > 0) {
+    const a = Math.min(1, (45 - M.rainbow) / 6, M.rainbow / 8) * 0.22;
+    const cx = W * 0.64, cy = hy + W * 0.05, r0 = Math.min(W * 0.3, hy * 2.4);
+    ctx.lineWidth = Math.max(3, r0 * 0.025);
+    [PAL.rose, PAL.peach, PAL.mustard, PAL.sage, PAL.sky, PAL.lavender].forEach((c, i) => { ctx.strokeStyle = alpha(c, a); ctx.beginPath(); ctx.arc(cx, cy, r0 - i * ctx.lineWidth, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke(); });
+  }
+  // the whale cloud
+  if (M.whale) {
+    const w = M.whale, s = whale();
+    const x = -s.w + (W + s.w * 2) * w.u, y = hy * 0.3 + Math.sin(t * 0.2) * hy * 0.03;
+    ctx.globalAlpha = fade(w.u, 0.08) * 0.85; A.blit(ctx, s, x, y, clamp(hy / (cam.ks * 7), 0.5, 1.3)); ctx.globalAlpha = 1;
+  }
+  // balloon (side view: far away, high in the sky)
+  if (M.balloon) drawBalloon(ctx, t, M.balloon, true);
+}
+function drawBalloon(ctx, t, b, sky) {
+  const x = lerp(-8, 108, b.u);
+  const p = sky ? [cam.W / 2 + (x - cam.camX) * cam.k, horizon() * 0.32 + Math.sin(t * 0.5) * 3] : Pc(x, 2, 9 + Math.sin(t * 0.5) * 0.3);
+  const s = cam.ks * (sky ? 0.55 : 0.9);
+  ctx.globalAlpha = fade(b.u, 0.06);
+  // envelope: patchwork gores in the palette
+  const cols = [PAL.coral, PAL.cream, PAL.teal, PAL.mustard, PAL.rose];
+  for (let i = 0; i < 5; i++) {
+    const a0 = -Math.PI / 2 - 0.9 + i * 0.36;
+    ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.moveTo(p[0], p[1] + s * 0.9);
+    ctx.quadraticCurveTo(p[0] + Math.cos(a0) * s * 1.5, p[1] - s * 0.2 + Math.sin(a0) * s, p[0] + Math.cos(a0) * s * 0.2, p[1] - s * 1.15);
+    ctx.quadraticCurveTo(p[0] + Math.cos(a0 + 0.36) * s * 1.5, p[1] - s * 0.2 + Math.sin(a0 + 0.36) * s, p[0], p[1] + s * 0.9); ctx.fill();
+  }
+  ctx.strokeStyle = alpha(PAL.ink, 0.3); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.15, s * 0.95, s * 1.05, 0, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = alpha(PAL.ink, 0.5); ctx.beginPath(); ctx.moveTo(p[0] - s * 0.35, p[1] + s * 0.75); ctx.lineTo(p[0] - s * 0.2, p[1] + s * 1.3); ctx.moveTo(p[0] + s * 0.35, p[1] + s * 0.75); ctx.lineTo(p[0] + s * 0.2, p[1] + s * 1.3); ctx.stroke();
+  ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - s * 0.25, p[1] + s * 1.3, s * 0.5, s * 0.32);
+  ctx.fillStyle = PAL.skin; ctx.beginPath(); ctx.arc(p[0] + s * 0.05, p[1] + s * 1.22, s * 0.1, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+let horizon = () => cam.H * 0.4;
+export function setHorizon(fn) { horizon = fn; }
+
+// Drawn after the night grade (stars stay bright, the moon sits behind the isles).
+// The isles are pre-multiplied by the grade colour into a small cached copy.
+const graded = new WeakMap();
+function gradedSprite(s, gc) {
+  const key = gc.map((v) => Math.round(v / 4)).join(',');
+  let e = graded.get(s);
+  if (e && e.key === key) return e.c;
+  const c = e?.c || document.createElement('canvas');
+  c.width = s.c.width; c.height = s.c.height;
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, c.width, c.height); g.drawImage(s.c, 0, 0);
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${gc[0] | 0},${gc[1] | 0},${gc[2] | 0})`; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(s.c, 0, 0);
+  graded.set(s, { key, c });
+  return c;
+}
+export function drawNightLife(ctx, t, night, hy, gc, light) {
+  if (night > 0.4) for (const st of M.stars) {
+    const u = st.t / st.life;
+    const x = st.x + st.vx * u, y = st.y + st.vy * u;
+    const g = ctx.createLinearGradient(x, y, x - st.vx * 0.18, y - st.vy * 0.18);
+    g.addColorStop(0, alpha(PAL.cream, 0.95 * fade(u, 0.2) * night)); g.addColorStop(1, alpha(PAL.cream, 0));
+    ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - st.vx * 0.18, y - st.vy * 0.18); ctx.stroke();
+  }
+  if (cam.view !== 'side') return;
+  // two sky isles drift on the Core's hum (their shards glow at night)
+  const W = cam.W, sc = clamp(hy / (cam.ks * 8.5), 0.45, 1.1);
+  const dark = gc[0] < 252 || gc[1] < 252 || gc[2] < 252;
+  for (const [v, fx, fy, sp] of [[1, 0.3, 0.42, 0.011], [2, 0.77, 0.5, 0.008]]) {
+    const s = A.skyIsleSprite(v);
+    const x = W * fx + Math.sin(t * sp * 2 + v) * W * 0.03, y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.03;
+    const k = sc * (v === 2 ? 0.8 : 1), yy = y + s.ay * 0.2 * k;
+    ctx.drawImage(dark ? gradedSprite(s, gc) : s.c, x - s.ax * k, yy - s.ay * k, s.w * k, s.h * k);
+    light(x + s.meta.shard[0] * cam.ks * k, yy + s.meta.shard[1] * cam.ks * k, cam.ks * 1.6 * k, PAL.core, 0.45);
+    apiHitBack?.(x - s.ax * k * 0.8, yy - s.ay * k * 0.8, x + s.ax * k * 0.8, yy, 'info', 'isle', tr('lbl.isle'));
+  }
+}
+
+// ------------------------------------------------------------------ rare visitors
+function drawFox(ctx, x, z, s, f, t, kit, hop) {
+  const p = Pc(x, z, 0), fur = mixHex(PAL.coral, PAL.peach, 0.35);
+  const b = hop ? Math.abs(Math.sin(t * 9 + x)) * s * 0.18 : 0;
+  ctx.fillStyle = 'rgba(70,55,79,0.15)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.55, s * 0.1, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = shade(fur, 0.3); ctx.lineWidth = Math.max(1, s * 0.08);
+  for (const lx of [-0.25, 0.25]) { ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.3 - b); ctx.lineTo(p[0] + f * lx * s + Math.sin(t * 9 + lx * 9) * s * 0.07, p[1]); ctx.stroke(); }
+  ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.38 - b, s * 0.38, s * 0.17, 0, 0, TAU); ctx.fill();
+  // the big brush of a tail with a cream tip
+  ctx.beginPath(); ctx.ellipse(p[0] - f * s * 0.55, p[1] - s * 0.42 - b, s * 0.3, s * 0.12, -f * 0.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(p[0] - f * s * 0.8, p[1] - s * 0.52 - b, s * 0.08, 0, TAU); ctx.fill();
+  ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(p[0] + f * s * 0.4, p[1] - s * 0.55 - b, s * 0.15, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(p[0] + f * s * 0.5, p[1] - s * 0.55 - b); ctx.lineTo(p[0] + f * s * 0.72, p[1] - s * 0.5 - b); ctx.lineTo(p[0] + f * s * 0.5, p[1] - s * 0.46 - b); ctx.fill();
+  for (const e of [0.3, 0.46]) { ctx.beginPath(); ctx.moveTo(p[0] + f * e * s - s * 0.05, p[1] - s * 0.65 - b); ctx.lineTo(p[0] + f * e * s, p[1] - s * 0.85 - b); ctx.lineTo(p[0] + f * e * s + s * 0.05, p[1] - s * 0.65 - b); ctx.fill(); }
+  if (s > 6) { ctx.fillStyle = PAL.ink; ctx.fillRect(p[0] + f * s * 0.48, p[1] - s * 0.6 - b, Math.max(1, s * 0.05), Math.max(1, s * 0.05)); }
+}
+function drawTortoise(ctx, x, z, t) {
+  // a giant, gentle wanderer with a little forest on its shell
+  const p = Pc(x, z, 0), s = cam.ks * (cam.view === 'side' ? 1.0 : 0.8);
+  const shell = mixHex(PAL.moss, PAL.stone2, 0.35), skin = mixHex(PAL.stone2, PAL.sage, 0.4);
+  const step = Math.sin(t * 0.9);
+  ctx.fillStyle = skin;
+  for (const [lx, ph] of [[-2.2, 0], [-0.8, 1], [0.9, 0], [2.2, 1]]) { const lift = (ph ? -step : step) * 0.2; rr2(ctx, p[0] + lx * s - s * 0.35, p[1] - s * (1.3 + Math.max(0, lift)), s * 0.7, s * 1.3, s * 0.25); }
+  ctx.beginPath(); ctx.ellipse(p[0] - s * 3.3, p[1] - s * 1.6 + step * s * 0.05, s * 0.7, s * 0.5, -0.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(p[0] - s * 3.55, p[1] - s * 1.75, s * 0.08, s * 0.04, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = shell; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 1.9, s * 3, s * 1.9, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = alpha(shade(shell, 0.3), 0.6); ctx.lineWidth = Math.max(1, s * 0.06);
+  for (const dx of [-1.6, 0, 1.6]) { ctx.beginPath(); ctx.ellipse(p[0] + dx * s, p[1] - s * 2.6, s * 0.65, s * 0.45, 0, 0, TAU); ctx.stroke(); }
+  ctx.fillStyle = PAL.wood2; ctx.fillRect(p[0] + s * 0.3, p[1] - s * 4.4, s * 0.18, s * 0.8);
+  for (const [dx, dy, r] of [[0.4, -4.7, 0.55], [0, -4.4, 0.4], [0.8, -4.4, 0.4]]) { ctx.fillStyle = PAL.treeBlossom; ctx.beginPath(); ctx.arc(p[0] + dx * s, p[1] + dy * s, r * s, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.ellipse(p[0] - s * 1.3, p[1] - s * 3.6, s * 0.45, s * 0.25, 0, 0, TAU); ctx.fill();
+}
+function rr2(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
+function drawOwl(ctx, x, y, s, t) {
+  const turn = Math.sin(t * 0.4) > 0.6 ? 1 : 0, blink = (t % 5.3) < 0.18;
+  ctx.fillStyle = '#f6f3ef'; ctx.beginPath(); ctx.ellipse(x, y - s * 0.4, s * 0.3, s * 0.42, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.26, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(PAL.stone2, 0.6); for (const [dx, dy] of [[-0.1, -0.3], [0.08, -0.45], [-0.05, -0.15]]) { ctx.fillRect(x + dx * s, y + dy * s, s * 0.06, s * 0.04); }
+  ctx.fillStyle = blink ? PAL.stone2 : PAL.gold;
+  for (const e of [-0.1, 0.1]) { ctx.beginPath(); ctx.arc(x + (e + turn * 0.06) * s, y - s * 0.92, s * (blink ? 0.03 : 0.06), 0, TAU); ctx.fill(); }
+  ctx.fillStyle = PAL.ink; if (!blink) for (const e of [-0.1, 0.1]) ctx.fillRect(x + (e + turn * 0.06) * s - 0.5, y - s * 0.93, 1, 1);
+}
+function drawDragonling(ctx, x, y, s, t, awake) {
+  const body = mixHex(PAL.lavender, PAL.teal, 0.25), br = 1 + Math.sin(t * 1.6) * 0.04;
+  ctx.fillStyle = body;
+  ctx.beginPath(); ctx.ellipse(x, y - s * 0.3, s * 0.55 * br, s * 0.3 * br, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = body; ctx.lineWidth = Math.max(1.5, s * 0.14); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - s * 0.5, y - s * 0.25); ctx.quadraticCurveTo(x - s * 0.9, y - s * 0.05, x - s * 0.7, y + s * 0.02); ctx.stroke();
+  // folded wing and a little horned head tucked in (or raised when awake)
+  ctx.fillStyle = tint(body, 0.25); ctx.beginPath(); ctx.moveTo(x - s * 0.15, y - s * 0.5); ctx.lineTo(x + s * 0.25, y - s * (awake ? 0.95 : 0.65)); ctx.lineTo(x + s * 0.35, y - s * 0.42); ctx.closePath(); ctx.fill();
+  const hx = x + s * 0.55, hy = y - s * (awake ? 0.55 : 0.28);
+  ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(hx, hy, s * 0.22, s * 0.16, 0.2, 0, TAU); ctx.fill();
+  ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1, s * 0.05); ctx.beginPath(); ctx.moveTo(hx - s * 0.05, hy - s * 0.12); ctx.lineTo(hx - s * 0.15, hy - s * 0.3); ctx.stroke();
+  ctx.fillStyle = PAL.ink; if (awake) ctx.fillRect(hx + s * 0.05, hy - s * 0.04, Math.max(1, s * 0.05), Math.max(1, s * 0.05));
+  else { ctx.fillRect(hx + s * 0.02, hy - s * 0.02, Math.max(1, s * 0.08), 1); const zu = (t * 0.3) % 1; ctx.fillStyle = alpha(PAL.ink, 0.45 * (1 - zu)); ctx.font = `600 ${Math.round(s * 0.35)}px Georgia, serif`; ctx.fillText('z', hx + s * 0.3 + zu * s * 0.3, hy - s * (0.3 + zu * 0.6)); }
+}
+const explorers = [
+  { cloth: 'teal', cloth2: 'wood', skin: PAL.skin, hair: '#8a5a44', hat: 'hood', tool: 'staff', facing: 1, phase: 0, seed: 31, moving: true, h: 1, role: 'explorer' },
+  { cloth: 'peach', cloth2: 'cream', skin: PAL.skin3, hair: '#3e3040', hat: 'cap', capc: 'sage', tool: 'flag', facing: 1, phase: 1.5, seed: 32, moving: true, h: 0.95, role: 'explorer' },
+];
+const LAMPS = [9.5, 17.5, 26, 34, 42.5, 49];
+function collectRare(api, t, night) {
+  const { add, light, hit } = api;
+  if (M.stag && onScreenX(M.stag.x)) add(M.stag.x, M.stag.z, (ctx) => { ctx.globalAlpha = fade(M.stag.u, 0.08); drawDeer(ctx, M.stag, t, 0, false, true); ctx.globalAlpha = 1; light(...P(M.stag.x, M.stag.z, 1.2), cam.ks * 2.4, PAL.cream, 0.35); });
+  if (M.foxes) {
+    const f = M.foxes, x = lerp(-2, 70, f.u);
+    if (onScreenX(x)) add(x, -5.4, (ctx) => { const s = cam.ks * 0.95; drawFox(ctx, x, -5.4, s, 1, t, false, false); drawFox(ctx, x - 1.1, -5.9, s * 0.6, 1, t, true, true); drawFox(ctx, x - 1.9, -5.2, s * 0.6, 1, t + 0.5, true, true); });
+  }
+  if (M.tortoise) {
+    const x = lerp(108, -8, M.tortoise.u), z = cam.view === 'side' ? 7.6 : 6.1;
+    add(x, z, (ctx) => { ctx.globalAlpha = fade(M.tortoise.u, 0.05); drawTortoise(ctx, x, z, t); ctx.globalAlpha = 1; });
+  }
+  if (M.spirit) add(ELDER.x, ELDER.z - 1.5, (ctx) => {
+    const a = t * 0.7, q = P(ELDER.x + Math.cos(a) * 3.2, ELDER.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8), al = fade(M.spirit.u, 0.08);
+    for (let i = 1; i < 6; i++) { const b = a - i * 0.12, r = P(ELDER.x + Math.cos(b) * 3.2, ELDER.z - 1 + Math.sin(b) * 1.2, 4.6 + Math.sin((t - i * 0.17) * 1.3) * 0.8); ctx.fillStyle = alpha(PAL.core, 0.35 * al * (1 - i / 6)); ctx.beginPath(); ctx.arc(r[0], r[1], cam.ks * 0.12 * (1 - i / 7), 0, TAU); ctx.fill(); }
+    const [qx, qy] = P(ELDER.x + Math.cos(a) * 3.2, ELDER.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8);
+    ctx.fillStyle = alpha(PAL.coreHot, al); ctx.beginPath(); ctx.arc(qx, qy, cam.ks * 0.18, 0, TAU); ctx.fill();
+    light(qx, qy, cam.ks * 2.4, PAL.core, al);
+  }, 1);
+  if (M.owl) add(ELDER.x, ELDER.z, (ctx) => {
+    const q = P(ELDER.x - 2.6, ELDER.z, cam.view === 'side' ? 3.9 : 2.4);
+    ctx.globalAlpha = fade(M.owl.u, 0.06); drawOwl(ctx, q[0], q[1], cam.ks * 0.8, t); ctx.globalAlpha = 1;
+  }, 0.5);
+  if (M.dragon) add(CORE_X + 3, 0.7, (ctx) => {
+    const d = M.dragon, fly = Math.max(0, (d.u - 0.88) / 0.12);
+    const q = P(CORE_X + 3 + fly * 8, 0.6, (cam.view === 'side' ? 4.4 : 2.8) + fly * 6);
+    ctx.globalAlpha = 1 - fly * 0.9; drawDragonling(ctx, q[0], q[1], cam.ks * 0.9, t, d.u > 0.8); ctx.globalAlpha = 1;
+    if (!fly) hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 0.8, q[0] + cam.ks * 0.8, q[1], 'info', 'dragon', tr('cr.dragon'));
+  }, 0.6);
+  // expedition party on the road (out and back; away in between)
+  if (S.exp) {
+    const e = S.exp, walk = 55, out = e.t < walk, back = e.t > e.total - walk;
+    if (out || back) {
+      const u = out ? e.t / walk : 1 - (e.total - e.t) / walk;
+      const x = lerp(CORE_X + 4, 101, u), f = out ? 1 : -1;
+      explorers.forEach((v, i) => { v.facing = f; v.phase = t * 9 + i * 1.6; v.carry = back && i === 1 ? 'sack' : null; });
+      if (onScreenX(x)) add(x, roadZ(x) + 0.3, (ctx) => {
+        const z = roadZ(x) + 0.3;
+        explorers.forEach((v, i) => { const q = P(x - f * i * 0.9, z - i * 0.3, 0); A.drawPerson(ctx, q[0], q[1], cam.ks, v, t); });
+        const q = P(x, z, 0);
+        hit(q[0] - cam.ks * 1.4, q[1] - cam.ks * 1.4, q[0] + cam.ks * 1.4, q[1], 'info', 'expedition', tr('lbl.expedition'));
+      });
+    }
+  }
+  // festival bunting strung between the road lamps
+  if (festActive()) {
+    for (let i = 0; i < LAMPS.length - 1; i++) {
+      const x0 = LAMPS[i] + 0.35, x1 = LAMPS[i + 1] + 0.35;
+      if (!onScreenX((x0 + x1) / 2, 10)) continue;
+      add((x0 + x1) / 2, -1.45, (ctx) => {
+        const a = Pc(x0, -1.45, 1.95), b = Pc(x1, -1.45, 1.95), sag = cam.ks * 0.7;
+        ctx.strokeStyle = alpha(PAL.ink, 0.4); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag * 2, b[0], b[1]); ctx.stroke();
+        const n = 7, cols = [PAL.coral, PAL.cream, PAL.teal, PAL.mustard, PAL.rose, PAL.lavender];
+        for (let j = 1; j < n; j++) {
+          const u = j / n, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u) + sag * 4 * u * (1 - u) + Math.sin(t * 3 + j + i) * 0.6;
+          ctx.fillStyle = cols[(j + i) % cols.length]; ctx.beginPath(); ctx.moveTo(x - cam.ks * 0.17, y); ctx.lineTo(x + cam.ks * 0.17, y); ctx.lineTo(x, y + cam.ks * 0.38); ctx.fill();
+        }
+      }, 0.01);
+    }
+  }
+}
+// winter snow and the seasons' drifting petals/leaves are drawn after the grade
+export function drawWeatherLife(ctx, t) {
+  if (season() !== 3) return;
+  const n = Math.round((cam.W * cam.H) / 2600 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
+  ctx.fillStyle = alpha('#ffffff', 0.85);
+  for (let i = 0; i < n; i++) {
+    const sp = 14 + (i % 4) * 6;
+    const x = (((i * 97.13 + t * (6 + (i % 3) * 3) + Math.sin(t * 0.8 + i) * 8) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
+    const y = ((i * 53.7 + t * sp) % (cam.H + 10)) - 5;
+    const r = 0.8 + (i % 3) * 0.45;
+    ctx.fillRect(x, y, r, r);
+  }
+}
+
+// ------------------------------------------------------------------ ground things (depth-sorted with the diorama)
+const swingKid = { cloth: 'rose', skin: PAL.skin2, hair: '#6b4a3a', hat: 'none', facing: 1, phase: 0, seed: 11, moving: false, h: 0.7, role: 'child' };
+let apiHitBack = null;
+export function collectLife(api, t, night) {
+  const { add, light, hit } = api;
+  apiHitBack = api.hitBack;
+  collectRare(api, t, night);
+  const top = cam.view === 'top';
+  // the Elder Oak
+  if (onScreenX(ELDER.x, 8)) add(ELDER.x, ELDER.z, (ctx) => {
+    const p = Pc(ELDER.x, ELDER.z, 0);
+    const s = A.elderOakSprite();
+    A.blit(ctx, s, p[0], p[1]);
+    for (const [lx, ly] of s.meta.lanterns) {
+      const x = p[0] + lx * cam.ks, y = p[1] + ly * cam.ks;
+      if (night > 0.2) { ctx.fillStyle = alpha(PAL.emberHot, 0.8 * night); ctx.beginPath(); ctx.arc(x, y, cam.ks * 0.11, 0, TAU); ctx.fill(); }
+      light(x, y, cam.ks * 1.3, PAL.peach, night * 0.75);
+    }
+    // the swing: occupied for a while every couple of minutes by day
+    const busy = !isNight() && (t % 130) < 50;
+    const [bx, by] = s.meta.bough, len = s.meta.trunkTop * 0.82;
+    const ang = busy ? Math.sin(t * 1.9) * 0.42 : Math.sin(t * 0.9) * 0.05 * (0.5 + S.weather.wind);
+    const ax = p[0] + bx * cam.ks, ay = p[1] + by * cam.ks;
+    const sx = ax + Math.sin(ang) * len * cam.ks, sy = ay + Math.cos(ang) * len * cam.ks;
+    ctx.strokeStyle = alpha(PAL.ink, 0.5); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(ax - cam.ks * 0.25, ay); ctx.lineTo(sx - cam.ks * 0.25, sy); ctx.moveTo(ax + cam.ks * 0.25, ay); ctx.lineTo(sx + cam.ks * 0.25, sy); ctx.stroke();
+    if (busy) A.drawPerson(ctx, sx, sy + cam.ks * 0.3, cam.ks * 0.85, swingKid, t);
+    ctx.fillStyle = PAL.wood; ctx.fillRect(sx - cam.ks * 0.33, sy - 1, cam.ks * 0.66, Math.max(2, cam.ks * 0.1));
+    hit(p[0] - s.ax * 0.6, p[1] - s.ay * 0.9, p[0] + s.ax * 0.6, p[1] - cam.ks * 0.5, 'info', 'elder', tr('lbl.elder'));
+  });
+  // Biscuit the cat
+  if (onScreenX(cat.x)) add(cat.x, cat.z, (ctx) => {
+    drawCat(ctx, t);
+    const p = P(cat.x, cat.z, 0);
+    hit(p[0] - cam.ks * 0.5, p[1] - cam.ks * 0.8, p[0] + cam.ks * 0.5, p[1] + 2, 'info', 'cat', tr('lbl.cat'));
+  }, 0.002);
+  // deer at the forest edge
+  if (M.deer && onScreenX(M.deer.x)) add(M.deer.x, M.deer.z, (ctx) => {
+    ctx.globalAlpha = fade(M.deer.u, 0.06);
+    drawDeer(ctx, M.deer, t, 0, false); drawDeer(ctx, M.deer, t, -1.3 * M.deer.face, true);
+    ctx.globalAlpha = 1;
+  });
+  // merchant caravan on the road
+  if (M.caravan && onScreenX(M.caravan.x, 8)) add(M.caravan.x, roadZ(M.caravan.x) - 0.55, (ctx) => {
+    ctx.globalAlpha = clamp(Math.min((74 - M.caravan.x) / 3, 1));
+    drawCaravan(ctx, M.caravan, t);
+    ctx.globalAlpha = 1;
+  });
+  if (top && M.balloon) add(-50, 0, (ctx) => drawBalloon(ctx, t, M.balloon, false), 1e6);
+}
+// bird's-eye: the sky isles pass over as slow, soft shadows
+export function drawGroundShadows(ctx, t) {
+  if (cam.view !== 'top') return;
+  for (const [v, fx, sp] of [[1, 0.3, 0.004], [2, 0.72, 0.003]]) {
+    const y = ((t * sp + v * 0.37) % 1.4 - 0.2) * cam.H, x = cam.W * fx, r = cam.W * 0.3 * (v === 2 ? 0.8 : 1);
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.55);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, 'rgba(70,55,79,0.12)'); g.addColorStop(1, 'rgba(70,55,79,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.restore();
+  }
+}
+// lanterns rise above everything, so they are drawn after the diorama
+export function drawAirLife(ctx, t, light) {
+  if (cam.view === 'top') {
+    // seen from above: the rainbow arcs over the map, the whale cloud glides by with its shadow
+    if (M.rainbow > 0) {
+      const a = Math.min(1, (45 - M.rainbow) / 6, M.rainbow / 8) * 0.16, r0 = cam.H * 0.55;
+      ctx.lineWidth = Math.max(4, cam.W * 0.03);
+      [PAL.rose, PAL.peach, PAL.mustard, PAL.sage, PAL.sky, PAL.lavender].forEach((c, i) => { ctx.strokeStyle = alpha(c, a); ctx.beginPath(); ctx.arc(cam.W / 2, cam.H * 0.85, r0 - i * ctx.lineWidth, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); });
+    }
+    if (M.whale) {
+      const s = whale(), y = -s.h + (cam.H + s.h * 2) * M.whale.u, x = cam.W * 0.5 + Math.sin(t * 0.15) * cam.W * 0.1;
+      const k = clamp(cam.W / (cam.ks * 10), 0.6, 1.4);
+      ctx.save(); ctx.globalAlpha = 0.14 * fade(M.whale.u, 0.08); ctx.translate(x + cam.ks * 2, y + cam.ks * 3); ctx.scale(k, k * 0.6);
+      ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(0, -s.ay * 0.35, s.ax * 0.8, s.ay * 0.45, 0, 0, TAU); ctx.fill(); ctx.restore();
+      ctx.globalAlpha = 0.8 * fade(M.whale.u, 0.08); A.blit(ctx, s, x, y, k); ctx.globalAlpha = 1;
+    }
+  }
+  if (!M.lanterns) return;
+  for (const l of M.lanterns.list) {
+    if (l.t < 0) continue;
+    const u = l.t / l.life;
+    const q = P(l.x + Math.sin(l.t * 0.6 + l.ph) * 0.6, l.z, 2 + l.t * l.vy);
+    const a = fade(u, 0.1);
+    const r = cam.ks * 0.22;
+    ctx.fillStyle = alpha(mixHex(PAL.emberHot, PAL.peach, l.c), 0.95 * a);
+    ctx.beginPath(); ctx.roundRect(q[0] - r, q[1] - r * 1.3, r * 2, r * 2.3, r * 0.7); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, a); ctx.fillRect(q[0] - r * 0.4, q[1] + r * 0.6, r * 0.8, r * 0.35);
+    light(q[0], q[1], cam.ks * 1.8, PAL.emberHot, a * 0.9);
+  }
+}
+
+// ------------------------------------------------------------------ scheduler
+export function updateLife(dt) {
+  updateCat(dt);
+  // seasonal drift: petals in spring, leaves in autumn
+  const sn = season();
+  if ((sn === 0 || sn === 2) && Math.random() < dt * (sn === 0 ? 1.1 : 1.6)) {
+    live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 7.5), vx: rand(0.4, 1.3) * (0.6 + S.weather.wind), vz: 0, vy: -0.45, t: 0, life: 8, s: sn === 0 ? 0.11 : 0.15, ph: rand(0, 6),
+      col: pick(sn === 0 ? [PAL.blossom, PAL.cream, PAL.rose] : [PAL.autumn, PAL.coral, PAL.mustard]) });
+  }
+  // rare visitors run on their own slower clock
+  for (const k of CREATURE_KEYS) if (M[k]) { M[k].u += dt / M[k].dur; if (M[k].u >= 1) M[k] = null; }
+  if (M.stag) M.stag.graze = lerp(M.stag.graze, Math.sin(M.stag.u * 30) > -0.2 ? 1 : 0, 1 - Math.exp(-dt * 1.2));
+  M.cnext -= dt * B.rare;
+  if (M.cnext <= 0 || M.cforce) {
+    M.cnext = rand(240, 480);
+    const d = S.day, dawnDusk = (d > 0.2 && d < 0.32) || (d > 0.72 && d < 0.84), day = daylight() > 0.7, night = isNight();
+    const opts = [];
+    if (sn === 3 && dawnDusk) opts.push('stag');
+    if (sn === 2 && day) opts.push('foxes');
+    if (sn === 0 && day) opts.push('tortoise');
+    if (sn === 1 && night) opts.push('spirit');
+    if (sn === 3 && night) opts.push('owl');
+    if (day && Math.random() < 0.35) opts.push('dragon');
+    const k = M.cforce || (opts.length ? pick(opts) : null);
+    M.cforce = null;
+    if (k && !M[k]) {
+      const dur = { stag: 80, foxes: 70, tortoise: 260, spirit: 90, owl: 120, dragon: 150 }[k];
+      M[k] = { u: 0, dur, x: rand(76, 84), z: 4.4, face: Math.random() < 0.5 ? 1 : -1, graze: 1, moving: false };
+      see(k, 'cr.' + k + '.m', true);
+    } else if (!k) M.cnext = 60;
+  }
+  // a festival brings the merchants by day and lanterns by night
+  if (festActive()) {
+    if (M.festC !== S.fest.start && daylight() > 0.6 && !M.caravan) { M.festC = S.fest.start; M.force = 'caravan'; }
+    else if (isNight() && M.lanternDay !== Math.floor(S.t / S.dayLen) && !M.lanterns) M.force = 'lanterns';
+  }
+  const day = daylight(), night = isNight();
+  const side = cam.view === 'side';
+  // rainbow when rain clears in daylight
+  if (S.weather.rain > 0.6) M.wasRain = 1;
+  if (M.wasRain && S.weather.rain < 0.3) { M.wasRain = 0; if (day > 0.6) { M.rainbow = 45; see('rainbow', 'm.rainbow', true); } }
+  if (M.rainbow > 0) M.rainbow = Math.max(0, M.rainbow - dt);
+  // shooting stars on clear nights
+  if (night && S.weather.cloud < 0.6) {
+    M.starT -= dt;
+    if (M.starT <= 0) {
+      M.starT = rand(25, 75);
+      const hy = side ? horizon() : cam.H * 2;
+      M.stars.push({ x: rand(0.15, 0.85) * cam.W, y: rand(0.05, 0.3) * hy, vx: rand(120, 220) * (Math.random() < 0.5 ? -1 : 1), vy: rand(40, 80), t: 0, life: 0.9 });
+      see('star', 'm.star', true);
+    }
+  }
+  for (const st of M.stars) st.t += dt;
+  M.stars = M.stars.filter((st) => st.t < st.life);
+  // running moments
+  if (M.balloon && (M.balloon.u += dt / 80) >= 1) M.balloon = null;
+  if (M.whale && (M.whale.u += dt / 110) >= 1) M.whale = null;
+  if (M.deer) {
+    const d = M.deer;
+    d.u += dt / 70;
+    d.graze = lerp(d.graze, Math.sin(d.u * 40) > -0.3 ? 1 : 0, 1 - Math.exp(-dt * 1.5));
+    if (d.u > 0.85) { d.moving = true; d.x += d.face * -dt * 1.2; }
+    if (d.u >= 1) M.deer = null;
+  }
+  if (M.caravan) {
+    const c = M.caravan;
+    const foes = live.enemies.some((e) => e.hp > 0);
+    if (c.state === 'in') { c.x -= dt * 1.6; if (c.x <= 30.5) { c.state = 'stop'; c.wait = foes ? 2 : 28; if (projLvl('market')) { const m = projLvl('market'); earn('gold', 300 * m, c.x, roadZ(c.x), 2.5); earn('wood', 100 * m, c.x - 1, roadZ(c.x), 3.2); } } }
+    else if (c.state === 'stop') { c.wait -= dt; if (c.wait <= 0 || foes) { c.state = 'out'; c.dir = 1; c.merchant.facing = 1; } }
+    else { c.x += dt * (foes ? 3 : 1.6); if (c.x > 76) M.caravan = null; }
+  }
+  if (M.lanterns) {
+    let alive = false;
+    for (const l of M.lanterns.list) { l.t += dt; if (l.t < l.life) alive = true; }
+    if (!alive) M.lanterns = null;
+  }
+  // start something new now and then (never two big moments at once)
+  M.next -= dt;
+  if (!M.force && (M.next > 0 || M.balloon || M.caravan || M.lanterns || M.whale)) return;
+  M.next = rand(110, 240);
+  const opts = [];
+  const dawnDusk = (S.day > 0.2 && S.day < 0.32) || (S.day > 0.72 && S.day < 0.84);
+  if (day > 0.7 && S.weather.rain < 0.3) opts.push('balloon');
+  if (day > 0.7 && !live.enemies.some((e) => e.hp > 0)) opts.push('caravan', 'caravan', ...(projLvl('market') ? ['caravan', 'caravan'] : []));
+  if (night && S.weather.rain < 0.3 && M.lanternDay !== Math.floor(S.t / S.dayLen)) opts.push('lanterns', 'lanterns');
+  if (dawnDusk && !M.deer) opts.push('deer', 'deer');
+  if (day > 0.7 && S.weather.cloud > 0.4) opts.push('whale');
+  const k = M.force || (opts.length ? pick(opts) : null);
+  M.force = null;
+  if (!k) { M.next = 30; return; }
+  if (k === 'rainbow') { M.rainbow = 45; see('rainbow', 'm.rainbow'); }
+  if (k === 'star') { M.starT = 0; }
+  if (k === 'balloon') { M.balloon = { u: 0 }; see('balloon', 'm.balloon', true); }
+  else if (k === 'whale') { M.whale = { u: 0 }; see('whale', 'm.whale', true); }
+  else if (k === 'deer') { M.deer = { x: rand(77, 85), z: 4.6, face: Math.random() < 0.5 ? 1 : -1, u: 0, graze: 1, moving: false }; see('deer', 'm.deer', true); }
+  else if (k === 'caravan') {
+    M.caravan = { x: 74, dir: -1, state: 'in', wait: 0, merchant: { cloth: 'teal', cloth2: 'cream', skin: PAL.skin2, hair: '#3e3040', hat: 'cap', capc: 'mustard', facing: -1, phase: 0, seed: 5, moving: false, h: 1, role: 'merchant' } };
+    see('caravan', 'm.caravan', true);
+  } else if (k === 'lanterns') {
+    M.lanternDay = Math.floor(S.t / S.dayLen);
+    const homes = S.houses.filter((h) => h.lvl > 0);
+    const r = mulberry((S.t * 1000) | 0);
+    const list = [];
+    for (let i = 0; i < 16; i++) {
+      const h = homes.length ? homes[i % homes.length] : { x: 20, z: 0 };
+      list.push({ x: h.x + (r() - 0.5) * 3, z: h.z - 0.5, t: -i * 1.6 - r() * 1.5, life: 26 + r() * 8, vy: 0.45 + r() * 0.25, ph: r() * 6, c: r() });
+    }
+    M.lanterns = { list };
+    see('lanterns', 'm.lanterns');
+  }
+}
+// for testing from the console: CD.life.start('balloon')
+export const lifeDebug = { M, cat, start(k) { if (CREATURE_KEYS.includes(k)) { M[k] = null; M.cforce = k; return; } M.balloon = M.caravan = M.lanterns = M.whale = M.deer = null; M.force = k; } };

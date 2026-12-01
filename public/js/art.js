@@ -1,0 +1,1630 @@
+// Painterly procedural art. Static things (buildings, trees, props) are painted
+// once into offscreen canvases per view + zoom and then blitted; living things
+// (people, creatures, effects) are drawn each frame with cheap vector strokes.
+import { cam } from './cam.js';
+import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, hexToRgb } from './util.js';
+
+// ------------------------------------------------------------------ sprite cache
+const spriteCache = new Map();
+export function clearSprites() { spriteCache.clear(); glowCache.clear(); }
+
+export function sprite(key, wU, hU, painter) {
+  const ks = cam.ks, dpr = cam.dpr;
+  const fk = key + '|' + cam.view + '|' + ks.toFixed(2) + '|' + dpr;
+  let s = spriteCache.get(fk);
+  if (s) return s;
+  const pad = 0.7;
+  const cw = Math.max(2, Math.ceil((wU + pad * 2) * ks * dpr));
+  const ch = Math.max(2, Math.ceil((hU + pad * 2) * ks * dpr));
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d');
+  g.scale(ks * dpr, ks * dpr);
+  g.translate(wU / 2 + pad, hU + pad);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const meta = painter(g, cam.view, 1 / ks) || {};
+  if (PAL.snow && !/^(cloud|whale|plot|flowers|isle)/.test(key)) snowfall(c, Math.max(2.5, ks * dpr * 0.22));
+  s = { c, ax: (wU / 2 + pad) * ks, ay: (hU + pad) * ks, w: cw / dpr, h: ch / dpr, meta };
+  spriteCache.set(fk, s);
+  return s;
+}
+// Lay a soft cap of snow on the first opaque pixel of each column (roofs, canopies,
+// wall tops), done once when the sprite is painted.
+function snowfall(c, th) {
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const w = c.width, h = c.height;
+  const img = g.getImageData(0, 0, w, h), d = img.data;
+  const [r0, g0, b0] = hexToRgb(PAL.snow);
+  for (let x = 0; x < w; x++) {
+    let y = 0;
+    while (y < h && d[(y * w + x) * 4 + 3] < 140) y++;
+    if (y >= h - 2) continue;
+    const t = th * (0.75 + 0.35 * Math.sin(x * 0.37) * Math.sin(x * 0.11));
+    for (let k = 0; k < t && y + k < h; k++) {
+      const i = ((y + k) * w + x) * 4;
+      if (d[i + 3] < 60) break;
+      const a = k > t - 1.5 ? 0.6 : 1;
+      d[i] = d[i] + (r0 - d[i]) * a; d[i + 1] = d[i + 1] + (g0 - d[i + 1]) * a; d[i + 2] = d[i + 2] + (b0 - d[i + 2]) * a;
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+export function blit(ctx, s, sx, sy, sc = 1, flip = false) {
+  if (flip) {
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(-1, 1);
+    ctx.drawImage(s.c, -s.ax * sc, -s.ay * sc, s.w * sc, s.h * sc);
+    ctx.restore();
+  } else ctx.drawImage(s.c, sx - s.ax * sc, sy - s.ay * sc, s.w * sc, s.h * sc);
+}
+
+// soft glow sprites for the lighting pass (additive)
+const glowCache = new Map();
+export function glow(color) {
+  let c = glowCache.get(color);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, alpha(color, 1));
+  gr.addColorStop(0.25, alpha(color, 0.55));
+  gr.addColorStop(0.6, alpha(color, 0.15));
+  gr.addColorStop(1, alpha(color, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  glowCache.set(color, c);
+  return c;
+}
+export function drawGlow(ctx, sx, sy, r, color, a = 1) {
+  if (a <= 0.01 || r < 1) return;
+  ctx.globalAlpha = a;
+  ctx.drawImage(glow(color), sx - r, sy - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+}
+
+// ------------------------------------------------------------------ painterly helpers (unit space)
+function vgrad(g, y0, y1, c0, c1) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; }
+function hgrad(g, x0, x1, c0, c1) { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; }
+function outline(g, col, px, w = 1.1) { g.strokeStyle = alpha(shade(col, 0.6), 0.85); g.lineWidth = px * w; g.stroke(); }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+// dabs of paint clipped to the current path
+function dabs(g, rng, x, y, w, h, n, col, a, size) {
+  g.save(); g.clip();
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = alpha(col, a * (0.5 + rng() * 0.5));
+    g.beginPath();
+    g.ellipse(x + rng() * w, y + rng() * h, size * (0.6 + rng()), size * (0.35 + rng() * 0.4), rng() * 0.6 - 0.3, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+}
+function groundShadow(g, w, d = 0.35) {
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, w);
+  gr.addColorStop(0, 'rgba(59,46,69,0.28)');
+  gr.addColorStop(1, 'rgba(59,46,69,0)');
+  g.fillStyle = gr;
+  g.save(); g.scale(1, d); g.beginPath(); g.arc(0, 0, w, 0, TAU); g.fill(); g.restore();
+}
+function stonesRow(g, rng, x0, x1, y0, y1, col) {
+  const h = y1 - y0;
+  let x = x0;
+  while (x < x1) {
+    const w = 0.35 + rng() * 0.35;
+    rr(g, x + 0.03, y0 + 0.03, Math.min(w, x1 - x) - 0.06, h - 0.06, 0.08);
+    g.fillStyle = mixHex(col, rng() < 0.5 ? '#fff8ea' : '#3b2e45', rng() * 0.18);
+    g.fill();
+    x += w;
+  }
+}
+function brickWall(g, rng, x0, x1, y0, y1, col, rowH = 0.32) {
+  for (let y = y1; y > y0 + 0.01; y -= rowH) {
+    stonesRow(g, rng, x0 - (Math.round(y / rowH) % 2) * 0.17, x1, Math.max(y0, y - rowH), y, col);
+  }
+}
+function windowShape(g, x, y, w, h, frame, px) {
+  rr(g, x - w / 2, y - h, w, h, w * 0.45);
+  g.fillStyle = PAL.glass; g.fill();
+  g.strokeStyle = frame; g.lineWidth = px * 1.6; g.stroke();
+  g.beginPath(); g.moveTo(x, y - h); g.lineTo(x, y); g.moveTo(x - w / 2, y - h * 0.45); g.lineTo(x + w / 2, y - h * 0.45);
+  g.lineWidth = px * 1.1; g.stroke();
+  g.fillStyle = 'rgba(255,248,234,0.25)';
+  g.fillRect(x - w / 2 + px * 2, y - h + px * 3, w * 0.25, h * 0.3);
+}
+function shingles(g, rng, pts, col, rows) {
+  // pts: polygon of the roof plane, fill then draw scalloped rows
+  g.save();
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+  g.clip();
+  const ys = pts.map((p) => p[1]), xs = pts.map((p) => p[0]);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys), x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const step = (y1 - y0) / rows;
+  for (let r = 0; r <= rows; r++) {
+    const y = y0 + r * step;
+    const off = (r % 2) * 0.18;
+    for (let x = x0 - 0.4 + off; x < x1 + 0.4; x += 0.36) {
+      g.beginPath();
+      g.arc(x, y, 0.2, 0, Math.PI);
+      g.fillStyle = alpha(rng() < 0.5 ? shade(col, 0.22) : tint(col, 0.12), 0.55);
+      g.fill();
+    }
+  }
+  g.restore();
+}
+
+// ------------------------------------------------------------------ buildings
+// Side view sees walls tall and a slice of roof; top (bird's-eye) view sees short
+// walls and a big roof plane. Same painter, different proportions.
+function cottageSprite(o) {
+  const top = cam.view === 'top';
+  const w = 3.2, wallH = top ? 1.2 : 2.0, roofH = top ? 2.5 : 1.55;
+  const key = `house:${o.seed}:${o.lvl}:${o.roof}:${o.wall}`;
+  return sprite(key, w + 1, wallH + roofH + 0.8, (g, view, px) => {
+    const rng = mulberry(o.seed * 99 + 7);
+    groundShadow(g, w * 0.75);
+    // foundation
+    rr(g, -w / 2, -0.32, w, 0.32, 0.05); g.fillStyle = PAL.stone2; g.fill();
+    brickWall(g, rng, -w / 2, w / 2, -0.32, 0, PAL.stone);
+    // walls
+    const wall = pc(o.wall || 'plaster');
+    rr(g, -w / 2 + 0.05, -wallH, w - 0.1, wallH - 0.3, 0.04);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.25), shade(wall, 0.12)); g.fill();
+    outline(g, wall, px);
+    dabs(g, rng, -w / 2, -wallH, w, wallH, 18, shade(wall, 0.3), 0.08, 0.18);
+    // timber frame
+    g.strokeStyle = PAL.wood2; g.lineWidth = 0.11;
+    g.beginPath();
+    for (const x of [-w / 2 + 0.1, -0.05, w / 2 - 0.1]) { g.moveTo(x, -wallH); g.lineTo(x, -0.32); }
+    g.moveTo(-w / 2 + 0.1, -wallH * 0.55); g.lineTo(w / 2 - 0.1, -wallH * 0.55);
+    if (!top) { g.moveTo(-w / 2 + 0.1, -0.32); g.lineTo(-0.05, -wallH * 0.55); }
+    g.stroke();
+    // door + windows
+    const dh = top ? 0.75 : 1.05;
+    rr(g, -w / 2 + 0.45, -0.32 - dh, 0.62, dh, [0.31, 0.31, 0, 0]);
+    g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px);
+    g.fillStyle = PAL.gold; g.beginPath(); g.arc(-w / 2 + 0.95, -0.32 - dh * 0.45, 0.05, 0, TAU); g.fill();
+    const wy = top ? -0.45 : -wallH * 0.62;
+    const ww = 0.5, wh = top ? 0.42 : 0.62;
+    windowShape(g, 0.55, wy, ww, wh, PAL.woodDark, px);
+    windowShape(g, 1.2, wy, ww, wh, PAL.woodDark, px);
+    if (o.lvl >= 2) {
+      // flower boxes
+      for (const x of [0.55, 1.2]) {
+        rr(g, x - 0.32, wy - 0.02, 0.64, 0.14, 0.04); g.fillStyle = PAL.wood2; g.fill();
+        for (let i = 0; i < 5; i++) { g.fillStyle = [PAL.rose, PAL.mustard, PAL.coral][i % 3]; g.beginPath(); g.arc(x - 0.24 + i * 0.12, wy - 0.06, 0.07, 0, TAU); g.fill(); }
+      }
+    }
+    // roof
+    const ov = 0.35;
+    const roof = pc(o.roof || 'roofRed');
+    const y0 = -wallH, y1 = -wallH - roofH;
+    const poly = top
+      ? [[-w / 2 - ov, y0 + 0.1], [w / 2 + ov, y0 + 0.1], [w / 2 + ov * 0.5, y1], [-w / 2 - ov * 0.5, y1]]
+      : [[-w / 2 - ov, y0 + 0.08], [w / 2 + ov, y0 + 0.08], [w / 2 - 0.55, y1], [-w / 2 + 0.55, y1]];
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+    g.fillStyle = vgrad(g, y1, y0, tint(roof, 0.18), shade(roof, 0.18)); g.fill();
+    shingles(g, rng, poly, roof, top ? 7 : 4);
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+    outline(g, roof, px, 1.3);
+    if (top) {
+      // ridge line splits the two roof slopes seen from above
+      const ry = y1 + roofH * 0.38;
+      g.beginPath(); g.moveTo(-w / 2 - ov * 0.7, ry); g.lineTo(w / 2 + ov * 0.7, ry);
+      g.strokeStyle = alpha(shade(roof, 0.4), 0.7); g.lineWidth = px * 2; g.stroke();
+      g.fillStyle = alpha(shade(roof, 0.35), 0.35);
+      g.beginPath(); g.moveTo(-w / 2 - ov * 0.5, y1); g.lineTo(w / 2 + ov * 0.5, y1); g.lineTo(w / 2 + ov * 0.7, ry); g.lineTo(-w / 2 - ov * 0.7, ry); g.closePath(); g.fill();
+    }
+    // eave shadow
+    g.fillStyle = 'rgba(59,46,69,0.18)'; g.fillRect(-w / 2 + 0.05, y0 + 0.08, w - 0.1, 0.16);
+    // chimney
+    const cx = w * 0.22, cy = top ? y1 + roofH * 0.3 : y1 + 0.35;
+    rr(g, cx - 0.2, cy - 0.65, 0.4, 0.65, 0.04); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+    rr(g, cx - 0.25, cy - 0.72, 0.5, 0.12, 0.03); g.fillStyle = PAL.stoneDark; g.fill();
+    if (o.lvl >= 3) {
+      // dormer
+      const dx = -w * 0.18, dy = top ? y1 + roofH * 0.55 : y1 + roofH * 0.55;
+      g.beginPath(); g.moveTo(dx - 0.38, dy + 0.4); g.lineTo(dx - 0.38, dy - 0.05); g.lineTo(dx, dy - 0.42); g.lineTo(dx + 0.38, dy - 0.05); g.lineTo(dx + 0.38, dy + 0.4); g.closePath();
+      g.fillStyle = PAL.plaster; g.fill(); outline(g, PAL.plaster, px);
+      windowShape(g, dx, dy + 0.3, 0.34, 0.36, PAL.woodDark, px);
+    }
+    return {
+      lights: [[0.55, wy - wh * 0.5], [1.2, wy - wh * 0.5]].concat(o.lvl >= 3 ? [[-w * 0.18, (top ? y1 + roofH * 0.55 : y1 + roofH * 0.55) + 0.12]] : []),
+      chimney: [cx, cy - 0.75],
+      door: [-w / 2 + 0.76, -0.32],
+    };
+  });
+}
+
+// Every plot has its own architecture so the street never repeats itself:
+// timber cottage, tall townhouse, round tower-hut, thatched longhouse.
+export function houseSprite(o) {
+  if (o.style === 'tall') return tallHouseSprite(o);
+  if (o.style === 'round') return roundHouseSprite(o);
+  if (o.style === 'thatch') return thatchHouseSprite(o);
+  return cottageSprite(o);
+}
+function poly(g, pts) { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); }
+function flowerBox(g, x, y, w) {
+  rr(g, x - w / 2, y - 0.02, w, 0.13, 0.04); g.fillStyle = PAL.wood2; g.fill();
+  for (let i = 0; i < 5; i++) { g.fillStyle = [PAL.rose, PAL.cream, PAL.coral][i % 3]; g.beginPath(); g.arc(x - w * 0.38 + i * w * 0.19, y - 0.06, 0.065, 0, TAU); g.fill(); }
+}
+function tallHouseSprite(o) {
+  const top = cam.view === 'top';
+  const w = 2.5, base = top ? 0.7 : 1.2, upper = top ? 0.65 : 1.35, roofH = top ? 2.6 : 2.3;
+  return sprite(`thouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}`, w + 1.2, base + upper + roofH + 1.2, (g, view, px) => {
+    const rng = mulberry(o.seed * 51 + 3);
+    const wall = pc(o.wall || 'plaster'), roof = pc(o.roof || 'roofBlue');
+    groundShadow(g, w * 0.75);
+    // stone ground floor
+    rr(g, -w / 2, -base, w, base, 0.04); g.fillStyle = PAL.stone; g.fill();
+    g.save(); rr(g, -w / 2, -base, w, base, 0.04); g.clip(); brickWall(g, rng, -w / 2, w / 2, -base, 0, PAL.stone, 0.26); g.restore();
+    rr(g, -w / 2, -base, w, base, 0.04); outline(g, PAL.stone2, px);
+    // jettied plaster upper floor with timber posts
+    const uw = w + 0.3, uy = -base - upper;
+    rr(g, -uw / 2, uy, uw, upper, 0.03);
+    g.fillStyle = hgrad(g, -uw / 2, uw / 2, tint(wall, 0.25), shade(wall, 0.12)); g.fill(); outline(g, wall, px);
+    g.strokeStyle = PAL.wood2; g.lineWidth = 0.1; g.beginPath();
+    for (const x of [-uw / 2 + 0.08, 0, uw / 2 - 0.08]) { g.moveTo(x, uy); g.lineTo(x, -base); }
+    g.moveTo(-uw / 2, -base); g.lineTo(uw / 2, -base);
+    if (!top) { g.moveTo(-uw / 2 + 0.08, -base); g.lineTo(0, uy); g.moveTo(uw / 2 - 0.08, -base); g.lineTo(0, uy); }
+    g.stroke();
+    // brackets under the jetty
+    g.fillStyle = PAL.wood2; for (const x of [-uw / 2 + 0.05, uw / 2 - 0.2]) { poly(g, [[x, -base], [x + 0.15, -base], [x + (x < 0 ? 0.15 : 0.15), -base + 0.25]]); g.fill(); }
+    // door + window downstairs, two up
+    const dh = top ? 0.55 : 0.85;
+    rr(g, -0.32, -dh, 0.64, dh, [0.32, 0.32, 0, 0]); g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px);
+    const wy = top ? -base - 0.12 : -base - upper * 0.35, ww = 0.42, wh = top ? 0.34 : 0.55;
+    windowShape(g, -0.62, wy, ww, wh, PAL.woodDark, px); windowShape(g, 0.62, wy, ww, wh, PAL.woodDark, px);
+    if (o.lvl >= 2) { flowerBox(g, -0.62, wy, 0.56); flowerBox(g, 0.62, wy, 0.56); }
+    // steep gable
+    const ry0 = uy, ry1 = uy - roofH;
+    const pts = top ? [[-uw / 2 - 0.3, ry0 + 0.1], [uw / 2 + 0.3, ry0 + 0.1], [uw / 2 * 0.7, ry1], [-uw / 2 * 0.7, ry1]] : [[-uw / 2 - 0.28, ry0 + 0.08], [uw / 2 + 0.28, ry0 + 0.08], [0, ry1]];
+    poly(g, pts); g.fillStyle = vgrad(g, ry1, ry0, tint(roof, 0.18), shade(roof, 0.2)); g.fill();
+    shingles(g, rng, pts, roof, top ? 7 : 6);
+    poly(g, pts); outline(g, roof, px, 1.3);
+    if (!top) {
+      // round attic window in the gable
+      g.beginPath(); g.arc(0, ry0 - roofH * 0.33, 0.2, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.5; g.stroke();
+    } else {
+      g.beginPath(); g.moveTo(-uw / 2 * 0.7, ry1); g.lineTo(uw / 2 * 0.7, ry1); g.strokeStyle = alpha(shade(roof, 0.4), 0.7); g.lineWidth = px * 2; g.stroke();
+    }
+    g.fillStyle = 'rgba(70,55,79,0.16)'; g.fillRect(-uw / 2, ry0 + 0.08, uw, 0.14);
+    // chimney through the roof slope
+    const cx = uw * 0.24, cy = top ? ry1 + roofH * 0.35 : ry0 - roofH * 0.45;
+    rr(g, cx - 0.17, cy - 0.7, 0.34, 0.7, 0.03); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+    // level 3: a weathervane cockerel on the peak
+    if (o.lvl >= 3 && !top) {
+      g.strokeStyle = PAL.ink; g.lineWidth = px * 1.4; g.beginPath(); g.moveTo(0, ry1); g.lineTo(0, ry1 - 0.55); g.stroke();
+      g.fillStyle = PAL.goldDark; poly(g, [[-0.22, ry1 - 0.5], [0.05, ry1 - 0.72], [0.2, ry1 - 0.55], [0.05, ry1 - 0.45]]); g.fill();
+    }
+    return { lights: [[-0.62, wy - wh * 0.5], [0.62, wy - wh * 0.5]].concat(top ? [] : [[0, ry0 - roofH * 0.33 + 0.18]]), chimney: [cx, cy - 0.78], door: [0, 0] };
+  });
+}
+function roundHouseSprite(o) {
+  const top = cam.view === 'top';
+  const w = 2.6, wallH = top ? 1.0 : 1.75, roofH = top ? 2.4 : 2.1;
+  return sprite(`rhouse:${o.seed}:${o.lvl}:${o.roof}`, w + 1.4, wallH + roofH + 1.2, (g, view, px) => {
+    const rng = mulberry(o.seed * 77 + 9);
+    const roof = pc(o.roof || 'roofSand');
+    groundShadow(g, w * 0.72);
+    // round fieldstone wall: curved bottom edge sells the cylinder
+    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.18, w / 2, -0.1); g.lineTo(w / 2, -wallH); g.closePath();
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.3), shade(PAL.stone2, 0.15)); g.fill();
+    g.save(); g.clip();
+    for (let y = 0; y > -wallH - 0.3; y -= 0.3) {
+      for (let x = -w / 2 + ((y * 10) % 2 ? 0.18 : 0); x < w / 2; x += 0.42) {
+        const sq = 1 - Math.abs(x) / (w / 2) * 0.55;   // stones narrow toward the edges
+        g.beginPath(); g.ellipse(x, y - 0.14, 0.19 * sq, 0.12, 0, 0, TAU);
+        g.fillStyle = mixHex(PAL.stone, rng() < 0.5 ? '#fff8ea' : PAL.stoneDark, rng() * 0.25); g.fill();
+      }
+    }
+    g.fillStyle = hgrad(g, -w / 2, w / 2, 'rgba(255,248,234,0.18)', 'rgba(70,55,79,0.22)'); g.fillRect(-w / 2, -wallH, w, wallH + 0.2);
+    g.restore();
+    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.18, w / 2, -0.1); g.lineTo(w / 2, -wallH); outline(g, PAL.stone2, px);
+    // arched door and a round window
+    const dh = top ? 0.7 : 1.05;
+    rr(g, -0.75, -dh + 0.05, 0.6, dh, [0.3, 0.3, 0, 0]); g.fillStyle = vgrad(g, -dh, 0, pc('roofBlue'), shade(pc('roofBlue'), 0.3)); g.fill(); outline(g, PAL.wood, px);
+    const wy = top ? -wallH * 0.55 : -wallH * 0.6;
+    g.beginPath(); g.arc(0.55, wy, 0.24, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.6; g.stroke();
+    g.beginPath(); g.moveTo(0.31, wy); g.lineTo(0.79, wy); g.moveTo(0.55, wy - 0.24); g.lineTo(0.55, wy + 0.24); g.lineWidth = px; g.stroke();
+    if (o.lvl >= 2) flowerBox(g, 0.55, wy + 0.3, 0.6);
+    // conical thatch, generously overhanging, with a curl at the tip
+    const y0 = -wallH + 0.12, y1 = -wallH - roofH;
+    g.beginPath(); g.moveTo(-w / 2 - 0.45, y0); g.quadraticCurveTo(-w * 0.22, y0 - roofH * 0.45, -0.05, y1); g.quadraticCurveTo(0.25, y1 - 0.25, 0.35, y1 + 0.05);
+    g.quadraticCurveTo(w * 0.22, y0 - roofH * 0.5, w / 2 + 0.45, y0); g.quadraticCurveTo(0, y0 + 0.3, -w / 2 - 0.45, y0); g.closePath();
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(roof, 0.22), shade(roof, 0.22)); g.fill();
+    g.save(); g.clip();
+    g.strokeStyle = alpha(shade(roof, 0.3), 0.45); g.lineWidth = px * 1.1;
+    for (let i = 0; i < 26; i++) { const x = -w / 2 - 0.3 + rng() * (w + 0.6), yy = y0 - rng() * roofH * 0.8; g.beginPath(); g.moveTo(x, yy); g.lineTo(x * 0.92, yy - 0.35); g.stroke(); }
+    for (let r = 1; r <= 3; r++) { g.beginPath(); g.moveTo(-w / 2 - 0.5, y0 - r * roofH * 0.22 + 0.1); g.quadraticCurveTo(0, y0 - r * roofH * 0.22 + 0.4 - r * 0.05, w / 2 + 0.5, y0 - r * roofH * 0.22 + 0.1); g.strokeStyle = alpha(tint(roof, 0.3), 0.6); g.lineWidth = px * 2; g.stroke(); }
+    g.restore();
+    g.beginPath(); g.moveTo(-w / 2 - 0.45, y0); g.quadraticCurveTo(-w * 0.22, y0 - roofH * 0.45, -0.05, y1); g.quadraticCurveTo(0.25, y1 - 0.25, 0.35, y1 + 0.05);
+    g.quadraticCurveTo(w * 0.22, y0 - roofH * 0.5, w / 2 + 0.45, y0); g.quadraticCurveTo(0, y0 + 0.3, -w / 2 - 0.45, y0); outline(g, roof, px, 1.2);
+    // crooked stovepipe
+    g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.16; g.beginPath(); g.moveTo(-0.6, y0 - roofH * 0.35); g.lineTo(-0.66, y0 - roofH * 0.62); g.lineTo(-0.5, y0 - roofH * 0.75); g.stroke();
+    if (o.lvl >= 3) {
+      // a little dovecote ledge with a bird
+      g.fillStyle = PAL.wood; g.fillRect(0.9, y0 - roofH * 0.3, 0.5, 0.08);
+      g.fillStyle = PAL.cream; g.beginPath(); g.ellipse(1.15, y0 - roofH * 0.3 - 0.1, 0.14, 0.09, 0, 0, TAU); g.fill();
+      g.beginPath(); g.arc(1.27, y0 - roofH * 0.3 - 0.18, 0.06, 0, TAU); g.fill();
+    }
+    return { lights: [[0.55, wy]], chimney: [-0.5, y0 - roofH * 0.78], door: [-0.45, 0] };
+  });
+}
+function thatchHouseSprite(o) {
+  const top = cam.view === 'top';
+  const w = 3.9, wallH = top ? 0.8 : 1.25, roofH = top ? 2.3 : 1.7;
+  return sprite(`lhouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}`, w + 1.4, wallH + roofH + 1.4, (g, view, px) => {
+    const rng = mulberry(o.seed * 91 + 1);
+    const wall = pc(o.wall || 'plaster'), straw = mixHex(pc(o.roof || 'roofMoss'), PAL.wheat, 0.45);
+    groundShadow(g, w * 0.7);
+    // low cob walls
+    rr(g, -w / 2 + 0.1, -wallH, w - 0.2, wallH, 0.12);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.2), shade(wall, 0.14)); g.fill(); outline(g, wall, px);
+    dabs(g, rng, -w / 2, -wallH, w, wallH, 16, shade(wall, 0.3), 0.08, 0.2);
+    const dh = top ? 0.6 : 0.95;
+    rr(g, w / 2 - 1.1, -dh, 0.58, dh, [0.29, 0.29, 0, 0]); g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px);
+    const wy = top ? -wallH * 0.5 : -wallH * 0.48, wh = top ? 0.32 : 0.48;
+    windowShape(g, -1.15, wy + wh * 0.5, 0.48, wh, PAL.woodDark, px); windowShape(g, -0.2, wy + wh * 0.5, 0.48, wh, PAL.woodDark, px);
+    if (o.lvl >= 2) { flowerBox(g, -1.15, wy + wh * 0.5, 0.6); flowerBox(g, -0.2, wy + wh * 0.5, 0.6); }
+    // one heavy, rounded thatch roof that hugs the house like a tea cosy
+    const y0 = -wallH + 0.15;
+    const roofPath = () => { g.beginPath(); g.moveTo(-w / 2 - 0.35, y0); g.bezierCurveTo(-w / 2 - 0.2, y0 - roofH * 1.05, w / 2 + 0.2, y0 - roofH * 1.05, w / 2 + 0.35, y0); g.quadraticCurveTo(0, y0 + 0.22, -w / 2 - 0.35, y0); g.closePath(); };
+    roofPath(); g.fillStyle = vgrad(g, y0 - roofH, y0, tint(straw, 0.2), shade(straw, 0.22)); g.fill();
+    g.save(); roofPath(); g.clip();
+    g.strokeStyle = alpha(shade(straw, 0.35), 0.4); g.lineWidth = px;
+    for (let i = 0; i < 40; i++) { const x = (rng() - 0.5) * (w + 0.6), yy = y0 - rng() * roofH * 0.85; g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (x > 0 ? 0.08 : -0.08), yy + 0.3); g.stroke(); }
+    g.fillStyle = alpha(PAL.moss, 0.55); for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.7, y0 - roofH * (0.55 + rng() * 0.3), 0.35, 0.13, 0, 0, TAU); g.fill(); }
+    // eyebrow dormer over the windows
+    if (!top) { g.beginPath(); g.ellipse(-0.7, y0 - 0.05, 0.75, 0.22, 0, Math.PI, 0); g.fillStyle = alpha(shade(straw, 0.35), 0.5); g.fill(); }
+    g.restore();
+    roofPath(); outline(g, straw, px, 1.2);
+    // brick chimney at the gable end
+    const cx = w / 2 - 0.55;
+    rr(g, cx - 0.22, y0 - roofH * 0.85, 0.44, roofH * 0.55, 0.04); g.fillStyle = mixHex(PAL.roofRed, PAL.stone2, 0.4); g.fill(); outline(g, PAL.stone2, px);
+    if (o.lvl >= 3) {
+      // a bench by the door, a cat-sized cushion on it
+      g.fillStyle = PAL.wood2; g.fillRect(0.35, -0.38, 0.9, 0.08); g.fillRect(0.4, -0.3, 0.06, 0.3); g.fillRect(1.15, -0.3, 0.06, 0.3);
+      g.fillStyle = PAL.rose; g.beginPath(); g.ellipse(0.65, -0.43, 0.2, 0.07, 0, 0, TAU); g.fill();
+    }
+    return { lights: [[-1.15, wy], [-0.2, wy]], chimney: [cx, y0 - roofH * 0.9], door: [w / 2 - 0.8, 0] };
+  });
+}
+
+// ------------------------------------------------------------------ kingdom projects
+export function projectSprite(k, lvl = 1) {
+  if (k === 'spire') return spireSprite(lvl);
+  const top = cam.view === 'top', f = top ? 0.65 : 1, t2 = lvl >= 2;
+  const P = {
+    fountain: [3.4, 2.8, (g, px) => {
+      groundShadow(g, 1.6, 0.3);
+      g.beginPath(); g.ellipse(0, -0.3, 1.5, 0.45, 0, 0, TAU); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+      g.beginPath(); g.ellipse(0, -0.38, 1.25, 0.32, 0, 0, TAU); g.fillStyle = vgrad(g, -0.7, 0, PAL.water, PAL.waterDeep); g.fill();
+      rr(g, -0.16, -1.6 * f, 0.32, 1.25 * f, 0.08); g.fillStyle = hgrad(g, -0.2, 0.2, tint(PAL.stone, 0.3), PAL.stone2); g.fill();
+      g.beginPath(); g.ellipse(0, -1.6 * f, 0.6, 0.17, 0, 0, TAU); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+      // a little carved fish spouts from the top
+      g.fillStyle = PAL.teal; g.beginPath(); g.ellipse(0, -1.95 * f, 0.18, 0.28, 0, 0, TAU); g.fill();
+      if (t2) {
+        g.beginPath(); g.ellipse(0, -1.05 * f, 0.85, 0.2, 0, 0, TAU); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+        // a gilded warden holding up the Core
+        g.fillStyle = PAL.goldDark; rr(g, -0.12, -2.75 * f, 0.24, 0.6 * f, 0.08); g.fill();
+        g.beginPath(); g.arc(0, -2.85 * f, 0.12, 0, TAU); g.fill();
+        g.strokeStyle = PAL.goldDark; g.lineWidth = 0.07; g.beginPath(); g.moveTo(0.08, -2.6 * f); g.lineTo(0.25, -3.05 * f); g.stroke();
+        g.fillStyle = PAL.core; g.beginPath(); g.moveTo(0.25, -3.3 * f); g.lineTo(0.36, -3.12 * f); g.lineTo(0.25, -2.95 * f); g.lineTo(0.14, -3.12 * f); g.closePath(); g.fill();
+      }
+      return { spout: [0, -2.1 * f], basin: [0, -0.38], gem: t2 ? [0.25, -3.12 * f] : null };
+    }],
+    gardens: [9, 3.4, (g, px) => {
+      const rng = mulberry(31);
+      // clipped hedge rows, flower beds and two topiary birds at the ends
+      for (const x0 of [-3.6, 0.6]) {
+        rr(g, x0, -0.55 * f, 3.0, 0.55 * f, 0.25); g.fillStyle = vgrad(g, -0.6, 0, tint(PAL.moss, 0.2), shade(PAL.moss, 0.2)); g.fill(); outline(g, PAL.moss, px);
+        for (let i = 0; i < 9; i++) { g.fillStyle = [PAL.rose, PAL.cream, PAL.lavender, PAL.peach][i % 4]; g.beginPath(); g.arc(x0 + 0.2 + i * 0.32, -0.55 * f - 0.05 - rng() * 0.08, 0.09, 0, TAU); g.fill(); }
+      }
+      for (const [x, d] of [[-4.2, 1], [4.2, -1]]) {
+        g.fillStyle = PAL.wood2; g.fillRect(x - 0.05, -0.9 * f, 0.1, 0.9 * f);
+        g.beginPath(); g.ellipse(x, -1.3 * f, 0.42, 0.36, 0, 0, TAU); g.fillStyle = PAL.forest; g.fill(); outline(g, PAL.forest, px);
+        g.beginPath(); g.ellipse(x + d * 0.3, -1.75 * f, 0.2, 0.18, 0, 0, TAU); g.fill();
+        g.beginPath(); g.moveTo(x - d * 0.35, -1.35 * f); g.lineTo(x - d * 0.7, -1.65 * f); g.lineTo(x - d * 0.4, -1.15 * f); g.fill();
+        rr(g, x - 0.3, -0.25, 0.6, 0.25, 0.04); g.fillStyle = PAL.coral; g.fill();
+      }
+      if (t2) {
+        // a rose arbor over the middle path
+        g.strokeStyle = PAL.wood; g.lineWidth = 0.12;
+        g.beginPath(); g.moveTo(-0.5, 0); g.lineTo(-0.5, -1.7 * f); g.arc(0, -1.7 * f, 0.5, Math.PI, 0); g.lineTo(0.5, 0); g.stroke();
+        for (let i = 0; i < 16; i++) { const a = Math.PI + (i / 15) * Math.PI, r = 0.5; g.fillStyle = i % 3 ? PAL.rose : PAL.forest; g.beginPath(); g.arc(Math.cos(a) * r, -1.7 * f + Math.sin(a) * r, 0.13, 0, TAU); g.fill(); }
+        for (const x of [-0.5, 0.5]) for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? PAL.rose : PAL.moss; g.beginPath(); g.arc(x, -0.3 - i * 0.38 * f, 0.12, 0, TAU); g.fill(); }
+      }
+      return {};
+    }],
+    market: [5.6, 3.4, (g, px) => {
+      groundShadow(g, 2.6, 0.3);
+      for (const [x, c1] of [[-1.35, PAL.coral], [1.35, PAL.teal]]) {
+        g.strokeStyle = PAL.wood2; g.lineWidth = 0.12; g.beginPath(); g.moveTo(x - 1.05, 0); g.lineTo(x - 1.05, -2.2 * f); g.moveTo(x + 1.05, 0); g.lineTo(x + 1.05, -2.2 * f); g.stroke();
+        rr(g, x - 1.1, -0.85, 2.2, 0.85, 0.05); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
+        // wares: fruit, jars and rolls of cloth
+        for (let i = 0; i < 6; i++) { g.fillStyle = [PAL.peach, PAL.rose, PAL.mustard, PAL.sage, PAL.cream, PAL.lavender][i]; g.beginPath(); g.arc(x - 0.8 + i * 0.32, -0.95, 0.13, 0, TAU); g.fill(); }
+        // scalloped striped awning
+        const ay = -2.25 * f;
+        g.save(); g.beginPath(); g.moveTo(x - 1.3, ay + 0.55); g.lineTo(x - 1.05, ay - 0.15); g.lineTo(x + 1.05, ay - 0.15); g.lineTo(x + 1.3, ay + 0.55); g.closePath(); g.clip();
+        for (let i = 0; i < 7; i++) { g.fillStyle = i % 2 ? PAL.cream : c1; g.fillRect(x - 1.3 + i * 0.4, ay - 0.2, 0.4, 0.9); }
+        g.restore();
+        for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? PAL.cream : c1; g.beginPath(); g.arc(x - 1.08 + i * 0.43 + 0.2, ay + 0.55, 0.2, 0, Math.PI); g.fill(); }
+      }
+      const lamps = [];
+      if (t2) {
+        // the Grand Bazaar: a string of paper lanterns between the stalls
+        g.strokeStyle = alpha(PAL.ink, 0.45); g.lineWidth = px; g.beginPath(); g.moveTo(-2.4, -2.3 * f); g.quadraticCurveTo(0, -1.6 * f, 2.4, -2.3 * f); g.stroke();
+        for (let i = 1; i < 6; i++) { const u = i / 6, x = -2.4 + 4.8 * u, y = -2.3 * f + 4 * u * (1 - u) * 0.7 * f; rr(g, x - 0.12, y, 0.24, 0.3, 0.1); g.fillStyle = [PAL.peach, PAL.rose, PAL.gold][i % 3]; g.fill(); lamps.push([x, y + 0.15]); }
+      }
+      return { lights: lamps };
+    }],
+    wards: [2.0, 3.2, (g, px) => {
+      groundShadow(g, 0.8, 0.3);
+      g.beginPath(); g.moveTo(-0.5, 0); g.lineTo(-0.42, -2.0 * f); g.quadraticCurveTo(0, -2.6 * f, 0.4, -2.05 * f); g.lineTo(0.5, 0); g.closePath();
+      g.fillStyle = hgrad(g, -0.5, 0.5, tint(PAL.stone2, 0.25), shade(PAL.stone2, 0.25)); g.fill(); outline(g, PAL.stone2, px, 1.2);
+      g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.15, -0.15, 0.4, 0.14, 0, 0, TAU); g.fill();
+      // carved rune channels that glow with the Core's light
+      g.strokeStyle = PAL.core; g.lineWidth = 0.08;
+      g.beginPath(); g.moveTo(0, -0.6 * f); g.lineTo(0, -1.8 * f); g.moveTo(-0.2, -1.5 * f); g.lineTo(0.2, -1.1 * f); g.moveTo(0.2, -1.5 * f); g.lineTo(-0.2, -1.1 * f); g.stroke();
+      if (t2) { g.strokeStyle = alpha(PAL.core, 0.8); g.lineWidth = 0.06; g.beginPath(); g.ellipse(0, -2.7 * f, 0.45, 0.14, 0, 0, TAU); g.stroke(); g.beginPath(); g.ellipse(0, -2.95 * f, 0.3, 0.09, 0, 0, TAU); g.stroke(); }
+      return { glow: [0, -1.3 * f], ring: t2 };
+    }],
+    bell: [3, 11, (g, px) => {
+      const rng = mulberry(9), h = (t2 ? 7.6 : 6.4) * f, w = 1.7;
+      groundShadow(g, 1.4);
+      g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.lineTo(w / 2, 0); g.closePath();
+      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.plaster, 0.2), shade(PAL.plaster2, 0.15)); g.fill();
+      g.save(); g.clip(); brickWall(g, rng, -w / 2, w / 2, -1.2, 0, PAL.stone, 0.3); g.restore();
+      g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.lineTo(w / 2, 0); g.closePath(); outline(g, PAL.plaster, px, 1.2);
+      // clock face
+      g.beginPath(); g.arc(0, -h * 0.62, 0.42, 0, TAU); g.fillStyle = PAL.cream; g.fill(); outline(g, PAL.stone2, px);
+      g.strokeStyle = PAL.ink; g.lineWidth = px * 1.4; g.beginPath(); g.moveTo(0, -h * 0.62); g.lineTo(0, -h * 0.62 - 0.28); g.moveTo(0, -h * 0.62); g.lineTo(0.2, -h * 0.62 + 0.05); g.stroke();
+      // open belfry and a tall pointed roof
+      const by = -h - 1.2;
+      g.fillStyle = PAL.wood2; g.fillRect(-w / 2 + 0.1, by, 0.18, 1.2); g.fillRect(w / 2 - 0.28, by, 0.18, 1.2);
+      g.fillStyle = PAL.plaster2; g.fillRect(-w / 2 + 0.05, -h - 0.12, w - 0.1, 0.14);
+      const roof = PAL.roofBlue;
+      g.beginPath(); g.moveTo(-w / 2 - 0.25, by + 0.05); g.lineTo(0, by - 2.2 * f); g.lineTo(w / 2 + 0.25, by + 0.05); g.closePath();
+      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(roof, 0.2), shade(roof, 0.25)); g.fill(); shingles(g, rng, [[-w / 2 - 0.25, by], [w / 2 + 0.25, by], [0, by - 2.2 * f]], roof, 5);
+      g.beginPath(); g.moveTo(-w / 2 - 0.25, by + 0.05); g.lineTo(0, by - 2.2 * f); g.lineTo(w / 2 + 0.25, by + 0.05); g.closePath(); outline(g, roof, px, 1.2);
+      g.strokeStyle = PAL.goldDark; g.lineWidth = px * 1.5; g.beginPath(); g.moveTo(0, by - 2.2 * f); g.lineTo(0, by - 2.7 * f); g.stroke();
+      if (t2) for (const x of [-0.45, 0.45]) { g.fillStyle = PAL.goldDark; g.beginPath(); g.arc(x, by + 0.5, 0.17, Math.PI, 0); g.fill(); }
+      return { bell: [0, by + 0.25], clock: [0, -h * 0.62] };
+    }],
+    library: [4.6, 7, (g, px) => {
+      const rng = mulberry(21), w = 3.8, wallH = 2.2 * f;
+      groundShadow(g, 2.2);
+      rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.25), shade(PAL.stone, 0.12)); g.fill();
+      g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone, 0.32); g.restore();
+      rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.stone2, px, 1.2);
+      // tall arched windows, a round rose window and a green copper roof
+      for (const x of [-1.25, 1.25]) { rr(g, x - 0.28, -wallH * 0.85, 0.56, wallH * 0.62, [0.28, 0.28, 0, 0]); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.stoneDark; g.lineWidth = px * 1.4; g.stroke(); }
+      rr(g, -0.42, -1.15 * f, 0.84, 1.15 * f, [0.42, 0.42, 0, 0]); g.fillStyle = vgrad(g, -1.1, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px);
+      const roof = mixHex(PAL.teal, PAL.sage, 0.4), ry = -wallH;
+      g.beginPath(); g.moveTo(-w / 2 - 0.25, ry + 0.05); g.lineTo(-w / 2 + 0.6, ry - 1.5 * f); g.lineTo(w / 2 - 0.6, ry - 1.5 * f); g.lineTo(w / 2 + 0.25, ry + 0.05); g.closePath();
+      g.fillStyle = vgrad(g, ry - 1.5, ry, tint(roof, 0.2), shade(roof, 0.2)); g.fill(); outline(g, roof, px, 1.2);
+      g.beginPath(); g.arc(0, ry - 0.7 * f, 0.36, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.stone; g.lineWidth = px * 2; g.stroke();
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(0, ry - 0.7 * f); g.lineTo(Math.cos(a) * 0.36, ry - 0.7 * f + Math.sin(a) * 0.36); g.lineWidth = px; g.stroke(); }
+      // a stack of books by the door
+      for (let i = 0; i < 3; i++) { g.fillStyle = [PAL.coral, PAL.teal, PAL.mustard][i]; g.fillRect(0.6, -0.12 - i * 0.12, 0.45 - i * 0.05, 0.11); }
+      const L = [[-1.25, -wallH * 0.55], [1.25, -wallH * 0.55], [0, ry - 0.7 * f]];
+      if (t2) {
+        // the Archive Dome: a reading room under green copper
+        const dy = ry - 1.5 * f;
+        rr(g, -0.9, dy - 0.7 * f, 1.8, 0.7 * f, 0.05); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+        g.beginPath(); g.arc(0, dy - 0.7 * f, 1.0, Math.PI, 0); g.closePath(); g.fillStyle = hgrad(g, -1, 1, tint(roof, 0.25), shade(roof, 0.2)); g.fill(); outline(g, roof, px);
+        g.fillStyle = PAL.gold; g.beginPath(); g.arc(0, dy - 1.75 * f, 0.1, 0, TAU); g.fill();
+        for (const x of [-0.45, 0, 0.45]) { rr(g, x - 0.1, dy - 0.6 * f, 0.2, 0.4 * f, 0.08); g.fillStyle = PAL.glass; g.fill(); L.push([x, dy - 0.4 * f]); }
+      }
+      return { lights: L };
+    }],
+    observatory: [5.4, 6.6, (g, px) => {
+      const rng = mulberry(5), w = 2.6, h = 2.6 * f;
+      // a grassy knoll to stand on
+      g.beginPath(); g.moveTo(-2.3, 0); g.quadraticCurveTo(0, -1.2 * f, 2.3, 0); g.closePath(); g.fillStyle = PAL.grass2; g.fill();
+      rr(g, -w / 2, -h - 0.8 * f, w, h, 0.08); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.3), shade(PAL.stone2, 0.15)); g.fill();
+      g.save(); rr(g, -w / 2, -h - 0.8 * f, w, h, 0.08); g.clip(); brickWall(g, rng, -w / 2, w / 2, -h - 0.8 * f, -0.8 * f, PAL.stone, 0.32); g.restore();
+      rr(g, -w / 2, -h - 0.8 * f, w, h, 0.08); outline(g, PAL.stone2, px, 1.2);
+      rr(g, -0.32, -1.7 * f, 0.64, 0.9 * f, [0.32, 0.32, 0, 0]); g.fillStyle = PAL.woodDark; g.fill();
+      // the dome, its slit and a brass telescope
+      const dy = -h - 0.8 * f;
+      g.beginPath(); g.arc(0, dy, w / 2 + 0.1, Math.PI, 0); g.closePath(); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.lavender, 0.3), shade(PAL.lavender, 0.25)); g.fill(); outline(g, PAL.lavender, px, 1.2);
+      g.fillStyle = PAL.ink; g.fillRect(-0.16, dy - w / 2 - 0.05, 0.32, w / 2);
+      g.save(); g.translate(0.05, dy - w / 2 + 0.25); g.rotate(-0.7); g.fillStyle = PAL.goldDark; g.fillRect(-0.1, -0.9, 0.2, 1.0); g.fillStyle = PAL.gold; g.fillRect(-0.13, -0.98, 0.26, 0.16); g.restore();
+      for (let i = 0; i < 5; i++) { g.fillStyle = PAL.cream; g.beginPath(); g.arc(-0.9 + i * 0.45, dy - 0.3, 0.035, 0, TAU); g.fill(); }
+      if (t2) {
+        // the Great Telescope, longer than the tower is wide
+        g.save(); g.translate(0.2, dy - w / 2 + 0.1); g.rotate(-0.55);
+        rr(g, -0.18, -2.6, 0.36, 2.7, 0.08); g.fillStyle = hgrad(g, -0.2, 0.2, tint(PAL.gold, 0.3), PAL.goldDark); g.fill(); outline(g, PAL.goldDark, px);
+        rr(g, -0.24, -2.75, 0.48, 0.3, 0.05); g.fillStyle = PAL.goldDark; g.fill(); g.restore();
+      }
+      return { slit: [0, dy - 0.4], lights: [[0, -1.3 * f]] };
+    }],
+  }[k];
+  return sprite('proj:' + k + ':' + lvl, P[0], P[1], (g, view, px) => P[2](g, px));
+}
+// The Starlit Spire: one slender floor per level, a crystal crown at the top floor
+export const SPIRE_FLOOR_H = 0.78;
+export function spireSprite(floors) {
+  const top = cam.view === 'top', f = top ? 0.65 : 1, fh = SPIRE_FLOOR_H * f;
+  const n = Math.max(1, floors), h = 1.4 * f + n * fh;
+  return sprite('spire:' + n, 3.2, h + 3.2, (g, view, px) => {
+    const rng = mulberry(77);
+    groundShadow(g, 1.4, 0.3);
+    // a stone plinth with steps
+    rr(g, -1.3, -0.5 * f, 2.6, 0.5 * f, 0.06); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+    rr(g, -1.0, -1.0 * f, 2.0, 0.5 * f, 0.06); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+    const lights = [];
+    for (let i = 0; i < n; i++) {
+      const y0 = -1.4 * f - i * fh, w = 1.3 - i * 0.035;
+      rr(g, -w / 2, y0 - fh, w, fh, 0.03);
+      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(i % 2 ? PAL.plaster : PAL.stone, 0.3), shade(i % 2 ? PAL.plaster2 : PAL.stone, 0.15)); g.fill();
+      outline(g, PAL.stone2, px);
+      // windows alternate with little balconies
+      if (i % 3 === 2) { g.fillStyle = PAL.wood2; g.fillRect(-w / 2 - 0.15, y0 - 0.08, w + 0.3, 0.08); }
+      rr(g, -0.1, y0 - fh * 0.8, 0.2, fh * 0.55, [0.1, 0.1, 0, 0]); g.fillStyle = PAL.glass; g.fill();
+      lights.push([0, y0 - fh * 0.5]);
+      g.fillStyle = alpha([PAL.lavender, PAL.teal, PAL.rose][i % 3], 0.5); g.fillRect(-w / 2, y0 - 0.06, w, 0.05);
+    }
+    // roof: a tall lavender cone; at the top floor a crystal crown
+    const ty = -1.4 * f - n * fh, tw = 1.3 - n * 0.035;
+    g.beginPath(); g.moveTo(-tw / 2 - 0.2, ty + 0.05); g.quadraticCurveTo(-0.1, ty - 0.9, 0, ty - 1.9 * f); g.quadraticCurveTo(0.1, ty - 0.9, tw / 2 + 0.2, ty + 0.05); g.closePath();
+    g.fillStyle = hgrad(g, -tw / 2, tw / 2, tint(PAL.lavender, 0.25), shade(PAL.lavender, 0.25)); g.fill(); outline(g, PAL.lavender, px);
+    shingles(g, rng, [[-tw / 2 - 0.2, ty], [tw / 2 + 0.2, ty], [0, ty - 1.9 * f]], PAL.lavender, 4);
+    const crown = floors >= 10;
+    if (crown) { g.fillStyle = PAL.core; g.beginPath(); g.moveTo(0, ty - 2.75 * f); g.lineTo(0.22, ty - 2.25 * f); g.lineTo(0, ty - 1.85 * f); g.lineTo(-0.22, ty - 2.25 * f); g.closePath(); g.fill(); }
+    else { g.strokeStyle = PAL.goldDark; g.lineWidth = px * 1.5; g.beginPath(); g.moveTo(0, ty - 1.9 * f); g.lineTo(0, ty - 2.3 * f); g.stroke(); }
+    return { lights, crown: crown ? [0, ty - 2.3 * f] : null, top: ty };
+  });
+}
+// timber scaffolding over a project under construction (u = 0..1 progress)
+export function scaffoldSprite(w, h, u) {
+  const q = Math.round(u * 4);
+  return sprite(`scaffold:${w}:${h}:${q}`, w + 0.6, h + 0.8, (g, view, px) => {
+    groundShadow(g, w * 0.5, 0.3);
+    // rising stone courses
+    const bh = h * (0.15 + q * 0.18);
+    rr(g, -w / 2 + 0.2, -bh, w - 0.4, bh, 0.04); g.fillStyle = PAL.stone; g.fill();
+    g.save(); g.clip(); brickWall(g, mulberry(7), -w / 2, w / 2, -bh, 0, PAL.stone, 0.32); g.restore();
+    g.strokeStyle = PAL.wood2; g.lineWidth = 0.1;
+    g.beginPath();
+    for (let x = -w / 2; x <= w / 2 + 0.01; x += w / 3) { g.moveTo(x, 0); g.lineTo(x, -h); }
+    for (let y = -h * 0.33; y > -h - 0.01; y -= h * 0.33) { g.moveTo(-w / 2, y); g.lineTo(w / 2, y); }
+    g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + w / 3, -h * 0.33); g.moveTo(w / 2, -h * 0.33); g.lineTo(w / 2 - w / 3, -h * 0.66);
+    g.stroke();
+    rr(g, -w / 2 - 0.1, -h * 0.66 - 0.06, w + 0.2, 0.12, 0.02); g.fillStyle = PAL.wood; g.fill();
+    // a crane arm with a dangling block
+    g.strokeStyle = PAL.woodDark; g.lineWidth = 0.08; g.beginPath(); g.moveTo(w / 2, -h); g.lineTo(w / 2 + 0.3, -h - 0.6); g.lineTo(-w / 4, -h - 0.6); g.stroke();
+    g.lineWidth = 0.03; g.beginPath(); g.moveTo(-w / 4 + 0.2, -h - 0.6); g.lineTo(-w / 4 + 0.2, -h * 0.5); g.stroke();
+    rr(g, -w / 4, -h * 0.5, 0.4, 0.3, 0.03); g.fillStyle = PAL.stone2; g.fill();
+    return {};
+  });
+}
+// stakes and a twine line where a project could go
+export function siteSprite() {
+  return sprite('site', 2.6, 1.4, (g, view, px) => {
+    g.strokeStyle = PAL.wood2; g.lineWidth = 0.08;
+    for (const x of [-1, 1]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, -0.7); g.stroke(); }
+    g.strokeStyle = alpha(PAL.cream, 0.9); g.lineWidth = 0.03; g.beginPath(); g.moveTo(-1, -0.6); g.quadraticCurveTo(0, -0.45, 1, -0.6); g.stroke();
+    g.fillStyle = PAL.coral; for (const x of [-0.5, 0, 0.5]) { g.beginPath(); g.moveTo(x - 0.08, -0.53); g.lineTo(x + 0.08, -0.53); g.lineTo(x, -0.38); g.fill(); }
+    return {};
+  });
+}
+
+// ------------------------------------------------------------------ landmarks
+// The Elder Oak: a broad, ancient tree with lanterns in its branches and a swing.
+export function elderOakSprite() {
+  const top = cam.view === 'top';
+  const h = top ? 7.2 : 8.6, w = 8.4;
+  return sprite('elderoak', w + 1, h + 0.6, (g, view, px) => {
+    const rng = mulberry(1717);
+    const base = PAL.treeOak, bark = PAL.wood2;
+    groundShadow(g, w * 0.5, 0.3);
+    const th = top ? 2.6 : 3.4;
+    // roots and a thick, leaning trunk splitting into boughs
+    g.beginPath(); g.moveTo(-1.5, 0.05); g.quadraticCurveTo(-0.8, -0.25, -0.55, -th * 0.4); g.quadraticCurveTo(-0.75, -th * 0.85, -2.2, -th * 1.05);
+    g.lineTo(-1.7, -th * 1.18); g.quadraticCurveTo(-0.4, -th * 0.95, 0, -th * 0.8); g.quadraticCurveTo(0.5, -th * 1.0, 1.9, -th * 1.2);
+    g.lineTo(2.25, -th * 1.05); g.quadraticCurveTo(0.8, -th * 0.8, 0.6, -th * 0.4); g.quadraticCurveTo(0.8, -0.2, 1.6, 0.05); g.closePath();
+    g.fillStyle = hgrad(g, -1.5, 1.6, tint(bark, 0.2), shade(bark, 0.3)); g.fill(); outline(g, bark, px, 1.3);
+    g.strokeStyle = alpha(shade(bark, 0.4), 0.5); g.lineWidth = px * 1.2;
+    for (let i = 0; i < 7; i++) { const x = -0.4 + rng() * 0.9; g.beginPath(); g.moveTo(x, -0.2); g.quadraticCurveTo(x + 0.1, -th * 0.4, x - 0.05, -th * 0.75); g.stroke(); }
+    // a knot-hole with a door: someone small lives here
+    if (!top) { rr(g, -0.05, -1.05, 0.34, 0.5, [0.17, 0.17, 0, 0]); g.fillStyle = PAL.ink; g.fill(); g.fillStyle = PAL.gold; g.beginPath(); g.arc(0.2, -0.78, 0.035, 0, TAU); g.fill(); }
+    // canopy: wide layered clouds of leaves, darker underneath
+    const blobs = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI + rng() * 0.2;
+      blobs.push([Math.cos(a) * w * 0.38 * (0.75 + rng() * 0.3), -th * 1.05 - Math.sin(a) * (h - th) * 0.62 - rng() * 0.3, 0.95 + rng() * 0.6]);
+    }
+    blobs.push([0, -h * 0.72, 1.6], [-1.6, -h * 0.66, 1.4], [1.7, -h * 0.68, 1.4]);
+    for (const [x, y, r] of blobs) { g.beginPath(); g.arc(x + 0.1, y + 0.18, r, 0, TAU); g.fillStyle = shade(base, 0.32); g.fill(); }
+    for (const [x, y, r] of blobs) {
+      const gr = g.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.1, x, y, r);
+      gr.addColorStop(0, tint(base, 0.3)); gr.addColorStop(0.7, base); gr.addColorStop(1, shade(base, 0.16));
+      g.beginPath(); g.arc(x, y, r * 0.95, 0, TAU); g.fillStyle = gr; g.fill();
+    }
+    for (let i = 0; i < 30; i++) {
+      g.fillStyle = alpha(tint(base, 0.45), 0.3);
+      g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.75, -th * 1.2 - rng() * (h - th) * 0.75, 0.3, 0.16, -0.5, 0, TAU); g.fill();
+    }
+    // lantern strings looping under the canopy
+    const lanterns = [];
+    g.strokeStyle = alpha(PAL.ink, 0.45); g.lineWidth = px;
+    for (const [x0, x1, y] of [[-3.1, -0.6, -th * 1.15], [0.7, 3.1, -th * 1.2]]) {
+      g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo((x0 + x1) / 2, y + 0.7, x1, y); g.stroke();
+      for (let i = 1; i < 4; i++) {
+        const u = i / 4, lx = x0 + (x1 - x0) * u, ly = y + 0.7 * 2 * u * (1 - u) * 2 * 0.5 + 0.15;
+        rr(g, lx - 0.12, ly, 0.24, 0.3, 0.1); g.fillStyle = [PAL.peach, PAL.rose, PAL.gold][i % 3]; g.fill(); outline(g, PAL.peach, px);
+        lanterns.push([lx, ly + 0.15]);
+      }
+    }
+    return { lanterns, bough: [2.5, -th * 1.12], trunkTop: th };
+  });
+}
+
+// Sky isle: a drifting island of old stone, with a tree, a ruined arch and a thin waterfall.
+export function skyIsleSprite(v) {
+  return sprite('isle:' + v, 6, 5.2, (g, view, px) => {
+    const rng = mulberry(v * 31 + 5);
+    const haze = (c) => mixHex(c, PAL.haze, 0.32);
+    const rock = haze(PAL.stone2), rockD = haze(PAL.stoneDark), grass = haze(PAL.grass), y0 = -3.2;
+    // underside: a stalactite of strata
+    g.beginPath(); g.moveTo(-2.6, y0); g.quadraticCurveTo(-2.2, y0 + 1.1, -0.9, y0 + 1.6); g.lineTo(-0.3, y0 + 3.0); g.lineTo(0.2, y0 + 2.0);
+    g.lineTo(0.7, y0 + 2.5); g.quadraticCurveTo(1.6, y0 + 1.3, 2.6, y0); g.closePath();
+    g.fillStyle = vgrad(g, y0, y0 + 3, rock, rockD); g.fill();
+    g.save(); g.clip();
+    for (let i = 1; i < 6; i++) { g.strokeStyle = alpha(tint(rock, 0.3), 0.5); g.lineWidth = px * 1.4; g.beginPath(); g.moveTo(-2.6, y0 + i * 0.45); g.quadraticCurveTo(0, y0 + i * 0.45 + 0.25, 2.6, y0 + i * 0.45 - 0.05); g.stroke(); }
+    g.restore();
+    // a glowing core-shard at the tip
+    g.fillStyle = haze(PAL.core); poly(g, [[-0.42, y0 + 2.75], [-0.3, y0 + 3.25], [-0.18, y0 + 2.75]]); g.fill();
+    // grassy cap
+    g.beginPath(); g.ellipse(0, y0, 2.7, 0.42, 0, 0, TAU); g.fillStyle = grass; g.fill();
+    g.beginPath(); g.ellipse(-0.2, y0 - 0.06, 2.3, 0.26, 0, 0, TAU); g.fillStyle = tint(grass, 0.18); g.fill();
+    // hanging roots / vines
+    g.strokeStyle = alpha(haze(PAL.moss), 0.8); g.lineWidth = px * 1.2;
+    for (let i = 0; i < 7; i++) { const x = -2.2 + rng() * 4.4; g.beginPath(); g.moveTo(x, y0 + 0.25); g.quadraticCurveTo(x + 0.1, y0 + 0.6, x - 0.05, y0 + 0.5 + rng() * 0.8); g.stroke(); }
+    if (v % 2) {
+      // a small round tree
+      g.fillStyle = haze(PAL.wood2); g.fillRect(0.75, y0 - 1.0, 0.16, 1.0);
+      for (const [x, y, r] of [[0.83, y0 - 1.35, 0.62], [0.4, y0 - 1.0, 0.45], [1.2, y0 - 1.05, 0.45]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = haze(PAL.treeBlossom); g.fill(); }
+      // ruined arch
+      g.strokeStyle = haze(PAL.stone); g.lineWidth = 0.22; g.beginPath(); g.moveTo(-1.5, y0); g.lineTo(-1.5, y0 - 0.9); g.arc(-1.0, y0 - 0.9, 0.5, Math.PI, Math.PI * 1.75); g.stroke();
+      g.beginPath(); g.moveTo(-0.5, y0); g.lineTo(-0.5, y0 - 0.55); g.stroke();
+    } else {
+      // a slim pine pair and a tiny shrine
+      for (const [x, s] of [[-1.1, 1], [-0.6, 0.7]]) { g.fillStyle = haze(PAL.treePine); poly(g, [[x - 0.4 * s, y0], [x, y0 - 1.6 * s], [x + 0.4 * s, y0]]); g.fill(); }
+      rr(g, 0.6, y0 - 0.55, 0.5, 0.55, 0.04); g.fillStyle = haze(PAL.plaster); g.fill();
+      poly(g, [[0.5, y0 - 0.5], [0.85, y0 - 0.85], [1.2, y0 - 0.5]]); g.fillStyle = haze(PAL.roofRed); g.fill();
+    }
+    // a thread of waterfall off the lip
+    const wf = g.createLinearGradient(0, y0, 0, y0 + 2.8);
+    wf.addColorStop(0, alpha(haze(PAL.water), 0.85)); wf.addColorStop(1, alpha(PAL.cream, 0));
+    g.fillStyle = wf; g.fillRect(2.05, y0 + 0.1, 0.13, 2.8);
+    return { shard: [-0.3, y0 + 2.95] };
+  });
+}
+
+export function castleSprite(lvl) {
+  const top = cam.view === 'top';
+  const w = top ? 11 : 8.6, wallH = top ? 2.4 : 4.2, keepH = top ? 3.6 : 6.2;
+  return sprite(`castle:${lvl}`, w + 1, keepH + (lvl >= 2 ? 6.4 : 3.2), (g, view, px) => {
+    const rng = mulberry(4242);
+    groundShadow(g, w * 0.62, 0.3);
+    // Great Keep (lvl 2) and Sky Spire (lvl 3): slender towers rising behind the keep
+    const spire = (x, h, wd, roof, fin) => {
+      rr(g, x - wd / 2, -h, wd, h, 0.06);
+      g.fillStyle = hgrad(g, x - wd / 2, x + wd / 2, tint(PAL.stone, 0.35), shade(PAL.stone, 0.2)); g.fill();
+      g.save(); rr(g, x - wd / 2, -h, wd, h, 0.06); g.clip(); brickWall(g, rng, x - wd / 2, x + wd / 2, -h, 0, PAL.stone, 0.34); g.restore();
+      rr(g, x - wd / 2, -h, wd, h, 0.06); outline(g, PAL.stone, px, 1.2);
+      windowShape(g, x, -h * 0.78, 0.3, 0.5, PAL.stoneDark, px);
+      const rh = wd * 1.9;
+      g.beginPath(); g.moveTo(x - wd / 2 - 0.22, -h + 0.05); g.quadraticCurveTo(x - 0.1, -h - rh * 0.55, x, -h - rh); g.quadraticCurveTo(x + 0.1, -h - rh * 0.55, x + wd / 2 + 0.22, -h + 0.05); g.closePath();
+      g.fillStyle = hgrad(g, x - wd / 2, x + wd / 2, tint(roof, 0.25), shade(roof, 0.25)); g.fill(); outline(g, roof, px, 1.2);
+      g.fillStyle = fin; g.beginPath(); g.arc(x, -h - rh - 0.12, 0.13, 0, TAU); g.fill();
+      return [x, -h * 0.78 - 0.25];
+    };
+    const extraLights = [];
+    if (lvl >= 2) extraLights.push(spire(-1.15, keepH + 2.2, 1.0, PAL.roofPlum, PAL.gold));
+    if (lvl >= 3) extraLights.push(spire(1.35, keepH + 3.1, 0.85, PAL.roofBlue, PAL.coreHot));
+    // outer curtain wall
+    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.2), shade(PAL.stone, 0.15)); g.fill();
+    g.save(); rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); g.clip();
+    brickWall(g, rng, -w / 2 + 0.6, w / 2 - 0.6, -wallH, 0, PAL.stone, 0.38);
+    g.restore();
+    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); outline(g, PAL.stone, px, 1.4);
+    // crenellations
+    for (let x = -w / 2 + 0.7; x < w / 2 - 0.8; x += 0.55) {
+      rr(g, x, -wallH - 0.32, 0.32, 0.34, 0.04); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone, px);
+    }
+    // keep
+    const kw = top ? 4.2 : 3.6;
+    rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08);
+    g.fillStyle = hgrad(g, -kw / 2, kw / 2, tint(PAL.stone, 0.3), shade(PAL.stone, 0.12)); g.fill();
+    g.save(); rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08); g.clip();
+    brickWall(g, rng, -kw / 2, kw / 2, -keepH, -wallH * 0.4, mixHex(PAL.stone, PAL.plaster, 0.3), 0.36);
+    g.restore();
+    rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08); outline(g, PAL.stone, px, 1.4);
+    for (let x = -kw / 2; x < kw / 2 - 0.1; x += 0.5) {
+      rr(g, x, -keepH - 0.34, 0.3, 0.36, 0.04); g.fillStyle = tint(PAL.stone, 0.2); g.fill(); outline(g, PAL.stone, px);
+    }
+    // keep windows
+    for (const [x, y] of [[-0.8, -keepH * 0.72], [0.8, -keepH * 0.72], [0, -keepH * 0.5]]) windowShape(g, x, y, 0.42, 0.7, PAL.stoneDark, px);
+    // big door
+    const dw = 1.5, dh = top ? 1.3 : 2.1;
+    g.beginPath(); g.moveTo(-dw / 2, 0); g.lineTo(-dw / 2, -dh + dw / 2); g.arc(0, -dh + dw / 2, dw / 2, Math.PI, 0); g.lineTo(dw / 2, 0); g.closePath();
+    g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px, 1.4);
+    g.strokeStyle = alpha(PAL.woodDark, 0.8); g.lineWidth = px * 1.2;
+    for (let x = -dw / 2 + 0.3; x < dw / 2; x += 0.3) { g.beginPath(); g.moveTo(x, -dh + 0.35); g.lineTo(x, 0); g.stroke(); }
+    // flanking round towers
+    const tw = 1.7, th = top ? 3.4 : 5.6;
+    for (const sgn of [-1, 1]) {
+      const tx = sgn * (w / 2 - 0.85);
+      rr(g, tx - tw / 2, -th, tw, th, 0.1);
+      g.fillStyle = hgrad(g, tx - tw / 2, tx + tw / 2, tint(PAL.stone, 0.35), shade(PAL.stone, 0.2)); g.fill();
+      g.save(); rr(g, tx - tw / 2, -th, tw, th, 0.1); g.clip(); brickWall(g, rng, tx - tw / 2, tx + tw / 2, -th, 0, PAL.stone, 0.34); g.restore();
+      rr(g, tx - tw / 2, -th, tw, th, 0.1); outline(g, PAL.stone, px, 1.3);
+      windowShape(g, tx, -th * 0.6, 0.32, 0.55, PAL.stoneDark, px);
+      // cone roof
+      const rh = top ? 2.0 : 2.2;
+      g.beginPath(); g.moveTo(tx - tw / 2 - 0.25, -th + 0.05); g.quadraticCurveTo(tx - 0.2, -th - rh * 0.5, tx, -th - rh); g.quadraticCurveTo(tx + 0.2, -th - rh * 0.5, tx + tw / 2 + 0.25, -th + 0.05); g.closePath();
+      g.fillStyle = hgrad(g, tx - tw / 2, tx + tw / 2, tint(PAL.roofBlue, 0.25), shade(PAL.roofBlue, 0.25)); g.fill();
+      shingles(g, rng, [[tx - tw / 2 - 0.25, -th], [tx + tw / 2 + 0.25, -th], [tx, -th - rh]], PAL.roofBlue, 5);
+      g.beginPath(); g.moveTo(tx - tw / 2 - 0.25, -th + 0.05); g.quadraticCurveTo(tx - 0.2, -th - rh * 0.5, tx, -th - rh); g.quadraticCurveTo(tx + 0.2, -th - rh * 0.5, tx + tw / 2 + 0.25, -th + 0.05); g.closePath();
+      outline(g, PAL.roofBlue, px, 1.3);
+      g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.5; g.beginPath(); g.moveTo(tx, -th - rh); g.lineTo(tx, -th - rh - 0.7); g.stroke();
+    }
+    // core pedestal on the keep
+    rr(g, -0.55, -keepH - 0.55, 1.1, 0.25, 0.08); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+    // hanging banners
+    for (const x of [-1.25, 1.25]) {
+      g.beginPath(); g.moveTo(x - 0.28, -wallH + 0.1); g.lineTo(x + 0.28, -wallH + 0.1); g.lineTo(x + 0.28, -wallH + 1.5); g.lineTo(x, -wallH + 1.25); g.lineTo(x - 0.28, -wallH + 1.5); g.closePath();
+      g.fillStyle = vgrad(g, -wallH, -wallH + 1.5, PAL.sky, shade(PAL.sky, 0.2)); g.fill(); outline(g, PAL.sky, px);
+      g.fillStyle = PAL.core; g.beginPath(); g.moveTo(x, -wallH + 0.4); g.lineTo(x + 0.13, -wallH + 0.62); g.lineTo(x, -wallH + 0.84); g.lineTo(x - 0.13, -wallH + 0.62); g.closePath(); g.fill();
+    }
+    return {
+      coreY: -keepH - 1.4,
+      extraLights,
+      flagTops: [[-(w / 2 - 0.85), -th - (top ? 2.0 : 2.2) - 0.7], [w / 2 - 0.85, -th - (top ? 2.0 : 2.2) - 0.7]],
+      battlement: [-w / 2 + 0.9, w / 2 - 0.9, -wallH - 0.36],
+      lights: [[-0.8, -keepH * 0.72 - 0.35], [0.8, -keepH * 0.72 - 0.35], [0, -keepH * 0.5 - 0.35], [-(w / 2 - 0.85), -th * 0.6 - 0.27], [w / 2 - 0.85, -th * 0.6 - 0.27]],
+    };
+  });
+}
+
+export function windmillSprite() {
+  const top = cam.view === 'top';
+  const h = top ? 3.2 : 4.6;
+  return sprite('mill', 3.4, h + 1.6, (g, view, px) => {
+    const rng = mulberry(77);
+    groundShadow(g, 1.8);
+    g.beginPath(); g.moveTo(-1.25, 0); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, 0); g.closePath();
+    g.fillStyle = hgrad(g, -1.2, 1.2, tint(PAL.plaster, 0.3), shade(PAL.plaster2, 0.12)); g.fill();
+    dabs(g, rng, -1.3, -h, 2.6, h, 26, PAL.plaster2, 0.18, 0.2);
+    g.beginPath(); g.moveTo(-1.25, 0); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, 0); g.closePath(); outline(g, PAL.plaster, px, 1.3);
+    rr(g, -0.35, -1.0, 0.7, 1.0, [0.35, 0.35, 0, 0]); g.fillStyle = PAL.wood2; g.fill(); outline(g, PAL.wood, px);
+    windowShape(g, 0, -h * 0.55, 0.38, 0.5, PAL.wood2, px);
+    // cap
+    g.beginPath(); g.moveTo(-1.05, -h + 0.05); g.quadraticCurveTo(0, -h - 1.5, 1.05, -h + 0.05); g.closePath();
+    g.fillStyle = vgrad(g, -h - 1.4, -h, tint(PAL.roofSand, 0.15), shade(PAL.roofSand, 0.2)); g.fill();
+    shingles(g, rng, [[-1.05, -h], [1.05, -h], [0, -h - 1.4]], PAL.roofSand, 4);
+    g.beginPath(); g.moveTo(-1.05, -h + 0.05); g.quadraticCurveTo(0, -h - 1.5, 1.05, -h + 0.05); g.closePath(); outline(g, PAL.roofSand, px, 1.3);
+    return { hub: [0, -h - 0.35], lights: [[0, -h * 0.55 - 0.25]] };
+  });
+}
+
+export function granarySprite() {
+  const top = cam.view === 'top';
+  const wallH = top ? 1.3 : 2.2, roofH = top ? 2.2 : 1.5, w = 3.6;
+  return sprite('granary', w + 1, wallH + roofH + 0.6, (g, view, px) => {
+    const rng = mulberry(31);
+    groundShadow(g, 2.2);
+    rr(g, -w / 2, -wallH, w, wallH, 0.05);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.wood, 0.25), shade(PAL.wood, 0.15)); g.fill();
+    g.strokeStyle = alpha(PAL.woodDark, 0.5); g.lineWidth = px;
+    for (let x = -w / 2 + 0.3; x < w / 2; x += 0.3) { g.beginPath(); g.moveTo(x, -wallH); g.lineTo(x, 0); g.stroke(); }
+    rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.wood, px, 1.3);
+    // big barn door with X brace
+    const dw = 1.4, dh = wallH * 0.75;
+    rr(g, -dw / 2, -dh, dw, dh, 0.04); g.fillStyle = PAL.coral; g.fill(); outline(g, PAL.coral, px);
+    g.strokeStyle = PAL.cream; g.lineWidth = px * 1.6; g.beginPath(); g.moveTo(-dw / 2, -dh); g.lineTo(dw / 2, 0); g.moveTo(dw / 2, -dh); g.lineTo(-dw / 2, 0); g.stroke();
+    rr(g, -dw / 2, -dh, dw, dh, 0.04); g.stroke();
+    const poly = top
+      ? [[-w / 2 - 0.3, -wallH + 0.1], [w / 2 + 0.3, -wallH + 0.1], [w / 2 + 0.1, -wallH - roofH], [-w / 2 - 0.1, -wallH - roofH]]
+      : [[-w / 2 - 0.35, -wallH + 0.1], [w / 2 + 0.35, -wallH + 0.1], [0, -wallH - roofH]];
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+    g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofMoss, 0.15), shade(PAL.roofMoss, 0.2)); g.fill();
+    shingles(g, rng, poly, PAL.roofMoss, top ? 6 : 4);
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, PAL.roofMoss, px, 1.3);
+    // hay loft
+    rr(g, -0.35, -wallH - (top ? roofH * 0.3 : roofH * 0.45), 0.7, 0.5, 0.06); g.fillStyle = PAL.woodDark; g.fill();
+    g.fillStyle = PAL.mustard; g.fillRect(-0.3, -wallH - (top ? roofH * 0.3 : roofH * 0.45) + 0.3, 0.6, 0.18);
+    return {};
+  });
+}
+
+export function forgeSprite() {
+  const top = cam.view === 'top';
+  const wallH = top ? 1.1 : 1.7, roofH = top ? 1.9 : 1.1, w = 3.0;
+  return sprite('forge', w + 1.2, wallH + roofH + 1.6, (g, view, px) => {
+    const rng = mulberry(55);
+    groundShadow(g, 1.9);
+    rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = PAL.stone2; g.fill();
+    g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone2, 0.3); g.restore();
+    rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.stone2, px, 1.3);
+    // open hearth
+    rr(g, -0.95, -wallH * 0.82, 1.3, wallH * 0.82, [0.5, 0.5, 0, 0]); g.fillStyle = PAL.ink; g.fill();
+    // lean-to roof
+    const poly = [[-w / 2 - 0.35, -wallH + 0.05], [w / 2 + 0.35, -wallH + 0.05], [w / 2 - 0.1, -wallH - roofH], [-w / 2 + 0.1, -wallH - roofH]];
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+    g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofPlum, 0.15), shade(PAL.roofPlum, 0.2)); g.fill();
+    shingles(g, rng, poly, PAL.roofPlum, 3);
+    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, PAL.roofPlum, px, 1.3);
+    // chimney stack
+    rr(g, 0.6, -wallH - roofH - 1.1, 0.55, 1.5, 0.05); g.fillStyle = PAL.stoneDark; g.fill(); outline(g, PAL.stoneDark, px);
+    // anvil
+    g.fillStyle = PAL.stoneDark;
+    g.beginPath(); g.moveTo(0.75, -0.55); g.lineTo(1.35, -0.55); g.lineTo(1.25, -0.42); g.lineTo(1.12, -0.42); g.lineTo(1.12, -0.15); g.lineTo(1.25, 0); g.lineTo(0.85, 0); g.lineTo(0.98, -0.15); g.lineTo(0.98, -0.42); g.lineTo(0.8, -0.42); g.closePath(); g.fill();
+    return { fire: [-0.3, -0.35], chimney: [0.87, -wallH - roofH - 1.15], anvil: [1.05, -0.6] };
+  });
+}
+
+export function mineSprite() {
+  const top = cam.view === 'top';
+  const h = top ? 2.4 : 3.0, w = 6.2;
+  return sprite('mine', w + 1, h + 0.8, (g, view, px) => {
+    const rng = mulberry(901);
+    groundShadow(g, 3.4);
+    g.beginPath(); g.moveTo(-w / 2, 0);
+    g.bezierCurveTo(-w / 2 + 0.5, -h * 0.9, -0.8, -h * 1.15, 0.4, -h);
+    g.bezierCurveTo(1.6, -h * 0.9, w / 2 - 0.3, -h * 0.55, w / 2, 0); g.closePath();
+    g.fillStyle = vgrad(g, -h, 0, mixHex(PAL.stone2, PAL.moss, 0.25), shade(PAL.stone2, 0.25)); g.fill();
+    dabs(g, rng, -w / 2, -h, w, h, 30, PAL.stoneDark, 0.22, 0.3);
+    g.beginPath(); g.moveTo(-w / 2, 0);
+    g.bezierCurveTo(-w / 2 + 0.5, -h * 0.9, -0.8, -h * 1.15, 0.4, -h);
+    g.bezierCurveTo(1.6, -h * 0.9, w / 2 - 0.3, -h * 0.55, w / 2, 0); g.closePath();
+    g.save(); g.clip();
+    // moss cap
+    g.fillStyle = alpha(PAL.moss, 0.75);
+    g.beginPath(); g.ellipse(0, -h * 0.95, w * 0.45, h * 0.28, 0, 0, TAU); g.fill();
+    for (let i = 0; i < 9; i++) { g.fillStyle = alpha(PAL.stone, 0.7); g.beginPath(); g.ellipse(-2.4 + rng() * 4.8, -rng() * h * 0.6, 0.35, 0.22, 0, 0, TAU); g.fill(); }
+    g.restore();
+    // entrance
+    g.beginPath(); g.moveTo(-0.75, 0); g.lineTo(-0.75, -1.15); g.quadraticCurveTo(0, -1.65, 0.75, -1.15); g.lineTo(0.75, 0); g.closePath();
+    g.fillStyle = PAL.ink; g.fill();
+    g.strokeStyle = PAL.wood; g.lineWidth = 0.17;
+    g.beginPath(); g.moveTo(-0.8, 0); g.lineTo(-0.8, -1.3); g.lineTo(0.8, -1.3); g.lineTo(0.8, 0); g.stroke();
+    return { lantern: [0.95, -1.25], door: [0, -0.1] };
+  });
+}
+
+export function gateSprite(lvl) {
+  const top = cam.view === 'top';
+  const stone = lvl >= 2;
+  const col = stone ? PAL.stone : PAL.wood;
+  if (!top) {
+    const w = 3.2, th = 3.4 + lvl * 0.3;
+    return sprite(`gate:${lvl}`, w + 1, th + 1.2, (g, view, px) => {
+      const rng = mulberry(12 + lvl);
+      groundShadow(g, 2.2);
+      for (const sgn of [-1, 1]) {
+        const x = sgn * (w / 2 - 0.5);
+        rr(g, x - 0.55, -th, 1.1, th, 0.06);
+        g.fillStyle = hgrad(g, x - 0.55, x + 0.55, tint(col, 0.25), shade(col, 0.2)); g.fill();
+        g.save(); rr(g, x - 0.55, -th, 1.1, th, 0.06); g.clip();
+        if (stone) brickWall(g, rng, x - 0.55, x + 0.55, -th, 0, PAL.stone, 0.32);
+        else { g.strokeStyle = alpha(PAL.woodDark, 0.6); g.lineWidth = px; for (let i = -0.4; i < 0.5; i += 0.27) { g.beginPath(); g.moveTo(x + i, -th); g.lineTo(x + i, 0); g.stroke(); } }
+        g.restore();
+        rr(g, x - 0.55, -th, 1.1, th, 0.06); outline(g, col, px, 1.3);
+        if (stone) for (let i = 0; i < 2; i++) { rr(g, x - 0.55 + i * 0.6, -th - 0.32, 0.45, 0.34, 0.04); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone, px); }
+        else { for (let i = -0.4; i < 0.5; i += 0.27) { g.beginPath(); g.moveTo(x + i - 0.12, -th); g.lineTo(x + i, -th - 0.35); g.lineTo(x + i + 0.12, -th); g.fillStyle = PAL.wood; g.fill(); } }
+      }
+      // lintel
+      rr(g, -w / 2 + 0.6, -th * 0.78, w - 1.2, 0.45, 0.05); g.fillStyle = stone ? PAL.stone2 : PAL.wood2; g.fill(); outline(g, col, px);
+      if (lvl >= 3) {
+        g.fillStyle = PAL.sky; g.beginPath(); g.moveTo(-0.3, -th * 0.78 + 0.45); g.lineTo(0.3, -th * 0.78 + 0.45); g.lineTo(0.3, -th * 0.78 + 1.2); g.lineTo(0, -th * 0.78 + 1.0); g.lineTo(-0.3, -th * 0.78 + 1.2); g.closePath(); g.fill();
+      }
+      return { doorTop: -th * 0.78 + 0.45, doorW: w - 2.1, torches: [[-(w / 2 - 0.5), -th * 0.62], [w / 2 - 0.5, -th * 0.62]] };
+    });
+  }
+  // top view: the wall runs across the whole strip
+  const w = 2 * 6.8, wh = 1.5 + lvl * 0.15;
+  return sprite(`gateTop:${lvl}`, w + 1, wh + 1.6, (g, view, px) => {
+    const rng = mulberry(33 + lvl);
+    for (const [a, b] of [[-w / 2, -1.2], [1.2, w / 2]]) {
+      rr(g, a, -wh, b - a, wh, 0.05);
+      g.fillStyle = vgrad(g, -wh, 0, tint(col, 0.3), shade(col, 0.15)); g.fill();
+      g.save(); rr(g, a, -wh, b - a, wh, 0.05); g.clip();
+      if (stone) brickWall(g, rng, a, b, -wh, 0, PAL.stone, 0.3);
+      else { g.strokeStyle = alpha(PAL.woodDark, 0.55); g.lineWidth = px; for (let x = a; x < b; x += 0.3) { g.beginPath(); g.moveTo(x, -wh); g.lineTo(x, 0); g.stroke(); } }
+      g.restore();
+      rr(g, a, -wh, b - a, wh, 0.05); outline(g, col, px, 1.2);
+      // walkway top
+      rr(g, a, -wh - 0.5, b - a, 0.5, 0.05); g.fillStyle = tint(col, 0.4); g.fill(); outline(g, col, px);
+    }
+    for (const sgn of [-1, 1]) {
+      const x = sgn * 1.55;
+      rr(g, x - 0.6, -wh - 1.2, 1.2, wh + 1.2, 0.08);
+      g.fillStyle = hgrad(g, x - 0.6, x + 0.6, tint(col, 0.3), shade(col, 0.2)); g.fill(); outline(g, col, px, 1.3);
+      rr(g, x - 0.65, -wh - 1.55, 1.3, 0.5, 0.08); g.fillStyle = tint(col, 0.45); g.fill(); outline(g, col, px);
+    }
+    return { doorTop: -wh + 0.1, doorW: 1.9, torches: [[-1.55, -wh - 1.0], [1.55, -wh - 1.0]] };
+  });
+}
+
+export function towerSprite(type, lvl) {
+  const top = cam.view === 'top';
+  const f = top ? 0.62 : 1;
+  if (type === 'archer') {
+    const h = (3.0 + lvl * 0.9) * f, w = 1.7 + lvl * 0.15;
+    const stoneBase = lvl >= 2, roofCol = lvl >= 3 ? PAL.roofBlue : PAL.roofRed;
+    return sprite(`archer:${lvl}`, w + 1.2, h + 3, (g, view, px) => {
+      const rng = mulberry(lvl * 17);
+      groundShadow(g, w);
+      if (stoneBase) {
+        g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, 0); g.closePath();
+        g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.3), shade(PAL.stone, 0.2)); g.fill();
+        g.save(); g.clip(); brickWall(g, rng, -w / 2, w / 2, -h, 0, PAL.stone, 0.32); g.restore();
+        g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, 0); g.closePath(); outline(g, PAL.stone, px, 1.3);
+        windowShape(g, 0, -h * 0.45, 0.22, 0.5, PAL.stoneDark, px);
+      } else {
+        g.strokeStyle = PAL.wood2; g.lineWidth = 0.16;
+        g.beginPath(); g.moveTo(-w / 2 + 0.15, 0); g.lineTo(-w / 2 + 0.3, -h); g.moveTo(w / 2 - 0.15, 0); g.lineTo(w / 2 - 0.3, -h);
+        g.moveTo(-w / 2 + 0.2, -h * 0.25); g.lineTo(w / 2 - 0.25, -h * 0.7); g.moveTo(w / 2 - 0.2, -h * 0.25); g.lineTo(-w / 2 + 0.25, -h * 0.7); g.stroke();
+      }
+      // platform
+      rr(g, -w / 2 - 0.15, -h - 0.25, w + 0.3, 0.3, 0.05); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
+      rr(g, -w / 2 - 0.05, -h - 0.85, w + 0.1, 0.6, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.wood, 0.25), shade(PAL.wood, 0.1)); g.fill(); outline(g, PAL.wood, px);
+      // roof posts + roof
+      g.strokeStyle = PAL.woodDark; g.lineWidth = 0.08;
+      g.beginPath(); g.moveTo(-w / 2 + 0.05, -h - 0.85); g.lineTo(-w / 2 + 0.05, -h - 1.6); g.moveTo(w / 2 - 0.05, -h - 0.85); g.lineTo(w / 2 - 0.05, -h - 1.6); g.stroke();
+      const rh = top ? 1.6 : 1.1;
+      const poly = [[-w / 2 - 0.35, -h - 1.55], [w / 2 + 0.35, -h - 1.55], [0, -h - 1.55 - rh]];
+      g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+      g.fillStyle = vgrad(g, -h - 1.55 - rh, -h - 1.55, tint(roofCol, 0.2), shade(roofCol, 0.2)); g.fill();
+      shingles(g, rng, poly, roofCol, 3);
+      g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, roofCol, px, 1.3);
+      return { muzzle: [0, -h - 1.1], flag: [0, -h - 1.55 - rh], lights: stoneBase ? [[0, -h * 0.45 - 0.25]] : [] };
+    });
+  }
+  // mage tower
+  const h = (3.6 + lvl * 1.0) * f, w = 1.35 + lvl * 0.12;
+  return sprite(`mage:${lvl}`, w + 1.4, h + 3.6, (g, view, px) => {
+    const rng = mulberry(lvl * 29 + 3);
+    groundShadow(g, w);
+    g.beginPath(); g.moveTo(-w / 2 - 0.15, 0); g.quadraticCurveTo(-w / 2 + 0.1, -h * 0.5, -w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.quadraticCurveTo(w / 2 - 0.1, -h * 0.5, w / 2 + 0.15, 0); g.closePath();
+    const sc = mixHex(PAL.stone, PAL.lavender, 0.25);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(sc, 0.3), shade(sc, 0.2)); g.fill();
+    g.save(); g.clip(); brickWall(g, rng, -w, w, -h, 0, sc, 0.3); g.restore();
+    g.beginPath(); g.moveTo(-w / 2 - 0.15, 0); g.quadraticCurveTo(-w / 2 + 0.1, -h * 0.5, -w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.quadraticCurveTo(w / 2 - 0.1, -h * 0.5, w / 2 + 0.15, 0); g.closePath(); outline(g, sc, px, 1.3);
+    windowShape(g, 0, -h * 0.35, 0.3, 0.55, PAL.stoneDark, px);
+    windowShape(g, 0, -h * 0.7, 0.3, 0.5, PAL.stoneDark, px);
+    // balcony ring
+    rr(g, -w / 2 - 0.3, -h - 0.15, w + 0.6, 0.25, 0.1); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+    // witch-hat roof
+    const rh = top ? 2.6 : 2.4;
+    g.beginPath(); g.moveTo(-w / 2 - 0.45, -h - 0.15); g.quadraticCurveTo(-0.1, -h - rh * 0.45, 0.25, -h - rh); g.quadraticCurveTo(0.2, -h - rh * 0.45, w / 2 + 0.45, -h - 0.15); g.closePath();
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.roofPlum, 0.25), shade(PAL.roofPlum, 0.25)); g.fill();
+    shingles(g, rng, [[-w / 2 - 0.45, -h - 0.15], [w / 2 + 0.45, -h - 0.15], [0.25, -h - rh]], PAL.roofPlum, 5);
+    g.beginPath(); g.moveTo(-w / 2 - 0.45, -h - 0.15); g.quadraticCurveTo(-0.1, -h - rh * 0.45, 0.25, -h - rh); g.quadraticCurveTo(0.2, -h - rh * 0.45, w / 2 + 0.45, -h - 0.15); g.closePath(); outline(g, PAL.roofPlum, px, 1.3);
+    return { orb: [0.25, -h - rh - 0.45], lights: [[0, -h * 0.35 - 0.27], [0, -h * 0.7 - 0.25]] };
+  });
+}
+
+export function plotSprite() {
+  return sprite('plot', 2.4, 0.6, (g, view, px) => {
+    const d = cam.view === 'top' ? 0.6 : 0.3;
+    g.save(); g.scale(1, d);
+    g.beginPath(); g.arc(0, 0, 1.1, 0, TAU); g.fillStyle = alpha(PAL.dirt, 0.55); g.fill();
+    g.setLineDash([0.25, 0.18]); g.lineWidth = 0.07; g.strokeStyle = alpha(PAL.cream, 0.8); g.stroke();
+    g.restore();
+    for (const [x, y] of [[-0.8, -0.05], [0.75, 0.02], [0.1, 0.12]]) {
+      g.fillStyle = PAL.stone2; g.beginPath(); g.ellipse(x, y, 0.18, 0.1, 0, 0, TAU); g.fill();
+    }
+    return {};
+  });
+}
+
+// ------------------------------------------------------------------ nature
+export const TREE_TYPES = ['oak', 'pine', 'blossom', 'birch', 'autumn', 'cypress', 'willow'];
+export function trunkSprite(type, size, seed) {
+  const top = cam.view === 'top';
+  const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
+  return sprite(`trunk:${type}:${size.toFixed(1)}:${seed % 4}`, 1.4 * size, h + 0.2, (g, view, px) => {
+    groundShadow(g, 1.5 * size, 0.33);
+    const col = type === 'birch' ? PAL.parchment : PAL.wood2;
+    g.beginPath(); g.moveTo(-0.22 * size, 0); g.quadraticCurveTo(-0.12 * size, -h * 0.5, -0.1 * size, -h); g.lineTo(0.1 * size, -h); g.quadraticCurveTo(0.12 * size, -h * 0.5, 0.24 * size, 0); g.closePath();
+    g.fillStyle = hgrad(g, -0.2 * size, 0.2 * size, tint(col, 0.15), shade(col, 0.25)); g.fill(); outline(g, col, px);
+    if (type === 'birch') { g.fillStyle = PAL.ink; for (let i = 1; i < 4; i++) g.fillRect(-0.08 * size, -h * i / 4, 0.1 * size, 0.04); }
+    return { h };
+  });
+}
+export function canopySprite(type, size, seed) {
+  const top = cam.view === 'top';
+  const base = { oak: PAL.treeOak, pine: PAL.treePine, blossom: PAL.treeBlossom, birch: PAL.treeBirch, autumn: PAL.treeAutumn, cypress: mixHex(PAL.treePine, PAL.forest, 0.5), willow: mixHex(PAL.treeBirch, PAL.sage, 0.5) }[type];
+  const w = (type === 'pine' ? 2.0 : type === 'cypress' ? 1.3 : type === 'willow' ? 3.2 : 2.6) * size;
+  const h = (type === 'pine' ? 3.4 : type === 'cypress' ? 4.2 : type === 'willow' ? 2.8 : 2.5) * size * (top ? 0.85 : 1);
+  return sprite(`canopy:${type}:${size.toFixed(1)}:${seed % 4}`, w + 0.4, h + 0.4, (g, view, px) => {
+    const rng = mulberry(seed * 13 + type.length);
+    if (type === 'pine') {
+      for (let i = 0; i < 4; i++) {
+        const y = -h * (i / 4.3), tw = w * (1 - i * 0.2) / 2, th = h * 0.42;
+        g.beginPath(); g.moveTo(-tw, y); g.quadraticCurveTo(-tw * 0.3, y - th * 0.4, 0, y - th); g.quadraticCurveTo(tw * 0.3, y - th * 0.4, tw, y); g.quadraticCurveTo(0, y + 0.18, -tw, y); g.closePath();
+        g.fillStyle = hgrad(g, -tw, tw, tint(base, 0.2), shade(base, 0.3)); g.fill(); outline(g, base, px);
+        dabs(g, rng, -tw, y - th, tw * 2, th, 6, tint(base, 0.35), 0.25, 0.14 * size);
+      }
+      return {};
+    }
+    if (type === 'cypress') {
+      // a tall dark flame: stacked soft ovals narrowing to a point
+      for (let i = 0; i < 6; i++) {
+        const u = i / 5, y = -h * (0.12 + u * 0.72), r = w * 0.5 * (1 - u * 0.62);
+        g.beginPath(); g.ellipse(0, y, r, h * 0.17, 0, 0, TAU);
+        g.fillStyle = hgrad(g, -r, r, tint(base, 0.22), shade(base, 0.28)); g.fill();
+      }
+      g.beginPath(); g.moveTo(-w * 0.12, -h * 0.85); g.quadraticCurveTo(0, -h * 1.02, w * 0.12, -h * 0.85); g.fillStyle = tint(base, 0.1); g.fill();
+      dabs(g, rng, -w / 2, -h, w, h, 10, tint(base, 0.4), 0.25, 0.12 * size);
+      return {};
+    }
+    if (type === 'willow') {
+      // a soft dome with long curtains of leaves that almost touch the ground
+      g.beginPath(); g.ellipse(0, -h * 0.62, w * 0.46, h * 0.34, 0, 0, TAU);
+      g.fillStyle = vgrad(g, -h, -h * 0.3, tint(base, 0.25), shade(base, 0.2)); g.fill();
+      for (let i = 0; i < 15; i++) {
+        const x = -w * 0.46 + (i / 14) * w * 0.92, len = h * (0.45 + 0.25 * Math.sin(i * 1.7) + rng() * 0.1);
+        const y0 = -h * 0.62 - Math.sqrt(Math.max(0, 1 - (x / (w * 0.46)) ** 2)) * h * 0.2;
+        g.strokeStyle = alpha(i % 2 ? shade(base, 0.12) : tint(base, 0.15), 0.9); g.lineWidth = 0.22 * size;
+        g.beginPath(); g.moveTo(x, y0); g.quadraticCurveTo(x * 1.12, y0 + len * 0.5, x * 1.05, y0 + len); g.stroke();
+      }
+      dabs(g, rng, -w / 2, -h, w, h * 0.5, 10, tint(base, 0.45), 0.3, 0.14 * size);
+      return {};
+    }
+    // round canopies: overlapping blobs, lit from upper-left, darker beneath
+    const blobs = [];
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + rng() * 0.4;
+      blobs.push([Math.cos(a) * w * 0.27, -h * 0.5 + Math.sin(a) * h * 0.26, (0.36 + rng() * 0.14) * Math.min(w, h)]);
+    }
+    blobs.push([0, -h * 0.55, 0.45 * Math.min(w, h)]);
+    // shadow mass
+    for (const [x, y, r] of blobs) { g.beginPath(); g.arc(x + 0.06, y + 0.1, r, 0, TAU); g.fillStyle = shade(base, 0.35); g.fill(); }
+    for (const [x, y, r] of blobs) {
+      const gr = g.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.1, x, y, r);
+      gr.addColorStop(0, tint(base, 0.32)); gr.addColorStop(0.7, base); gr.addColorStop(1, shade(base, 0.18));
+      g.beginPath(); g.arc(x, y, r * 0.96, 0, TAU); g.fillStyle = gr; g.fill();
+    }
+    // painterly highlight dabs
+    for (let i = 0; i < 14; i++) {
+      const x = (rng() - 0.6) * w * 0.6, y = -h * 0.45 - rng() * h * 0.42;
+      g.fillStyle = alpha(tint(base, 0.45), 0.35);
+      g.beginPath(); g.ellipse(x, y, 0.2 * size, 0.12 * size, -0.5, 0, TAU); g.fill();
+    }
+    if (type === 'blossom' || type === 'oak') {
+      for (let i = 0; i < 10; i++) {
+        g.fillStyle = type === 'blossom' ? alpha(PAL.cream, 0.8) : alpha(PAL.rose, 0.6);
+        g.beginPath(); g.arc((rng() - 0.5) * w * 0.75, -h * 0.25 - rng() * h * 0.6, 0.07 * size, 0, TAU); g.fill();
+      }
+    }
+    return {};
+  });
+}
+export function bushSprite(seed, key = 'moss') {
+  const col = pc(key);
+  return sprite(`bush:${seed % 6}:${col}`, 1.8, 1.1, (g, view, px) => {
+    const rng = mulberry(seed + 5);
+    groundShadow(g, 1.0, 0.3);
+    for (let i = 0; i < 5; i++) {
+      const x = (i - 2) * 0.3 + (rng() - 0.5) * 0.1, y = -0.35 - rng() * 0.25, r = 0.32 + rng() * 0.15;
+      g.beginPath(); g.arc(x, y, r, 0, TAU);
+      const gr = g.createRadialGradient(x - r * 0.4, y - r * 0.4, 0.02, x, y, r);
+      gr.addColorStop(0, tint(col, 0.3)); gr.addColorStop(1, shade(col, 0.2));
+      g.fillStyle = gr; g.fill();
+    }
+    if (rng() < 0.6) for (let i = 0; i < 5; i++) { g.fillStyle = pickc(rng, [PAL.rose, PAL.cream, PAL.mustard]); g.beginPath(); g.arc((rng() - 0.5) * 1.2, -0.3 - rng() * 0.4, 0.06, 0, TAU); g.fill(); }
+    return {};
+  });
+}
+const pickc = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+export function rockSprite(seed, s = 1) {
+  return sprite(`rock:${seed % 5}:${s}`, 1.6 * s, 1.0 * s, (g, view, px) => {
+    const rng = mulberry(seed * 3 + 1);
+    groundShadow(g, 0.9 * s, 0.3);
+    g.beginPath();
+    const n = 7;
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI + (i / n) * Math.PI;
+      const r = (0.55 + rng() * 0.2) * s;
+      const x = Math.cos(a) * r * 1.2, y = Math.sin(a) * r * 0.85;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+    g.fillStyle = vgrad(g, -0.8 * s, 0, tint(PAL.stone, 0.15), shade(PAL.stone2, 0.2)); g.fill(); outline(g, PAL.stone2, px);
+    g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.1 * s, -0.55 * s, 0.35 * s, 0.12 * s, 0, 0, TAU); g.fill();
+    return {};
+  });
+}
+export function flowerSprite(seed) {
+  return sprite(`flowers:${seed % 6}`, 1.6, 0.6, (g, view, px) => {
+    const rng = mulberry(seed + 77);
+    for (let i = 0; i < 9; i++) {
+      const x = (rng() - 0.5) * 1.4, h = 0.2 + rng() * 0.3;
+      g.strokeStyle = PAL.grass3; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, -h); g.stroke();
+      g.fillStyle = pickc(rng, [PAL.rose, PAL.cream, PAL.mustard, PAL.lavender, PAL.coral]);
+      g.beginPath(); g.arc(x, -h, 0.08, 0, TAU); g.fill();
+    }
+    return {};
+  });
+}
+export function propSprite(kind) {
+  return sprite(`prop:${kind}`, 2.2, 2.4, (g, view, px) => {
+    const rng = mulberry(kind.length * 31);
+    if (kind === 'well') {
+      groundShadow(g, 1.0);
+      rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); g.fillStyle = PAL.stone; g.fill();
+      g.save(); rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); g.clip(); brickWall(g, rng, -0.7, 0.7, -0.6, 0, PAL.stone, 0.2); g.restore();
+      rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); outline(g, PAL.stone, px);
+      g.strokeStyle = PAL.wood2; g.lineWidth = 0.09; g.beginPath(); g.moveTo(-0.55, -0.6); g.lineTo(-0.55, -1.5); g.moveTo(0.55, -0.6); g.lineTo(0.55, -1.5); g.stroke();
+      g.beginPath(); g.moveTo(-0.8, -1.45); g.lineTo(0, -1.95); g.lineTo(0.8, -1.45); g.closePath(); g.fillStyle = PAL.roofRed; g.fill(); outline(g, PAL.roofRed, px);
+      g.strokeStyle = PAL.ink; g.lineWidth = 0.03; g.beginPath(); g.moveTo(0, -1.45); g.lineTo(0, -1.0); g.stroke();
+      rr(g, -0.13, -1.0, 0.26, 0.22, 0.04); g.fillStyle = PAL.wood; g.fill();
+    } else if (kind === 'hay') {
+      groundShadow(g, 0.9);
+      g.beginPath(); g.moveTo(-0.8, 0); g.quadraticCurveTo(-0.85, -1.2, 0, -1.3); g.quadraticCurveTo(0.85, -1.2, 0.8, 0); g.closePath();
+      g.fillStyle = vgrad(g, -1.3, 0, tint(PAL.mustard, 0.25), shade(PAL.mustard, 0.15)); g.fill(); outline(g, PAL.mustard, px);
+      g.strokeStyle = alpha(shade(PAL.mustard, 0.3), 0.6); g.lineWidth = px;
+      for (let i = 0; i < 12; i++) { const x = (rng() - 0.5) * 1.3; g.beginPath(); g.moveTo(x, -rng() * 1.1); g.lineTo(x + 0.1, -rng() * 0.3); g.stroke(); }
+    } else if (kind === 'crates') {
+      groundShadow(g, 0.9);
+      for (const [x, y, s] of [[-0.35, 0, 0.6], [0.32, 0, 0.55], [-0.05, -0.6, 0.5]]) {
+        rr(g, x - s / 2, y - s, s, s, 0.04); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
+        g.strokeStyle = PAL.wood2; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x - s / 2, y - s); g.lineTo(x + s / 2, y); g.stroke();
+      }
+    } else if (kind === 'barrel') {
+      groundShadow(g, 0.5);
+      rr(g, -0.3, -0.8, 0.6, 0.8, 0.2); g.fillStyle = hgrad(g, -0.3, 0.3, tint(PAL.wood, 0.25), shade(PAL.wood, 0.2)); g.fill(); outline(g, PAL.wood, px);
+      g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.3, -0.2); g.lineTo(0.3, -0.2); g.moveTo(-0.3, -0.6); g.lineTo(0.3, -0.6); g.stroke();
+    } else if (kind === 'lamp') {
+      g.strokeStyle = PAL.woodDark; g.lineWidth = 0.09; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.9); g.lineTo(0.35, -1.9); g.stroke();
+      rr(g, 0.22, -1.85, 0.26, 0.34, 0.06); g.fillStyle = PAL.emberHot; g.fill(); outline(g, PAL.ink, px);
+    } else if (kind === 'logs') {
+      groundShadow(g, 1.0);
+      for (const [x, y] of [[-0.35, -0.2], [0.05, -0.2], [0.45, -0.2], [-0.15, -0.55], [0.25, -0.55]]) {
+        g.beginPath(); g.arc(x, y, 0.2, 0, TAU); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
+        g.beginPath(); g.arc(x, y, 0.1, 0, TAU); g.fillStyle = PAL.road; g.fill();
+      }
+    } else if (kind === 'stones') {
+      groundShadow(g, 1.0);
+      for (const [x, y, r] of [[-0.35, -0.18, 0.25], [0.2, -0.16, 0.22], [-0.05, -0.45, 0.22], [0.45, -0.38, 0.16]]) {
+        g.beginPath(); g.ellipse(x, y, r * 1.2, r, 0, 0, TAU); g.fillStyle = vgrad(g, y - r, y + r, tint(PAL.stone, 0.2), PAL.stone2); g.fill(); outline(g, PAL.stone2, px);
+      }
+    } else if (kind === 'ruin') {
+      groundShadow(g, 1.2);
+      g.beginPath(); g.moveTo(-0.8, 0); g.lineTo(-0.8, -2.0); g.lineTo(-0.5, -2.2); g.lineTo(-0.3, -1.7); g.lineTo(0.1, -1.9); g.lineTo(0.3, -1.1); g.lineTo(0.8, -0.9); g.lineTo(0.8, 0); g.closePath();
+      g.fillStyle = vgrad(g, -2.2, 0, mixHex(PAL.stone, PAL.lavender, 0.2), shade(PAL.stone2, 0.2)); g.fill();
+      g.save(); g.clip(); brickWall(g, rng, -0.8, 0.8, -2.2, 0, mixHex(PAL.stone, PAL.lavender, 0.2), 0.3); g.restore();
+      g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.4, -1.8, 0.4, 0.15, 0.3, 0, TAU); g.fill();
+    } else if (kind === 'sign') {
+      g.strokeStyle = PAL.wood2; g.lineWidth = 0.1; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.3); g.stroke();
+      rr(g, -0.5, -1.35, 1.0, 0.36, 0.05); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
+      g.fillStyle = PAL.cream; g.fillRect(-0.32, -1.2, 0.64, 0.05);
+    }
+    return {};
+  });
+}
+
+// ------------------------------------------------------------------ people (live, per frame)
+// s = px per unit. (sx, sy) = feet on the ground.
+// colours resolved once per theme (clothes may be palette keys)
+function personCols(p) {
+  if (p._g === themeGen) return;
+  p._g = themeGen;
+  const cl = pc(p.cloth), c2 = p.cloth2 ? pc(p.cloth2) : null;
+  p._cl = cl; p._cb = c2;
+  p._ol = alpha(shade(cl, 0.6), 0.9);
+  p._leg = shade(c2 || cl, 0.4);
+  p._c1 = tint(cl, 0.12);
+  p._c2 = alpha(shade(cl, 0.3), 0.45);
+  p._arm = shade(cl, 0.1);
+  p._sk = alpha(shade(p.skin, 0.6), 0.8);
+  p._hood = p.hood ? pc(p.hood) : shade(cl, 0.1);
+  p._cheek = alpha(PAL.coral, 0.35);
+}
+function heart(ctx, x, y, r) {
+  ctx.beginPath(); ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.4, y - r * 0.1, x - r * 0.7, y - r * 1.2, x, y - r * 0.4);
+  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.2, x + r * 1.4, y - r * 0.1, x, y + r * 0.9);
+  ctx.fill();
+}
+function note(ctx, x, y, r) {
+  ctx.beginPath(); ctx.ellipse(x, y, r * 0.55, r * 0.42, -0.4, 0, TAU); ctx.fill();
+  ctx.fillRect(x + r * 0.4, y - r * 1.6, Math.max(1, r * 0.22), r * 1.6);
+  ctx.fillRect(x + r * 0.4, y - r * 1.6, r * 0.7, Math.max(1, r * 0.3));
+}
+export function drawPerson(ctx, sx, sy, s, p, t) {
+  personCols(p);
+  const walk = p.moving ? Math.sin(p.phase) : 0;
+  const idle = !p.moving && !p.action;
+  const seed = p.seed || 0;
+  const bob = p.moving ? Math.abs(Math.cos(p.phase)) * 0.06 : Math.sin(t * 1.6 + seed) * 0.015;
+  const f = p.facing || 1;
+  const H = (p.h || 1) * s;
+  ctx.save();
+  ctx.translate(sx, sy);
+  // shadow
+  ctx.fillStyle = 'rgba(70,55,79,0.2)';
+  ctx.beginPath(); ctx.ellipse(0, 0, 0.36 * H, 0.1 * H, 0, 0, TAU); ctx.fill();
+  ctx.translate(0, -bob * H);
+  if (p.moving) ctx.rotate(f * 0.05 + walk * 0.03);   // lean into the stride
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // legs
+  ctx.strokeStyle = p._leg; ctx.lineWidth = Math.max(1.3, 0.13 * H);
+  ctx.beginPath();
+  ctx.moveTo(-0.08 * H, -0.36 * H); ctx.lineTo(-0.08 * H + walk * 0.12 * H, -0.02 * H);
+  ctx.moveTo(0.08 * H, -0.36 * H); ctx.lineTo(0.08 * H - walk * 0.12 * H, -0.02 * H);
+  ctx.stroke();
+  // carried load behind
+  if (p.carry === 'log') {
+    ctx.save(); ctx.translate(-f * 0.05 * H, -0.85 * H); ctx.rotate(-0.25 * f);
+    ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.roundRect(-0.45 * H, -0.08 * H, 0.9 * H, 0.17 * H, 0.08 * H); ctx.fill();
+    ctx.fillStyle = PAL.road; ctx.beginPath(); ctx.arc(0.45 * H * f, 0, 0.07 * H, 0, TAU); ctx.fill();
+    ctx.restore();
+  } else if (p.carry === 'sack') {
+    ctx.fillStyle = PAL.plaster2; ctx.beginPath(); ctx.ellipse(-f * 0.18 * H, -0.85 * H, 0.2 * H, 0.24 * H, 0.3 * f, 0, TAU); ctx.fill();
+  }
+  // body / cloak (breathes a little while idle)
+  const br = idle ? 1 + Math.sin(t * 2.1 + seed) * 0.025 : 1;
+  ctx.beginPath();
+  ctx.moveTo(-0.2 * H, -0.32 * H);
+  ctx.quadraticCurveTo(-0.22 * H * br, -0.72 * H, -0.12 * H, -0.86 * H);
+  ctx.lineTo(0.12 * H, -0.86 * H);
+  ctx.quadraticCurveTo(0.22 * H * br, -0.72 * H, 0.2 * H, -0.32 * H);
+  ctx.closePath();
+  ctx.fillStyle = p._c1; ctx.fill();
+  ctx.strokeStyle = p._ol; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = p._c2;
+  ctx.beginPath(); ctx.moveTo(0.04 * H, -0.86 * H); ctx.lineTo(0.12 * H, -0.86 * H); ctx.quadraticCurveTo(0.22 * H, -0.72 * H, 0.2 * H, -0.32 * H); ctx.lineTo(0.06 * H, -0.32 * H); ctx.closePath(); ctx.fill();
+  // belt / apron
+  if (p._cb && H > 16) { ctx.fillStyle = p._cb; ctx.fillRect(-0.2 * H, -0.5 * H, 0.4 * H, 0.06 * H); }
+  // arm + tool (idle townsfolk give the odd little wave)
+  const act = p.action ? Math.sin(p.actT * 9) : 0;
+  const wave = idle && p.role === 'townsfolk' ? Math.max(0, Math.sin(t * 0.37 + seed * 2.3) - 0.93) * 14 : 0;
+  const armA = p.action ? -1.2 + act * 1.0 : (p.moving ? walk * 0.5 : 0.15 - wave * (2.4 + Math.sin(t * 14) * 0.35));
+  ctx.save();
+  ctx.translate(f * 0.12 * H, -0.76 * H);
+  ctx.scale(f, 1);
+  ctx.rotate(armA);
+  ctx.strokeStyle = p._arm; ctx.lineWidth = Math.max(1.2, 0.1 * H);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 0.3 * H); ctx.stroke();
+  drawTool(ctx, p.tool, H);
+  ctx.restore();
+  // shield for guards
+  if (p.shield) {
+    ctx.fillStyle = pc(p.shield); ctx.beginPath();
+    ctx.moveTo(-f * 0.3 * H, -0.75 * H); ctx.lineTo(-f * 0.08 * H, -0.75 * H); ctx.lineTo(-f * 0.1 * H, -0.45 * H); ctx.lineTo(-f * 0.2 * H, -0.38 * H); ctx.lineTo(-f * 0.3 * H, -0.45 * H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = p._ol; ctx.stroke();
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(-f * 0.19 * H, -0.6 * H, 0.04 * H, 0, TAU); ctx.fill();
+  }
+  // head (tilts while idle, as if looking about)
+  const tilt = idle ? Math.sin(t * 0.6 + seed * 1.7) * 0.09 : 0;
+  const hy = -1.0 * H;
+  ctx.save();
+  ctx.translate(0, hy + 0.15 * H); ctx.rotate(tilt); ctx.translate(0, -hy - 0.15 * H);
+  ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(0, hy, 0.17 * H, 0, TAU); ctx.fill();
+  ctx.strokeStyle = p._sk; ctx.stroke();
+  drawHat(ctx, p, H, hy, f);
+  if (H > 14) {
+    // eyes: blink every few seconds, glance about while idle
+    const blink = ((t + seed * 1.37) % 4.3) < 0.13;
+    const look = idle ? Math.round(Math.sin(t * 0.45 + seed) * 1.2) * 0.025 * H : 0;
+    const ew = Math.max(1, 0.03 * H), eh = blink ? Math.max(0.6, 0.012 * H) : Math.max(1, 0.045 * H);
+    const ey = hy - 0.01 * H + (blink ? 0.02 * H : 0);
+    ctx.fillStyle = PAL.ink;
+    ctx.fillRect(f * 0.05 * H - 0.6 + look, ey, ew, eh);
+    if (H > 20) ctx.fillRect(f * 0.05 * H - 0.6 + look - f * 0.1 * H, ey, ew, eh);
+  }
+  if (H > 18) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.08 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
+  ctx.restore();
+  // a little heart or tune now and then
+  if (idle && H > 11 && p.role === 'townsfolk') {
+    const ph = (t * 0.07 + seed * 0.618) % 1;
+    if (ph < 0.045) {
+      const u = ph / 0.045;
+      ctx.globalAlpha = Math.min(1, (1 - u) * 2.5);
+      const ey = hy - 0.45 * H - u * 0.35 * H, r = Math.max(1.6, 0.09 * H);
+      if ((seed | 0) % 2) { ctx.fillStyle = PAL.rose; heart(ctx, f * 0.1 * H, ey, r); }
+      else { ctx.fillStyle = PAL.lavender; note(ctx, f * 0.1 * H, ey, r); }
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+function drawTool(ctx, tool, H) {
+  if (!tool) return;
+  ctx.lineWidth = Math.max(1, 0.06 * H);
+  if (tool === 'axe' || tool === 'pick' || tool === 'hoe' || tool === 'hammer') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, 0.28 * H); ctx.lineTo(0, 0.75 * H); ctx.stroke();
+    ctx.fillStyle = PAL.stoneDark;
+    ctx.beginPath();
+    if (tool === 'axe') { ctx.moveTo(0, 0.62 * H); ctx.quadraticCurveTo(0.22 * H, 0.66 * H, 0.2 * H, 0.82 * H); ctx.lineTo(0, 0.75 * H); }
+    else if (tool === 'pick') { ctx.moveTo(-0.22 * H, 0.66 * H); ctx.quadraticCurveTo(0, 0.82 * H, 0.22 * H, 0.66 * H); ctx.lineTo(0, 0.76 * H); }
+    else if (tool === 'hammer') { ctx.rect(-0.1 * H, 0.66 * H, 0.2 * H, 0.12 * H); }
+    else { ctx.moveTo(0, 0.75 * H); ctx.lineTo(0.18 * H, 0.75 * H); ctx.lineTo(0.18 * H, 0.82 * H); }
+    ctx.closePath(); ctx.fill();
+  } else if (tool === 'spear') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, -0.4 * H); ctx.lineTo(0, 0.6 * H); ctx.stroke();
+    ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(-0.05 * H, -0.4 * H); ctx.lineTo(0, -0.62 * H); ctx.lineTo(0.05 * H, -0.4 * H); ctx.closePath(); ctx.fill();
+  } else if (tool === 'sword') {
+    ctx.strokeStyle = PAL.stone; ctx.lineWidth = Math.max(1.2, 0.07 * H); ctx.beginPath(); ctx.moveTo(0, 0.3 * H); ctx.lineTo(0, 0.8 * H); ctx.stroke();
+    ctx.strokeStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(-0.08 * H, 0.32 * H); ctx.lineTo(0.08 * H, 0.32 * H); ctx.stroke();
+  } else if (tool === 'lantern') {
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, 0.28 * H); ctx.lineTo(0, 0.36 * H); ctx.stroke();
+    ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.roundRect(-0.06 * H, 0.36 * H, 0.12 * H, 0.15 * H, 0.03 * H); ctx.fill();
+  } else if (tool === 'staff') {
+    ctx.strokeStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(0, -0.3 * H); ctx.lineTo(0, 0.7 * H); ctx.stroke();
+    ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(0, -0.35 * H, 0.07 * H, 0, TAU); ctx.fill();
+  } else if (tool === 'bow') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.arc(0.1 * H, 0.35 * H, 0.3 * H, -1.2, 1.2); ctx.stroke();
+  } else if (tool === 'cane') {
+    ctx.strokeStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(0.02 * H, 0.26 * H); ctx.lineTo(0.06 * H, 0.98 * H); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-0.02 * H, 0.26 * H, 0.05 * H, Math.PI, 0); ctx.stroke();
+  } else if (tool === 'flag') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, -0.5 * H); ctx.lineTo(0, 0.6 * H); ctx.stroke();
+    ctx.fillStyle = PAL.sky; ctx.fillRect(0, -0.5 * H, 0.3 * H, 0.2 * H);
+  }
+}
+function drawHat(ctx, p, H, hy, f) {
+  const r = 0.17 * H;
+  ctx.fillStyle = p.hair || PAL.wood2;
+  ctx.beginPath(); ctx.arc(0, hy - 0.02 * H, r * 1.02, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+  if (p.hat === 'straw') {
+    ctx.fillStyle = PAL.mustard; ctx.beginPath(); ctx.ellipse(0, hy - r * 0.6, r * 1.7, r * 0.35, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, hy - r * 0.9, r * 0.8, r * 0.5, 0, Math.PI, 0); ctx.fill();
+  } else if (p.hat === 'hood') {
+    ctx.fillStyle = p._hood;
+    ctx.beginPath(); ctx.arc(0, hy, r * 1.22, Math.PI * 0.85, Math.PI * 2.15); ctx.quadraticCurveTo(-f * r * 1.5, hy + r * 0.2, -f * r * 1.4, hy - r * 1.3); ctx.fill();
+  } else if (p.hat === 'helm') {
+    ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.arc(0, hy - r * 0.15, r * 1.12, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-r * 1.15, hy - r * 0.2, r * 2.3, r * 0.25);
+    ctx.fillStyle = pc(p.plume || 'coral'); ctx.beginPath(); ctx.ellipse(-f * r * 0.3, hy - r * 1.3, r * 0.6, r * 0.25, -0.4 * f, 0, TAU); ctx.fill();
+  } else if (p.hat === 'cap') {
+    ctx.fillStyle = pc(p.capc || 'coral'); ctx.beginPath(); ctx.arc(0, hy - r * 0.2, r * 1.05, Math.PI, 0); ctx.fill();
+    ctx.fillRect(0, hy - r * 0.3, f * r * 1.4, r * 0.2);
+  } else if (p.hat === 'wizard') {
+    ctx.fillStyle = PAL.lavender; ctx.beginPath(); ctx.moveTo(-r * 1.4, hy - r * 0.5); ctx.lineTo(r * 1.4, hy - r * 0.5); ctx.lineTo(-f * r * 0.4, hy - r * 3.2); ctx.closePath(); ctx.fill();
+  } else if (p.hat === 'kerchief') {
+    ctx.fillStyle = pc(p.capc || 'rose'); ctx.beginPath(); ctx.arc(0, hy - r * 0.1, r * 1.08, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+  }
+}
+
+// ------------------------------------------------------------------ creatures
+// e: {kind, phase, s(px/unit), hit(0..1 flash), rank, facing, atk}
+export function drawEnemy(ctx, sx, sy, s, e, t) {
+  const sz = e.size * s;
+  ctx.save();
+  ctx.translate(sx, sy);
+  const fly = e.kind === 'wyrm';
+  // shadow
+  ctx.fillStyle = 'rgba(59,46,69,0.25)';
+  ctx.beginPath(); ctx.ellipse(0, 0, 0.45 * sz, 0.12 * sz, 0, 0, TAU); ctx.fill();
+  if (fly) ctx.translate(0, -e.alt * s);
+  if (e.rank > 0) {
+    // elite aura
+    const pul = 0.75 + 0.25 * Math.sin(t * 4 + e.seed);
+    const ac = e.auraColor;
+    const gr = ctx.createRadialGradient(0, -0.5 * sz, 0, 0, -0.5 * sz, sz * 1.1);
+    gr.addColorStop(0, alpha(ac, 0.35 * pul)); gr.addColorStop(1, alpha(ac, 0));
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, -0.5 * sz, sz * 1.1, 0, TAU); ctx.fill();
+  }
+  ctx.scale(e.facing, 1);
+  const flash = e.hit > 0 ? e.hit : 0;
+  const C = (c) => (flash > 0 ? mixHex(c, '#fff8ea', Math.min(0.85, flash)) : c);
+  const ph = e.phase;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  switch (e.kind) {
+    case 'slime': {
+      const sq = 1 + Math.sin(ph * 2) * 0.12;
+      const hop = Math.max(0, Math.sin(ph * 2)) * 0.25 * sz;
+      ctx.translate(0, -hop);
+      ctx.beginPath(); ctx.ellipse(0, -0.32 * sz / sq, 0.42 * sz * sq, 0.34 * sz / sq, 0, Math.PI, 0); ctx.quadraticCurveTo(0.45 * sz * sq, 0, 0, 0); ctx.quadraticCurveTo(-0.45 * sz * sq, 0, -0.42 * sz * sq, -0.32 * sz / sq); ctx.closePath();
+      const c = C(e.color || '#9b86b4');
+      const gr = ctx.createRadialGradient(-0.12 * sz, -0.5 * sz, 0.02 * sz, 0, -0.3 * sz, 0.5 * sz);
+      gr.addColorStop(0, tint(c, 0.45)); gr.addColorStop(1, shade(c, 0.15));
+      ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = alpha(shade(c, 0.6), 0.8); ctx.lineWidth = 1; ctx.stroke();
+      eyes(ctx, 0.1 * sz, -0.38 * sz / sq, sz * 0.06, '#3b2e45');
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.ellipse(-0.15 * sz, -0.5 * sz, 0.08 * sz, 0.05 * sz, -0.5, 0, TAU); ctx.fill();
+      break;
+    }
+    case 'imp': {
+      const w = Math.sin(ph) * 0.1 * sz;
+      ctx.strokeStyle = C(PAL.gloom2); ctx.lineWidth = Math.max(1.2, 0.1 * sz);
+      ctx.beginPath(); ctx.moveTo(-0.08 * sz, -0.3 * sz); ctx.lineTo(-0.08 * sz + w, 0); ctx.moveTo(0.08 * sz, -0.3 * sz); ctx.lineTo(0.08 * sz - w, 0); ctx.stroke();
+      ctx.fillStyle = C(PAL.gloom); ctx.beginPath(); ctx.ellipse(0, -0.5 * sz, 0.22 * sz, 0.26 * sz, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.04 * sz, -0.86 * sz, 0.2 * sz, 0, TAU); ctx.fill();
+      ctx.fillStyle = C(PAL.gloom2);
+      ctx.beginPath(); ctx.moveTo(-0.12 * sz, -1.0 * sz); ctx.lineTo(-0.2 * sz, -1.2 * sz); ctx.lineTo(-0.02 * sz, -1.04 * sz); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0.14 * sz, -1.0 * sz); ctx.lineTo(0.24 * sz, -1.2 * sz); ctx.lineTo(0.08 * sz, -1.04 * sz); ctx.fill();
+      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.arc(0.12 * sz, -0.88 * sz, Math.max(1, 0.04 * sz), 0, TAU); ctx.fill();
+      // little club
+      ctx.save(); ctx.translate(0.18 * sz, -0.55 * sz); ctx.rotate(e.atk > 0 ? -1.4 + e.atk * 2 : 0.3);
+      ctx.strokeStyle = C(PAL.wood2); ctx.lineWidth = Math.max(1.2, 0.08 * sz); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.4 * sz); ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case 'boar': {
+      const w = Math.sin(ph * 1.6) * 0.1 * sz;
+      ctx.strokeStyle = C('#5b4a52'); ctx.lineWidth = Math.max(1.3, 0.1 * sz);
+      ctx.beginPath();
+      for (const [x, d] of [[-0.3, 1], [-0.15, -1], [0.18, 1], [0.32, -1]]) { ctx.moveTo(x * sz, -0.25 * sz); ctx.lineTo(x * sz + w * d, 0); }
+      ctx.stroke();
+      ctx.fillStyle = C('#8a6f6a'); ctx.beginPath(); ctx.ellipse(0, -0.42 * sz, 0.5 * sz, 0.26 * sz, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0.45 * sz, -0.4 * sz, 0.2 * sz, 0.17 * sz, 0.3, 0, TAU); ctx.fill();
+      ctx.fillStyle = C(PAL.moss);
+      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo((-0.4 + i * 0.17) * sz, -0.6 * sz); ctx.lineTo((-0.33 + i * 0.17) * sz, -0.82 * sz); ctx.lineTo((-0.26 + i * 0.17) * sz, -0.6 * sz); ctx.fill(); }
+      ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(0.58 * sz, -0.34 * sz); ctx.lineTo(0.72 * sz, -0.45 * sz); ctx.lineTo(0.6 * sz, -0.3 * sz); ctx.fill();
+      ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(0.48 * sz, -0.46 * sz, Math.max(0.8, 0.03 * sz), 0, TAU); ctx.fill();
+      break;
+    }
+    case 'brute': {
+      const w = Math.sin(ph) * 0.08 * sz;
+      const body = C('#7a5d6e');
+      ctx.strokeStyle = shade(body, 0.3); ctx.lineWidth = 0.16 * sz;
+      ctx.beginPath(); ctx.moveTo(-0.15 * sz, -0.35 * sz); ctx.lineTo(-0.15 * sz + w, 0); ctx.moveTo(0.15 * sz, -0.35 * sz); ctx.lineTo(0.15 * sz - w, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-0.38 * sz, -0.3 * sz); ctx.quadraticCurveTo(-0.5 * sz, -0.9 * sz, -0.15 * sz, -1.05 * sz); ctx.quadraticCurveTo(0.35 * sz, -1.12 * sz, 0.42 * sz, -0.7 * sz); ctx.quadraticCurveTo(0.45 * sz, -0.4 * sz, 0.35 * sz, -0.3 * sz); ctx.closePath();
+      const gr = ctx.createLinearGradient(-0.4 * sz, 0, 0.4 * sz, 0); gr.addColorStop(0, tint(body, 0.2)); gr.addColorStop(1, shade(body, 0.2));
+      ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = alpha(shade(body, 0.6), 0.8); ctx.lineWidth = 1; ctx.stroke();
+      // ember cracks
+      const glowA = 0.6 + 0.4 * Math.sin(t * 5 + e.seed);
+      ctx.strokeStyle = alpha(PAL.emberHot, glowA); ctx.lineWidth = Math.max(1, 0.035 * sz);
+      ctx.beginPath(); ctx.moveTo(-0.2 * sz, -0.9 * sz); ctx.lineTo(-0.05 * sz, -0.7 * sz); ctx.lineTo(-0.15 * sz, -0.5 * sz); ctx.moveTo(0.15 * sz, -0.95 * sz); ctx.lineTo(0.25 * sz, -0.7 * sz); ctx.stroke();
+      // head
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(0.22 * sz, -1.08 * sz, 0.16 * sz, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.arc(0.3 * sz, -1.1 * sz, Math.max(1, 0.035 * sz), 0, TAU); ctx.fill();
+      // horns
+      ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(0.12 * sz, -1.2 * sz); ctx.quadraticCurveTo(0.0, -1.38 * sz, -0.05 * sz, -1.3 * sz); ctx.lineTo(0.18 * sz, -1.16 * sz); ctx.fill();
+      // club
+      ctx.save(); ctx.translate(0.35 * sz, -0.7 * sz); ctx.rotate(e.atk > 0 ? -2.0 + e.atk * 2.6 : 0.5);
+      ctx.fillStyle = C(PAL.wood2); ctx.beginPath(); ctx.moveTo(-0.04 * sz, 0); ctx.lineTo(0.04 * sz, 0); ctx.lineTo(0.1 * sz, -0.6 * sz); ctx.lineTo(-0.1 * sz, -0.6 * sz); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'golem': {
+      const w = Math.sin(ph) * 0.06 * sz;
+      const c = C('#9d97a3');
+      const blk = (x, y, rx, ry) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); const g = ctx.createLinearGradient(x - rx, y - ry, x + rx, y + ry); g.addColorStop(0, tint(c, 0.25)); g.addColorStop(1, shade(c, 0.25)); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = alpha(shade(c, 0.6), 0.8); ctx.lineWidth = 1; ctx.stroke(); };
+      blk(-0.18 * sz + w, -0.15 * sz, 0.16 * sz, 0.15 * sz); blk(0.18 * sz - w, -0.15 * sz, 0.16 * sz, 0.15 * sz);
+      blk(0, -0.6 * sz, 0.42 * sz, 0.34 * sz);
+      blk(0.05 * sz, -1.02 * sz, 0.22 * sz, 0.18 * sz);
+      blk(-0.45 * sz, -0.55 * sz + w, 0.14 * sz, 0.22 * sz); blk(0.47 * sz, -0.55 * sz - w, 0.14 * sz, 0.22 * sz);
+      ctx.fillStyle = alpha(PAL.moss, 0.8); ctx.beginPath(); ctx.ellipse(-0.1 * sz, -0.9 * sz, 0.2 * sz, 0.06 * sz, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(0.12 * sz, -1.04 * sz, Math.max(1, 0.05 * sz), 0, TAU); ctx.fill();
+      ctx.strokeStyle = alpha(PAL.core, 0.8); ctx.lineWidth = Math.max(1, 0.03 * sz); ctx.beginPath(); ctx.moveTo(-0.1 * sz, -0.7 * sz); ctx.lineTo(0.05 * sz, -0.55 * sz); ctx.lineTo(-0.05 * sz, -0.42 * sz); ctx.stroke();
+      break;
+    }
+    case 'wraith': {
+      const c = C('#b9c2dc');
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.moveTo(-0.3 * sz, -0.1 * sz);
+      for (let i = 0; i <= 6; i++) ctx.lineTo((-0.3 + i * 0.1) * sz, (-0.05 - (i % 2) * 0.12 + Math.sin(t * 6 + i) * 0.04) * sz);
+      ctx.quadraticCurveTo(0.35 * sz, -0.9 * sz, 0.05 * sz, -1.15 * sz);
+      ctx.quadraticCurveTo(-0.35 * sz, -0.95 * sz, -0.3 * sz, -0.1 * sz);
+      const gr = ctx.createLinearGradient(0, -1.1 * sz, 0, 0); gr.addColorStop(0, tint(c, 0.3)); gr.addColorStop(1, alpha(c, 0.1));
+      ctx.fillStyle = gr; ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(0.06 * sz, -0.9 * sz, 0.13 * sz, 0.1 * sz, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(0.02 * sz, -0.9 * sz, Math.max(1, 0.03 * sz), 0, TAU); ctx.arc(0.12 * sz, -0.9 * sz, Math.max(1, 0.03 * sz), 0, TAU); ctx.fill();
+      // lantern
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0.3 * sz, -0.7 * sz); ctx.lineTo(0.32 * sz, -0.5 * sz); ctx.stroke();
+      ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(0.32 * sz, -0.45 * sz, 0.06 * sz, 0, TAU); ctx.fill();
+      break;
+    }
+    case 'wyrm': {
+      const fl = Math.sin(ph * 2.2);
+      const c1 = C('#a7c3e0'), c2 = C('#d8a7d0');
+      // body serpentine
+      ctx.lineWidth = 0.2 * sz; ctx.strokeStyle = c1;
+      ctx.beginPath(); ctx.moveTo(-0.7 * sz, -0.5 * sz + Math.sin(ph * 2) * 0.1 * sz);
+      ctx.bezierCurveTo(-0.3 * sz, -0.3 * sz, -0.1 * sz, -0.75 * sz + fl * 0.05 * sz, 0.35 * sz, -0.6 * sz); ctx.stroke();
+      ctx.lineWidth = 0.08 * sz; ctx.strokeStyle = c2;
+      ctx.beginPath(); ctx.moveTo(-0.9 * sz, -0.55 * sz + Math.sin(ph * 2 + 1) * 0.15 * sz); ctx.lineTo(-0.7 * sz, -0.5 * sz); ctx.stroke();
+      // wings
+      ctx.fillStyle = alpha(C('#cfd8f2'), 0.85);
+      ctx.beginPath(); ctx.moveTo(-0.1 * sz, -0.6 * sz); ctx.quadraticCurveTo(-0.3 * sz, (-1.2 - fl * 0.4) * sz, -0.55 * sz, (-1.1 - fl * 0.5) * sz); ctx.quadraticCurveTo(-0.35 * sz, -0.75 * sz, -0.1 * sz, -0.6 * sz); ctx.fill();
+      ctx.fillStyle = alpha(c2, 0.9);
+      ctx.beginPath(); ctx.moveTo(0.05 * sz, -0.62 * sz); ctx.quadraticCurveTo(0.0, (-1.25 - fl * 0.4) * sz, -0.2 * sz, (-1.25 - fl * 0.5) * sz); ctx.quadraticCurveTo(-0.05 * sz, -0.8 * sz, 0.05 * sz, -0.62 * sz); ctx.fill();
+      // head
+      ctx.fillStyle = c1; ctx.beginPath(); ctx.ellipse(0.42 * sz, -0.64 * sz, 0.16 * sz, 0.1 * sz, -0.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.arc(0.47 * sz, -0.68 * sz, Math.max(1, 0.03 * sz), 0, TAU); ctx.fill();
+      break;
+    }
+    case 'champion': {
+      const w = Math.sin(ph) * 0.08 * sz;
+      const armor = C('#6d6a86');
+      ctx.strokeStyle = shade(armor, 0.3); ctx.lineWidth = 0.13 * sz;
+      ctx.beginPath(); ctx.moveTo(-0.1 * sz, -0.4 * sz); ctx.lineTo(-0.1 * sz + w, 0); ctx.moveTo(0.1 * sz, -0.4 * sz); ctx.lineTo(0.1 * sz - w, 0); ctx.stroke();
+      // cape
+      ctx.fillStyle = C(PAL.gloom); ctx.beginPath(); ctx.moveTo(-0.15 * sz, -1.0 * sz); ctx.quadraticCurveTo(-0.6 * sz, -0.6 * sz + Math.sin(t * 3) * 0.05 * sz, -0.45 * sz, -0.2 * sz); ctx.lineTo(-0.1 * sz, -0.35 * sz); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(-0.22 * sz, -1.0 * sz, 0.44 * sz, 0.62 * sz, 0.1 * sz);
+      const gr = ctx.createLinearGradient(-0.2 * sz, 0, 0.2 * sz, 0); gr.addColorStop(0, tint(armor, 0.35)); gr.addColorStop(1, shade(armor, 0.2));
+      ctx.fillStyle = gr; ctx.fill();
+      ctx.fillStyle = armor; ctx.beginPath(); ctx.arc(0, -1.18 * sz, 0.17 * sz, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.emberHot; ctx.fillRect(0.02 * sz, -1.21 * sz, 0.12 * sz, Math.max(1, 0.03 * sz));
+      ctx.fillStyle = PAL.gloom2; ctx.beginPath(); ctx.moveTo(-0.05 * sz, -1.33 * sz); ctx.lineTo(0.0, -1.55 * sz); ctx.lineTo(0.06 * sz, -1.33 * sz); ctx.fill();
+      ctx.save(); ctx.translate(0.22 * sz, -0.75 * sz); ctx.rotate(e.atk > 0 ? -2.2 + e.atk * 2.8 : 0.2);
+      ctx.strokeStyle = '#d6d3e0'; ctx.lineWidth = Math.max(1.4, 0.06 * sz); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.75 * sz); ctx.stroke();
+      ctx.restore();
+      break;
+    }
+  }
+  ctx.restore();
+}
+function eyes(ctx, x, y, r, c) {
+  ctx.fillStyle = '#fff8ea';
+  ctx.beginPath(); ctx.arc(x - r * 1.3, y, r * 1.1, 0, TAU); ctx.arc(x + r * 1.3, y, r * 1.1, 0, TAU); ctx.fill();
+  ctx.fillStyle = c;
+  ctx.beginPath(); ctx.arc(x - r * 1.0, y, r * 0.6, 0, TAU); ctx.arc(x + r * 1.6, y, r * 0.6, 0, TAU); ctx.fill();
+}
+
+// ------------------------------------------------------------------ Rift portal (live)
+export function drawRift(ctx, sx, sy, s, t, power, top) {
+  const r = (1.6 + power * 0.9) * s;
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (top) ctx.scale(1, 0.55);
+  else ctx.translate(0, -r * 1.05);
+  for (let i = 0; i < 6; i++) {
+    const a0 = t * (0.6 + i * 0.15) * (i % 2 ? -1 : 1) + i;
+    ctx.strokeStyle = alpha(i % 2 ? PAL.lavender : PAL.gloom, 0.35 + power * 0.3);
+    ctx.lineWidth = Math.max(1.5, s * (0.35 - i * 0.04));
+    ctx.beginPath(); ctx.ellipse(0, 0, r * (1 - i * 0.12), r * (top ? 1 - i * 0.12 : 1.15 - i * 0.12), 0, a0, a0 + Math.PI * 1.3); ctx.stroke();
+  }
+  const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.9);
+  gr.addColorStop(0, alpha('#f6e3ff', 0.7 + power * 0.3)); gr.addColorStop(0.4, alpha(PAL.lavender, 0.55)); gr.addColorStop(1, alpha(PAL.gloom2, 0));
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.9, r * (top ? 0.9 : 1.05), 0, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// arch-stones around the rift (static)
+export function riftFrameSprite() {
+  const top = cam.view === 'top';
+  return sprite('riftframe', 6, top ? 2.2 : 4.6, (g, view, px) => {
+    groundShadow(g, 3, 0.3);
+    const stones = top ? [[-2.4, 0], [2.4, 0], [-1.6, -1.2], [1.6, -1.2], [0, -1.6]] : [[-2.1, 0], [2.1, 0], [-2.3, -1.6], [2.3, -1.6], [-1.6, -3.4], [1.6, -3.4], [0, -4.1]];
+    stones.forEach(([x, y], i) => {
+      g.beginPath(); g.ellipse(x, y - 0.45, 0.45, 0.55, i * 0.4, 0, TAU);
+      g.fillStyle = vgrad(g, y - 1, y, mixHex(PAL.stone, PAL.lavender, 0.35), shade(PAL.stoneDark, 0.1)); g.fill(); outline(g, PAL.stoneDark, px);
+      g.fillStyle = alpha(PAL.lavender, 0.8); g.beginPath(); g.arc(x, y - 0.5, 0.08, 0, TAU); g.fill();
+    });
+    return {};
+  });
+}
+
+// ------------------------------------------------------------------ misc live bits
+export function drawCore(ctx, sx, sy, s, t, hp, pulse) {
+  const bob = Math.sin(t * 1.4) * 0.12 * s;
+  const sz = 0.75 * s;
+  ctx.save();
+  ctx.translate(sx, sy + bob);
+  ctx.rotate(Math.sin(t * 0.7) * 0.06);
+  const c = mixHex(PAL.stoneDark, PAL.core, 0.25 + 0.75 * hp);
+  const gr = ctx.createLinearGradient(-sz, -sz, sz, sz);
+  gr.addColorStop(0, tint(c, 0.6)); gr.addColorStop(0.5, c); gr.addColorStop(1, shade(c, 0.25));
+  ctx.fillStyle = gr;
+  ctx.beginPath(); ctx.moveTo(0, -sz * 1.5); ctx.lineTo(sz * 0.62, -sz * 0.2); ctx.lineTo(0, sz * 0.9); ctx.lineTo(-sz * 0.62, -sz * 0.2); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = alpha(PAL.coreHot, 0.9); ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = alpha('#ffffff', 0.55 + pulse * 0.3);
+  ctx.beginPath(); ctx.moveTo(0, -sz * 1.5); ctx.lineTo(-sz * 0.22, -sz * 0.2); ctx.lineTo(0, sz * 0.3); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+export function drawBanner(ctx, x, y, s, t, col, speed = 1) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(0, 0);
+  const L = 0.9 * s, Hh = 0.45 * s;
+  for (let i = 0; i <= 6; i++) { const u = i / 6; ctx.lineTo(u * L, Math.sin(t * 5 * speed - u * 4) * 0.08 * s * u); }
+  for (let i = 6; i >= 0; i--) { const u = i / 6; ctx.lineTo(u * L, Hh + Math.sin(t * 5 * speed - u * 4) * 0.08 * s * u - u * 0.1 * s); }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+export function clampSpriteScale(v) { return clamp(v, 0.3, 3); }

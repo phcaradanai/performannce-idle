@@ -1,0 +1,66 @@
+2026-11-30T16:19:27.367Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-11-30T16:19:28.646Z shell appbar registered=1
+2026-11-30T16:19:28.656Z shell appbar reserved 0,922,1920,1152
+2026-11-30T16:19:28.772Z window ready
+2026-11-30T16:19:28.879Z shell webview2 ready 158.0.4370.45
+2026-11-30T16:19:29.057Z shell page loaded
+2026-11-30T16:21:13.961Z shell appbar reserved 0,991,1920,1152
+2026-11-30T16:21:15.993Z shell appbar reserved 0,1012,1920,1152
+2026-11-30T16:22:15.167Z shell appbar registered=1
+2026-11-30T16:22:15.184Z shell appbar reserved 0,1012,1920,1152
+2026-11-30T16:47:13.438Z CORE DEFENDER running at http://localhost:7788
+2026-11-30T16:47:44.225Z shutting down: quit from app
+2026-11-30T16:47:44.274Z window closed
+2026-11-30T17:01:17.038Z CORE DEFENDER running at http://localhost:7788
+2026-11-30T17:03:29.177Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-11-30T17:03:30.547Z window ready
+2026-11-30T17:03:30.630Z shell webview2 ready 158.0.4370.45
+2026-11-30T17:03:30.781Z shell page loaded
+2026-11-30T17:07:00.447Z CORE DEFENDER running at http://localhost:7788
+2026-11-30T17:32:47.368Z CORE DEFENDER running at http://localhost:7788
+2026-11-30T17:37:01.651Z shutting down: quit from app
+2026-11-30T17:37:01.825Z window closed
+2026-11-30T17:37:06.102Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-11-30T17:37:06.944Z window ready
+2026-11-30T17:37:06.978Z shell webview2 ready 158.0.4370.45
+2026-11-30T17:37:07.082Z shell page loaded
+2026-11-30T17:40:42.512Z CORE DEFENDER running at http://localhost:7788
+2026-11-30T17:41:05.903Z shutting down: quit from app
+2026-11-30T17:41:06.035Z window closed
+2026-11-30T17:41:10.331Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-11-30T17:41:11.138Z shell webview2 ready 158.0.4370.45
+2026-11-30T17:41:11.155Z window ready
+2026-11-30T17:41:11.252Z shell page loaded
+2026-12-01T01:47:23.300Z CORE DEFENDER running at http://localhost:7788
+2026-12-01T01:57:38.990Z shutting down: quit from app
+2026-12-01T01:57:39.157Z window closed
+2026-12-01T01:57:43.407Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-12-01T01:57:44.195Z shell webview2 ready 158.0.4370.45
+2026-12-01T01:57:44.228Z window ready
+2026-12-01T01:57:44.312Z shell page loaded
+2026-12-01T03:12:33.435Z CORE DEFENDER running at http://localhost:7788
+2026-12-01T03:16:35.357Z shutting down: quit from app
+2026-12-01T03:16:35.374Z window closed
+2026-12-01T03:16:40.837Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-12-01T03:16:42.189Z window ready
+2026-12-01T03:16:42.264Z shell webview2 ready 158.0.4370.45
+2026-12-01T03:16:42.404Z shell page loaded
+2026-12-01T03:17:36.023Z shutting down: quit from app
+2026-12-01T03:17:36.188Z window closed
+2026-12-01T03:17:41.550Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-12-01T03:17:42.880Z window ready
+2026-12-01T03:17:42.950Z shell webview2 ready 158.0.4370.45
+2026-12-01T03:17:43.098Z shell page loaded
+2026-12-01T03:20:45.962Z shutting down: quit from app
+2026-12-01T03:20:46.156Z window closed
+2026-12-01T03:20:51.437Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-12-01T03:20:52.728Z window ready
+2026-12-01T03:20:52.783Z shell webview2 ready 158.0.4370.45
+2026-12-01T03:20:52.926Z shell page loaded
+2026-12-01T03:23:27.299Z shutting down: quit from app
+2026-12-01T03:23:27.476Z window closed
+2026-12-01T03:23:32.306Z CORE DEFENDER running at http://localhost:7777 (app mode)
+2026-12-01T03:23:33.603Z window ready
+2026-12-01T03:23:33.669Z shell webview2 ready 158.0.4370.45
+2026-12-01T03:23:33.806Z shell page loaded
+2026-12-01T04:03:52.431Z CORE DEFENDER running at http://localhost:7788

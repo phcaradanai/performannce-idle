@@ -1,0 +1,354 @@
+// Boot, layout (desktop-edge docking), main loop and input.
+import { tele, connectLive, updateTelemetry } from './telemetry.js';
+import { cam, configure, updateCam } from './cam.js';
+import * as W from './world.js';
+import { renderFrame, hitTest, hover, invalidateStatic } from './render.js';
+import { clearSprites } from './art.js';
+import * as UI from './ui.js';
+import { sfx } from './audio.js';
+import { updateLife, lifeDebug } from './moments.js';
+import './guests-text.js';
+import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug } from './guests.js';
+import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
+import { clamp, applyTheme, themeId } from './util.js';
+import { t as tr, applyStatic, setLang } from './i18n.js';
+applyStatic();
+try { applyTheme(localStorage.getItem('coreDefender.theme') || 'meadow'); } catch (_) {}
+
+const $ = (id) => document.getElementById(id);
+const cv = $('cv');
+const ctx = cv.getContext('2d', { alpha: false });   // fully painted every frame: let the compositor skip blending
+const stage = $('stage');
+
+// ------------------------------------------------------------------ layout
+const params = new URLSearchParams(location.search);
+const ratio = innerWidth / innerHeight;
+const embedded = params.get('embed') === '1' || ratio > 3.2 || ratio < 0.55;
+if (localStorage.getItem('coreDefender.fps')) UI.settings.fps = +localStorage.getItem('coreDefender.fps');
+let edge = params.get('edge') || (embedded ? (ratio < 1 ? 'left' : 'bottom') : localStorage.getItem('coreDefender.edge') || 'bottom');
+document.body.classList.toggle('embedded', embedded);
+
+// Docked desktop app (launched by the companion): window prefs live on the server
+const app = UI.app;
+if (embedded && location.protocol !== 'file:') {
+  try {
+    const p = await (await fetch('/api/prefs', { cache: 'no-store' })).json();
+    // ?app=1 previews the docked-app layout in a browser (development)
+    if (p && (p.app || params.get('app') === '1')) {
+      app.prefs = p;
+      edge = p.edge;
+      UI.settings.fps = p.fps || 24;
+      document.body.classList.add('app');
+      document.body.classList.toggle('quiet', !!p.quietHud);
+    }
+  } catch (_) {}
+}
+let pending = null;
+app.set = (patch) => {
+  if (!app.prefs) return;
+  Object.assign(app.prefs, patch);
+  if (patch.fps) UI.settings.fps = patch.fps;
+  if ('quietHud' in patch) document.body.classList.toggle('quiet', !!patch.quietHud);
+  if (patch.edge && patch.edge !== edge) setEdge(patch.edge);
+  if (patch.size) applyLayout(false);
+  // coalesce rapid changes (slider drags) into one request per frame-ish
+  pending = { ...(pending || {}), ...patch };
+  if (!app._t) app._t = setTimeout(() => {
+    const body = JSON.stringify(pending); pending = null; app._t = null;
+    fetch('/api/prefs', { method: 'POST', body }).catch(() => {});
+  }, 70);
+};
+// another page (or the server) changed window prefs: follow along without re-posting
+addEventListener('cd-prefs', (ev) => {
+  if (!app.prefs || pending) return;
+  const p = ev.detail;
+  const sizeChanged = p.size !== app.prefs.size;
+  Object.assign(app.prefs, p);
+  UI.settings.fps = p.fps || UI.settings.fps;
+  document.body.classList.toggle('quiet', !!p.quietHud);
+  if (p.edge !== edge) setEdge(p.edge); else if (sizeChanged) applyLayout(false);
+});
+addEventListener('cd-ui', (ev) => {
+  const d = ev.detail || {};
+  if (d.lang) setLang(d.lang);
+  if (d.almanac != null) UI.toggleAlmanac(!!d.almanac);
+  if (d.tab) UI.showTab(d.tab);
+  if (d.wake) { wake(); sleepSoon(); }
+  if (d.lens != null) setLens(!!d.lens);
+  if (d.guest) guestDebug.start(d.guest);
+  if (d.glass) guestDebug.glass(d.glass);
+});
+app.expand = (px) => { if (app.prefs) fetch('/api/window', { method: 'POST', body: JSON.stringify({ op: 'expand', px }) }).catch(() => {}); };
+app.op = (op) => fetch('/api/window', { method: 'POST', body: JSON.stringify({ op }) }).catch(() => {});
+
+function stageRect(e) {
+  const Wd = innerWidth, Hd = innerHeight;
+  if (app.prefs) {
+    // the strip keeps its own thickness even while the window is expanded for a panel
+    const vert = e === 'left' || e === 'right';
+    const th = Math.min(app.prefs.size, vert ? Wd : Hd);
+    return {
+      bottom: { x: 0, y: Hd - th, w: Wd, h: th }, top: { x: 0, y: 0, w: Wd, h: th },
+      left: { x: 0, y: 0, w: th, h: Hd }, right: { x: Wd - th, y: 0, w: th, h: Hd },
+    }[e];
+  }
+  if (embedded || e === 'showcase') return { x: 0, y: 0, w: Wd, h: Hd };
+  const th = Math.round(clamp(Hd * 0.27, 200, 300));
+  const tw = Math.round(clamp(Wd * 0.22, 290, 400));
+  return {
+    bottom: { x: 0, y: Hd - th, w: Wd, h: th },
+    top: { x: 0, y: 0, w: Wd, h: th },
+    left: { x: 0, y: 0, w: tw, h: Hd },
+    right: { x: Wd - tw, y: 0, w: tw, h: Hd },
+  }[e];
+}
+
+function placeDesk(r) {
+  // free desktop area beside the strip
+  const Wd = innerWidth, Hd = innerHeight;
+  let fx = 0, fy = 0, fw = Wd, fh = Hd;
+  if (edge === 'bottom') fh = Hd - r.h;
+  if (edge === 'top') { fy = r.h; fh = Hd - r.h; }
+  if (edge === 'left') { fx = r.w; fw = Wd - r.w; }
+  if (edge === 'right') fw = Wd - r.w;
+  const show = edge !== 'showcase';
+  const w1 = $('w1'), w2 = $('w2'), hint = $('deskHint'), dock = $('dock');
+  const a = { left: fx + fw * 0.07, top: fy + fh * 0.12, width: fw * 0.5, height: fh * 0.62 };
+  const b = { left: fx + fw * 0.48, top: fy + fh * 0.22, width: fw * 0.44, height: fh * 0.52 };
+  for (const [el, o] of [[w1, a], [w2, b]]) {
+    Object.assign(el.style, { left: o.left + 'px', top: o.top + 'px', width: o.width + 'px', height: o.height + 'px', opacity: show ? 1 : 0 });
+  }
+  hint.style.opacity = show ? 1 : 0;
+  hint.style.left = fx + 24 + 'px';
+  hint.style.top = fy + fh - 34 + 'px';
+  const dr = dock.getBoundingClientRect();
+  let dx = fx + fw / 2 - dr.width / 2, dy = fy + 14;
+  if (edge === 'top') dy = fy + fh - dr.height - 14;
+  if (edge === 'showcase') { dx = Wd / 2 - dr.width / 2; dy = Hd - dr.height - 14; }
+  dock.style.left = dx + 'px'; dock.style.top = dy + 'px';
+  dock.querySelectorAll('button').forEach((bt) => bt.classList.toggle('on', bt.dataset.edge === edge));
+}
+
+let ghost = null, layoutKey = '';
+function applyLayout(animate) {
+  const oldRect = stage.getBoundingClientRect();
+  if (animate && oldRect.width > 0) {
+    // morph a snapshot of the old view into the new strip while the new one fades in
+    ghost?.remove();
+    ghost = document.createElement('canvas');
+    ghost.className = 'ghost';
+    ghost.width = cv.width; ghost.height = cv.height;
+    ghost.getContext('2d').drawImage(cv, 0, 0);
+    Object.assign(ghost.style, { left: oldRect.left + 'px', top: oldRect.top + 'px', width: oldRect.width + 'px', height: oldRect.height + 'px', opacity: 1 });
+    document.body.appendChild(ghost);
+    stage.style.opacity = 0;
+  }
+  const r = stageRect(edge);
+  Object.assign(stage.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  UI.placeAlmanac(r, edge);
+  const key = [edge, r.w, r.h, devicePixelRatio].join('|');
+  if (key === layoutKey && !animate) return;   // window grew for a panel: the strip itself is unchanged
+  layoutKey = key;
+  stage.className = 'edge-' + edge;
+  const vertical = edge === 'left' || edge === 'right';
+  document.body.classList.toggle('v', vertical);
+  const dpr = Math.min(window.devicePixelRatio || 1, app.prefs ? 1.25 : edge === 'showcase' ? 1.5 : 2);
+  cv.width = Math.round(r.w * dpr); cv.height = Math.round(r.h * dpr);
+  configure(vertical ? 'top' : 'side', r.w, r.h, dpr, edge === 'showcase', edge === 'right');
+  if (edge === 'showcase') cam.camX = cam.targetX = W.live.focusX;
+  clearSprites();
+  invalidateStatic();
+  placeDesk(r);
+  if (animate && ghost) {
+    const g = ghost;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      Object.assign(g.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', opacity: 0 });
+      stage.style.opacity = 1;
+    }));
+    setTimeout(() => g.remove(), 800);
+  } else stage.style.opacity = 1;
+}
+
+function setEdge(e) {
+  if (e === edge) return;
+  edge = e;
+  if (!embedded) localStorage.setItem('coreDefender.edge', e);
+  UI.closeCard();
+  if (app.prefs) {
+    // the window itself is moving: fade out, let it settle, fade back in
+    stage.style.opacity = 0;
+    setTimeout(() => { applyLayout(false); stage.style.opacity = 1; }, 450);
+  } else applyLayout(true);
+}
+$('dock').querySelectorAll('button[data-edge]').forEach((b) => (b.onclick = () => setEdge(b.dataset.edge)));
+addEventListener('resize', () => applyLayout(false));
+
+// drag the inner edge of the docked strip to resize it
+const grip = $('grip');
+let gripDrag = null;
+grip.addEventListener('pointerdown', (ev) => {
+  if (!app.prefs) return;
+  grip.setPointerCapture(ev.pointerId);
+  gripDrag = { x: ev.screenX, y: ev.screenY, size: app.prefs.size };
+  ev.stopPropagation();
+});
+grip.addEventListener('pointermove', (ev) => {
+  if (!gripDrag) return;
+  const d = { bottom: gripDrag.y - ev.screenY, top: ev.screenY - gripDrag.y, left: ev.screenX - gripDrag.x, right: gripDrag.x - ev.screenX }[edge];
+  const size = Math.round(clamp(gripDrag.size + d, 140, 480));
+  if (size !== app.prefs.size) app.set({ size });
+});
+grip.addEventListener('pointerup', () => { gripDrag = null; });
+
+// quiet HUD: chips fade away while you work, return when the pointer visits
+let idleT = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); };
+const sleepSoon = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (!UI.isAlmanacOpen()) document.body.classList.add('idle'); }, 2500); };
+document.addEventListener('pointerover', wake);
+document.documentElement.addEventListener('pointerleave', sleepSoon);
+sleepSoon();
+
+// ------------------------------------------------------------------ input
+let manualCamUntil = 0, drag = null;
+function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+cv.addEventListener('pointermove', (ev) => {
+  const [x, y] = localXY(ev);
+  if (drag && cam.view === 'side' && cam.showcase) {
+    const dx = ev.clientX - drag.x;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    cam.targetX = cam.camX = drag.cam - dx / cam.k;
+    manualCamUntil = performance.now() + 9000;
+  }
+  pointerAt(x, y);
+  const h = hitTest(x, y);
+  hover.item = h;
+  cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : '';
+  UI.showTip(ev.clientX, ev.clientY, h);
+});
+cv.addEventListener('pointerleave', () => { hover.item = null; pointerGone(); UI.showTip(0, 0, null); });
+// coming back to the window after a while: someone may notice (throttled to one check a second)
+let touchT = 0;
+document.addEventListener('pointermove', () => { const n = performance.now(); if (n - touchT > 1000) { touchT = n; touch(); } });
+cv.addEventListener('pointerdown', (ev) => { drag = { x: ev.clientX, cam: cam.camX, moved: false }; });
+addEventListener('pointerup', (ev) => {
+  const d = drag; drag = null;
+  if (!d || d.moved || ev.target !== cv) return;
+  const [x, y] = localXY(ev);
+  UI.clickWorld(ev.clientX, ev.clientY, hitTest(x, y));
+});
+document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target) && !ev.target.closest('#almanac')) UI.closeCard(); });
+$('almanacBtn').onclick = () => UI.toggleAlmanac();
+// the Lens: hover its button to peek, click to pin
+$('lensBtn').onclick = () => UI.toggleLensUI();
+$('lensBtn').onpointerenter = () => (lens.hover = true);
+$('lensBtn').onpointerleave = () => (lens.hover = false);
+$('smiteChip').onclick = () => {
+  // smite the foe closest to the castle
+  const e = W.live.enemies.filter((e) => e.hp > 0).sort((a, b) => a.x - b.x)[0];
+  if (e) W.smite(e);
+  W.S.lastInput = W.S.t;
+};
+addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') { UI.closeCard(); UI.toggleAlmanac(false); }
+  if (ev.key === 'a' || ev.key === 'A') UI.toggleAlmanac();
+  if (ev.key === 'l' || ev.key === 'L') UI.toggleLensUI();
+  const map = { 1: 'top', 2: 'bottom', 3: 'left', 4: 'right', 5: 'showcase' };
+  if (map[ev.key] && !embedded) setEdge(map[ev.key]);
+});
+
+// ------------------------------------------------------------------ boot
+W.setSfx(sfx);
+W.setViewHook(() => cam.view);
+W.setFocusHook((x) => { if (cam.showcase && performance.now() > manualCamUntil) cam.targetX = x; });
+W.init();
+initGuests();
+await W.syncFromServer();
+const back = W.load();
+initGuests();
+if (back) setAway(back.away * 1000);
+// the machine's history and the heralds (a gentle notice, the readings peek out for a moment)
+await loadLedger();
+startInsight();
+setHeraldHook((text, sub) => {
+  W.toast(text, 'herald', sub);
+  W.live.toasts[W.live.toasts.length - 1].life = 9;
+  peekLens(12);
+});
+// seasons layer over the palette; repaint when one turns
+applyTheme(themeId, W.season());
+W.setSeasonHook((sn) => { applyTheme(themeId, sn); clearSprites(); invalidateStatic(); });
+connectLive();
+applyLayout(false);
+
+const intro = $('intro');
+if (!back) {
+  setTimeout(() => intro.classList.add('gone'), 3200);
+  setTimeout(() => W.toast(tr('t.welcome'), 'info', tr('t.welcome.sub')), 3600);
+} else {
+  intro.remove();
+  if (back.away > 60) {
+    const m = Math.round(back.away / 60);
+    W.toast(tr('t.away', { t: m >= 60 ? tr('unit.hr', { n: Math.round(m / 60) }) : tr('unit.min', { n: m }) }), 'win', tr('t.away.sub', { g: back.g, w: back.w, s: back.s }));
+  } else W.toast(tr('t.back'), 'info');
+}
+setTimeout(() => intro.isConnected && intro.remove(), 5000);
+if (cam.showcase) { cam.camX = 85; cam.targetX = 40; }
+
+// ------------------------------------------------------------------ loop
+let perfN = 0;
+let lastDraw = performance.now(), hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = 0;
+function step(dt) {
+  const n = UI.settings.speed;
+  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateGuests(dt); }
+}
+// on battery, quietly drop to 15 fps
+let onBattery = false;
+navigator.getBattery?.().then((b) => { const f = () => (onBattery = !b.charging); f(); b.addEventListener('chargingchange', f); }).catch(() => {});
+// Frames are scheduled by timer at the target rate and then aligned to vsync with a
+// single rAF, so the browser's compositor can sleep between frames (an always-pending
+// rAF would keep it ticking at 60 Hz even when we only draw at 12).
+function targetFps() {
+  // full rate while you hover the kingdom (or a panel is open); a calmer rate otherwise
+  const calm = app.prefs && document.body.classList.contains('idle');
+  return Math.min(onBattery ? 15 : 60, calm ? Math.min(10, UI.settings.fps) : UI.settings.fps);
+}
+function schedule() {
+  const wait = 1000 / targetFps() - (performance.now() - lastDraw);
+  setTimeout(() => requestAnimationFrame(frame), Math.max(0, wait - 4));
+}
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0.001, (now - lastDraw) / 1000));
+  lastDraw = now;
+  schedule();
+  const t0 = performance.now();
+  updateTelemetry(dt);
+  step(dt);
+  updateGlass(dt);
+  if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
+  updateCam(dt);
+  ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+  renderFrame(ctx, dt, W.S.t);
+  msAvg = msAvg * 0.92 + (performance.now() - t0) * 0.08;
+  fpsCount++;
+  if (now - fpsT > 1000) {
+    UI.perf.fps = fpsCount; fpsCount = 0; fpsT = now; UI.perf.ms = msAvg;
+    if (app.prefs && (++perfN % 10 === 0 || perfN === 3)) fetch('/api/perf', { method: 'POST', body: JSON.stringify({ fps: UI.perf.fps, ms: +msAvg.toFixed(2), dpr: cam.dpr, w: cv.width, h: cv.height, idle: document.body.classList.contains('idle'), hidden: document.hidden, ow: outerWidth, oh: outerHeight, iw: innerWidth, ih: innerHeight, sx: screenX, sy: screenY, dprRaw: devicePixelRatio }) }).catch(() => {});
+  }
+  hudT += dt;
+  if (hudT > 0.2) { hudT = 0; UI.updateHUD(); }
+  saveT += dt;
+  if (saveT > 10) { saveT = 0; W.pushToServer(W.save()); }
+}
+requestAnimationFrame(frame);
+
+// keep the kingdom ticking (without drawing) while the page is hidden
+setInterval(() => {
+  // hidden, minimised or throttled (no frames for a while): simulate without drawing
+  if (!document.hidden && performance.now() - lastDraw < 1500) return;
+  updateTelemetry(1);
+  step(1);
+  lastDraw = performance.now();
+}, 1000);
+addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
+// debugging / testing handle
+window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, guests: guestDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };

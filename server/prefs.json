@@ -1,0 +1,10 @@
+{
+  "edge": "bottom",
+  "size": 296,
+  "mode": "normal",
+  "taskbar": true,
+  "hideFullscreen": true,
+  "fps": 30,
+  "quietHud": true,
+  "startup": false
+}

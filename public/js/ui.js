@@ -1,0 +1,604 @@
+// DOM layer: the frosted HUD, build/upgrade cards, tooltips, toasts and the
+// Royal Almanac drawer (kingdom, signals, look, window). Every string goes
+// through i18n so English and Thai stay complete.
+import { S, live, act, COSTS, canAfford, towerStats, smite, say, chatterFor, rates, resetSave, rankOf, B, gateMax,
+  PROJECTS, projDef, projLvl, projCost, projMax, startProject, RELIC_SETS, setDone, relicCount, sendExpedition, suggestDest, expCost, expTime,
+  holdFestival, festActive, festReady, FEST_COST, season, seasonDay, SEASON_DAYS, TRADE, trade, projTitle, projPerk } from './world.js';
+import { tele, SCENARIOS, setMode, setScenario, fmtBytes } from './telemetry.js';
+import { audio, setSound } from './audio.js';
+import { clamp, THEMES, themeId, applyTheme } from './util.js';
+import { clearSprites } from './art.js';
+import { invalidateStatic } from './render.js';
+import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
+import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
+import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf } from './guests.js';
+import { lens, setLens, dayKey, dayList, story, timelineSVG, ledger, fmtDur, fmtTime, heraldsOn, setHeralds } from './insight.js';
+
+const $ = (id) => document.getElementById(id);
+export const perf = { ms: 0, fps: 0, frames: 0 };
+export const settings = { speed: 1, fps: 30 };
+// set by main.js when running as the docked desktop app
+export const app = { prefs: null, set: null, expand: null, op: null };
+
+const fmt = (n) => (n >= 10000 ? (n / 1000).toFixed(1) + 'k' : Math.floor(n).toString());
+const COL = { gold: 'var(--p-gold)', wood: 'var(--p-wood)', stone: 'var(--p-stone2)' };
+function costHTML(c) {
+  if (!c) return '';
+  return '<span class="cost">' + ['gold', 'wood', 'stone'].filter((k) => c[k]).map((k) =>
+    `<span class="${S.res[k] < c[k] ? 'no' : ''}"><i style="background:${COL[k]}"></i>${c[k]}</span>`).join('') + '</span>';
+}
+const rankName = () => tr('rank.' + (S.rank ?? rankOf()));
+const scenName = (k) => tr('sc.' + k);
+
+// ------------------------------------------------------------------ HUD
+const toastEls = new Map();
+const shown = { gold: 0, wood: 0, stone: 0 };
+let firstHud = true;
+export function updateHUD() {
+  for (const k of ['gold', 'wood', 'stone']) {
+    const v = S.res[k];
+    const prev = Math.floor(shown[k]);
+    shown[k] = firstHud || Math.abs(v - shown[k]) < 1 ? v : shown[k] + (v - shown[k]) * 0.45;
+    const el = $(k);
+    el.textContent = fmt(shown[k]);
+    if (Math.floor(shown[k]) > prev + 3 && !firstHud) { const c = el.parentElement; c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
+  }
+  firstHud = false;
+  $('rankChip').textContent = rankName();
+  const alive = live.enemies.filter((e) => e.hp > 0).length;
+  const sname = tr('season.' + season());
+  $('waveChip').textContent = alive ? tr('hud.seasonFoes', { s: sname, f: alive }) : tr('hud.season', { s: sname, n: seasonDay() });
+  $('waveChip').title = (alive ? tr('wave.road') : tr('wave.next', { s: Math.ceil(S.waveT) })) + ' · ' + tr('wave', { n: S.wave });
+  $('lensBtn').classList.toggle('on', lens.on);
+  const hp = S.core.hp / S.core.max;
+  $('coreM').hidden = hp > 0.995;
+  $('coreBar').style.width = (100 * hp).toFixed(0) + '%';
+  const bm = $('buildM');
+  bm.hidden = !S.build;
+  if (S.build) { bm.firstElementChild.style.width = (100 * S.build.t / S.build.total).toFixed(0) + '%'; bm.title = tr('hud.build', { name: projName(S.build.k, projLvl(S.build.k) + 1), p: Math.floor(100 * S.build.t / S.build.total) }); }
+  $('smiteChip').classList.toggle('away', !alive);
+  $('smiteRing').style.strokeDashoffset = (100 * Math.max(0, S.smiteCd) / 9).toFixed(1);
+  const live_ = tele.mode === 'live';
+  $('srcBadge').className = live_ ? 'live' : 'sim';
+  $('almanacBtn').title = tr('alm.btn', { src: live_ ? tr('src.live') : tr('src.sim', { name: scenName(tele.scenario) }) });
+  // toasts
+  const box = $('toasts');
+  const seen = new Set();
+  for (const ts of live.toasts) {
+    seen.add(ts);
+    let el = toastEls.get(ts);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'toast ' + ts.kind;
+      el.innerHTML = ts.text + (ts.sub ? `<small>${ts.sub}</small>` : '');
+      box.appendChild(el);
+      toastEls.set(ts, el);
+    }
+    el.style.opacity = ts.t > ts.life - 0.5 ? '0' : '1';
+  }
+  for (const [ts, el] of toastEls) if (!seen.has(ts)) { el.remove(); toastEls.delete(ts); }
+  if (almanacOpen) updateAlmanacLive();
+}
+
+// ------------------------------------------------------------------ tooltip
+export function showTip(x, y, h) {
+  const tip = $('tip');
+  if (!h) { tip.style.opacity = '0'; return; }
+  let hint = '';
+  if (h.kind === 'enemy') hint = S.smiteCd <= 0 ? tr('tip.smite') : tr('tip.smiteIn', { s: Math.ceil(S.smiteCd) });
+  else if (h.kind === 'villager') hint = h.ref.role === 'townsfolk' ? tr('tip.hello') : tr('role.short.' + h.ref.role);
+  else if (h.kind === 'tower') hint = h.ref.type ? tr('tip.upgrade') : tr('tip.build');
+  else if (h.kind === 'house') hint = h.ref.lvl ? tr('tip.improve') : tr('tip.build');
+  else if (['farm', 'lumber', 'quarry', 'gate', 'castle'].includes(h.kind)) hint = tr('tip.manage');
+  else if (h.kind === 'guard') hint = tr('role.short.guard');
+  else if (h.kind === 'lens') hint = tr('tip.lens');
+  else if (h.kind === 'guest') hint = tr('tip.greet');
+  else if (h.kind === 'keep' || h.kind === 'statue') hint = tr('tip.keep');
+  else hint = tr('tip.inspect');
+  tip.innerHTML = `${h.label}<small>${hint}</small>`;
+  tip.style.opacity = '1';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = clamp(x + 14, 4, innerWidth - r.width - 4) + 'px';
+  tip.style.top = clamp(y - 30, 4, innerHeight - r.height - 4) + 'px';
+}
+
+// ------------------------------------------------------------------ cards
+let card = null;
+export function closeCard() { if (card) { card.remove(); card = null; } }
+function openCard(x, y, html, bind) {
+  closeCard();
+  card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<button class="x" title="${tr('alm.closeTip')}">×</button>` + html;
+  document.body.appendChild(card);
+  const r = { width: card.offsetWidth, height: card.offsetHeight }; // unscaled (ignores the pop-in animation)
+  card.style.left = clamp(x - r.width / 2, 6, innerWidth - r.width - 6) + 'px';
+  card.style.top = Math.max(6, y - r.height - 14 > 6 ? y - r.height - 14 : Math.min(y + 14, innerHeight - r.height - 6)) + 'px';
+  card.querySelector('.x').onclick = closeCard;
+  bind && bind(card);
+  card.addEventListener('pointerdown', (e) => e.stopPropagation());
+}
+function actBtn(id, title, desc, cost, enabled = true) {
+  const ok = enabled && canAfford(cost);
+  return `<button class="act" data-a="${id}" ${ok ? '' : 'disabled'}><div><b>${title}</b><span class="d">${desc}</span></div>${costHTML(cost)}</button>`;
+}
+function wire(el, map) {
+  el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { S.lastInput = S.t; if (map[b.dataset.a]()) reopen(); }));
+}
+let lastOpen = null;
+function reopen() { if (lastOpen) { const [x, y, h] = lastOpen; openFor(x, y, h); } }
+const stat = (k, v) => `<div class="stat"><span>${tr(k)}</span><b>${v}</b></div>`;
+const sub = (s) => `<div class="sub">${s}</div>`;
+const projName = projTitle;
+const mmss = (sec) => { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+const NEXT = { archer: [null, null, [13, 0.95], [20, 0.8]], mage: [null, null, [28, 2.6], [42, 3]] };
+
+export function openFor(x, y, h) {
+  lastOpen = [x, y, h];
+  const k = h.kind, ref = h.ref;
+  if (k === 'enemy') { closeCard(); return; }
+  if (k === 'guest') {
+    const g = greet(ref), id = KEEPS[ref], era = GUESTS.find((e) => e.k === ref).era;
+    openCard(x, y, `<h3>${tr('g.' + ref)}</h3>${sub(`<span class="era">${tr('era.' + era)}</span> ${g.visits > 1 ? tr('gc.visit', { n: g.visits }) : tr('gc.first')}`)}
+      <p class="gline">“${g.line}”</p>${sub(tr(g.first ? 'gc.keep' : 'gc.kept', { k: tr('k.' + id) }))}`);
+    if (g.first && almanacOpen && tab === 'guests') updateAlmanacLive();
+    return;
+  }
+  if (k === 'keep') { openCard(x, y, `<h3>${tr('k.' + ref)}</h3>${sub(tr('kd.' + ref))}`); return; }
+  if (k === 'statue') { openCard(x, y, `<h3>${h.label}</h3>${sub(tr('kd.' + KEEPS[ref]))}`); return; }
+  if (k === 'villager' || k === 'guard') {
+    const v = ref;
+    say(v, chatterFor(v));
+    const role = v.elder ? 'elder' : v.child ? 'child' : v.role;
+    openCard(x, y, `<h3>${nameOf(v.ni)}</h3>${sub(tr('role.' + role))}`);
+    return;
+  }
+  if (k === 'tower') {
+    const tw = ref;
+    if (!tw.type) {
+      openCard(x, y, `<h3>${tr('card.towerPlot')}</h3>${sub(tr('card.towerPlot.sub'))}<div class="acts">
+        ${actBtn('archer', tr('card.archer'), tr('card.archer.d'), COSTS.archer[0])}
+        ${actBtn('mage', tr('card.mage'), tr('card.mage.d'), COSTS.mage[0])}</div>`,
+        (el) => wire(el, { archer: () => act('tower', Object.assign(tw, { newType: 'archer' })), mage: () => act('tower', Object.assign(tw, { newType: 'mage' })) }));
+    } else {
+      const st = towerStats(tw);
+      const next = COSTS[tw.type][tw.lvl];
+      const n = next && NEXT[tw.type][tw.lvl + 1];
+      const nst = n ? (tw.type === 'archer' ? `${tr('card.dmg')} ${n[0]} · ${n[1]}s` : `${tr('card.dmg')} ${n[0]} · ${tr('card.splash')} ${n[1]}`) : '';
+      openCard(x, y, `<h3>${tr('card.towerLv', { type: tr('lbl.' + tw.type), n: tw.lvl })}</h3>
+        ${stat('card.dmg', st.dmg)}${stat('card.reload', st.cd + 's')}${stat('card.range', st.range)}
+        <div class="acts">${next ? actBtn('up', tr('card.upTo', { n: tw.lvl + 1 }), nst, next) : sub(tr('card.maxed'))}</div>`,
+        (el) => wire(el, { up: () => act('tower', tw) }));
+    }
+    return;
+  }
+  if (k === 'house') {
+    const hs = ref;
+    const c = COSTS.house[hs.lvl];
+    const g = (l) => (0.18 * l).toFixed(2);
+    openCard(x, y, `<h3>${hs.lvl ? tr('card.cottageLv', { n: hs.lvl }) : tr('card.plot')}</h3>${sub(hs.lvl ? tr('card.cottage.sub', { g: g(hs.lvl) }) : tr('card.plot.sub'))}
+      <div class="acts">${c ? actBtn('b', tr(hs.lvl ? 'card.improve' : 'card.build'), hs.lvl ? tr('card.taxTo', { g: g(hs.lvl + 1) }) : tr('card.tax', { g: g(1) }), c) : sub(tr('card.home'))}</div>`,
+      (el) => wire(el, { b: () => act('house', hs) }));
+    return;
+  }
+  if (k === 'farm' || k === 'lumber' || k === 'quarry') {
+    const lvl = S.econ[k];
+    const c = lvl < B.workers ? COSTS[k](lvl + 1) : null;
+    openCard(x, y, `<h3>${tr('card.' + k)}</h3>${sub(tr('card.' + k + '.sub', { n: lvl }))}<div class="acts">${c ? actBtn('h', tr('card.' + k + '.hire'), tr('card.workers', { a: lvl, b: lvl + 1 }), c) : sub(tr('card.staffed'))}</div>`,
+      (el) => wire(el, { h: () => act(k, null) }));
+    return;
+  }
+  if (k === 'gate') {
+    const c = COSTS.gate[S.gate.lvl];
+    openCard(x, y, `<h3>${tr('card.gate', { n: S.gate.lvl })}</h3>${stat('card.integrity', `${Math.ceil(S.gate.hp)} / ${S.gate.max}`)}
+      <div class="sub" style="margin-top:6px">${tr('card.gate.sub')}</div>
+      <div class="acts">${c ? actBtn('g', tr(S.gate.lvl === 1 ? 'card.gate.stone' : 'card.gate.iron'), tr('card.integrityTo', { n: gateMax(S.gate.lvl + 1) }), c) : sub(tr('card.gate.max'))}
+      ${S.guards < B.guards ? actBtn('r', tr('card.hireGuard'), tr('card.guards', { a: S.guards, b: S.guards + 1 }), COSTS.guard(S.guards)) : ''}</div>`,
+      (el) => wire(el, { g: () => act('gate'), r: () => act('guard') }));
+    return;
+  }
+  if (k === 'castle') {
+    openCard(x, y, `<h3>${tr('card.castle')}</h3>${sub(tr('card.castle.sub'))}
+      ${stat('card.core', `${Math.ceil(S.core.hp)} / ${S.core.max}`)}${stat('card.guardsN', `${S.guards} / ${B.guards}`)}
+      <div class="acts">${S.guards < B.guards ? actBtn('r', tr('card.hireGuard'), tr('card.guards.d'), COSTS.guard(S.guards)) : ''}
+      <button class="act" data-a="p"><div><b>${tr('card.projects')}</b><span class="d">${tr('card.projects.d')}</span></div></button></div>`,
+      (el) => wire(el, { r: () => act('guard'), p: () => { closeCard(); tab = 'projects'; toggleAlmanac(true); refreshAlmanac(); updateAlmanacLive(); } }));
+    return;
+  }
+  if (k === 'project') {
+    const pj = projDef(ref), lvl = projLvl(ref), c = projCost(pj);
+    const building = S.build && S.build.k === ref;
+    const status = building ? tr('pj.building', { p: Math.floor(100 * S.build.t / S.build.total), t: mmss(S.build.total - S.build.t) })
+      : lvl >= projMax(pj) ? tr('pj.done') : S.build ? tr('pj.busy', { name: projName(S.build.k, projLvl(S.build.k) + 1) }) : '';
+    openCard(x, y, `<h3>${projName(ref, building || !lvl ? lvl + 1 : lvl)}</h3>${sub(tr('projd.' + ref))}
+      <div class="sub"><b>${tr('pj.perk')}</b> ${projPerk(ref, Math.min(projMax(pj), lvl + (building || lvl < projMax(pj) ? 1 : 0)))}</div>${status ? sub('<em>' + status + '</em>') : ''}
+      <div class="acts">${c && !building ? actBtn('b', tr(lvl ? 'pj.upgrade' : 'pj.build'), tr('pj.time', { t: Math.round(pj.time[lvl] / 60) }), c, !S.build) : ''}
+      ${c && !building && S.pin !== ref ? `<button class="act" data-a="pin"><div><b>${tr('pj.pin')}</b><span class="d">${tr('pj.pin.d')}</span></div></button>` : ''}</div>`,
+      (el) => wire(el, { b: () => startProject(ref), pin: () => { S.pin = ref; return true; } }));
+    return;
+  }
+  const mean = tr('mean.' + ref);
+  openCard(x, y, `<h3>${h.label}</h3>${mean.startsWith('mean.') ? '' : sub(mean)}`);
+}
+
+export function clickWorld(x, y, h) {
+  S.lastInput = S.t;
+  if (!h) { closeCard(); return; }
+  if (h.kind === 'enemy') { smite(h.ref); closeCard(); return; }
+  if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
+  openFor(x, y, h);
+}
+
+// ------------------------------------------------------------------ almanac
+let almanacOpen = false, tab = 'kingdom';
+const TABS = ['kingdom', 'projects', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+let carvePick = null, album = null, albumAt = 0;
+const portraitURL = new Map();
+function portraitSrc(k, mode) { const key = k + mode + themeId; if (!portraitURL.has(key)) portraitURL.set(key, portrait(k, mode).c.toDataURL()); return portraitURL.get(key); }
+function loadAlbum() {
+  if (location.protocol === 'file:') { album = []; return; }
+  albumAt = Date.now();
+  fetch('/api/album', { cache: 'no-store' }).then((r) => r.json()).then((a) => { album = Array.isArray(a) ? a.reverse() : []; if (almanacOpen && tab === 'guests') updateAlmanacLive(); }).catch(() => {});
+}
+setAlbumHook(loadAlbum);
+const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let chronDay = null;
+const SIGS = [
+  { k: 'cpu', col: 'coral', m: () => tr('sig.cpu') + tr(tele.slow.cpu > 0.55 ? 'sig.cpu.hi' : 'sig.cpu.lo') },
+  { k: 'gpu', col: 'lavender', m: () => tr('sig.gpu') + tr(tele.slow.gpu > 0.5 ? 'sig.gpu.hi' : 'sig.gpu.lo') },
+  { k: 'ram', col: 'sage', m: () => tr('sig.ram', { n: Math.round(tele.s.ram * 12) }) + tr(tele.slow.ram > 0.78 ? 'sig.ram.hi' : 'sig.ram.lo') },
+  { k: 'disk', col: 'peach', m: () => tr('sig.disk', { n: live.carts.length }) + tr(tele.slow.disk > 0.45 ? 'sig.disk.hi' : 'sig.disk.lo') },
+  { k: 'net', col: 'teal', m: () => tr('sig.net', { n: live.birds.length, b: fmtBytes(tele.netBps) }) },
+  { k: 'procs', col: 'gold', m: () => tr('sig.procs', { n: live.villagers.filter((v) => v.role === 'townsfolk' && v.visible).length }) },
+];
+const SET_COL = { crown: 'gold', wild: 'sage', deep: 'peach', star: 'lavender' };
+const edgeIcon = (x, y, w, h) => `<svg width="22" height="16"><rect x="1" y="1" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect class="e" x="${x}" y="${y}" width="${w}" height="${h}" rx="1"/></svg>`;
+export function setTheme(id) {
+  applyTheme(id);
+  try { localStorage.setItem('coreDefender.theme', id); } catch (_) {}
+  clearSprites(); invalidateStatic();
+}
+// a new language rebuilds the panel and re-labels the static HUD
+onLang(() => {
+  applyStatic();
+  const el = $('almanac');
+  el.innerHTML = '';
+  if (almanacOpen) { buildAlmanac(); refreshAlmanac(); updateAlmanacLive(); placeAlmanac(stripRect, stripEdge); }
+  closeCard();
+  updateHUD();
+});
+function buildAlmanac() {
+  const el = $('almanac');
+  const scen = Object.keys(SCENARIOS).map((k) => `<button data-sc="${k}">${scenName(k)}</button>`).join('');
+  const themes = Object.entries(THEMES).map(([k, v]) => `<button class="theme" data-theme="${k}"><span class="sw">${v.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${tr('theme.' + k)}</b></button>`).join('');
+  const langs = Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}">${v}</button>`).join('');
+  const tg = (id, k) => `<button class="tog" id="${id}"><i></i><span>${tr(k)}</span></button>`;
+  el.innerHTML = `<nav class="alm-nav">
+    <div class="alm-title"><b>${tr('alm.title')}</b><small id="almSub"></small></div>
+    <div class="tabs">${TABS.map((k) => `<button data-tab="${k}">${tr('tab.' + k)}</button>`).join('')}</div>
+    <button class="x" id="almX" title="${tr('alm.closeTip')}">${tr('alm.close')}</button>
+  </nav>
+  <section class="pane" data-pane="kingdom">
+    <div><div class="sec">${tr('alm.chronicle')}</div><div class="stats" id="stats"></div></div>
+    <div><div class="sec" id="seasonHead"></div><div class="scen" id="seasonNote"></div>
+      <div id="festBox"></div></div>
+    <div><div class="sec">${tr('alm.play')}</div>
+      ${tg('stewardBtn', 'alm.steward')}${tg('stewardPlusBtn', 'alm.stewardPlus')}${tg('soundBtn', 'alm.sound')}${tg('speedBtn', 'alm.speed')}
+      <div class="scen">${tr('alm.stewardNote')}</div></div>
+  </section>
+  <section class="pane" data-pane="projects">
+    <div class="wide"><div class="phead"><span class="scen" id="projHead"></span><span class="trade" id="tradeBox"></span></div><div class="pgrid" id="pgrid"></div></div>
+  </section>
+  <section class="pane" data-pane="guests">
+    <div class="wide"><div class="sec">${tr('gb.visitors')} <small class="cnt" id="gbCnt"></small></div><div class="ggrid" id="gbGrid"></div><div class="scen" id="gbEra"></div></div>
+    <div><div class="sec">${tr('gb.keeps')}</div><div class="sights" id="gbKeeps"></div><div class="scen">${tr('gb.keepNote')}</div>
+      <div class="sec">${tr('gb.statues')}</div><div id="gbStat"></div></div>
+    <div><div class="sec">${tr('gb.heraldry')}</div>
+      <label class="fld"><span>${tr('gb.name')}</span><input id="realmIn" maxlength="28" spellcheck="false" placeholder="${tr('gb.namePh')}"></label>
+      <div class="sub2">${tr('gb.banner')}</div><div class="swatches" id="gbCols"></div>
+      <div class="sub2">${tr('gb.emblem')}</div><div class="emblems" id="gbEm"></div><div class="scen" id="gbEmNote"></div></div>
+    <div class="wide2"><div class="sec">${tr('gb.album')} <button class="mini go" data-do="snap">${tr('gb.snap')}</button></div><div class="album" id="gbAlbum"></div><div class="scen">${tr('gb.albumNote')}</div></div>
+    <div><div class="sec">${tr('gb.letters')}</div><div class="letters" id="gbLetters"></div></div>
+  </section>
+  <section class="pane" data-pane="journal">
+    <div><div class="sec">${tr('alm.expedition')}</div><div id="expBox"></div></div>
+    <div class="wide2"><div class="sec">${tr('alm.relics')} <small class="cnt" id="relicCnt"></small></div><div class="relics" id="relics"></div></div>
+    <div><div class="sec">${tr('alm.sights')}</div><div class="sights" id="sights"></div>
+      <div class="sec" style="margin-top:8px">${tr('alm.creatures')}</div><div class="sights" id="creatures"></div><div class="scen" id="sightsNote"></div></div>
+  </section>
+  <section class="pane" data-pane="chronicle">
+    <div class="wide2"><div class="chron-head"><span class="sec" style="margin:0">${tr('alm.chronicleTitle')}</span><div class="seg" id="daySeg"></div></div>
+      <div id="tline"></div>
+      <div class="legend"><span><i style="background:var(--p-coral)"></i>CPU</span><span><i style="background:var(--p-lavender)"></i>GPU</span><span><i style="background:var(--p-sage)"></i>RAM</span><span>${tr('ch.legend')}</span></div></div>
+    <div><div class="story" id="story"></div></div>
+  </section>
+  <section class="pane" data-pane="signals">
+    <div class="wide"><div class="sec">${tr('alm.machine')}</div><div class="sigs">${SIGS.map((s) => `<div class="sig"><span class="n">${s.k.toUpperCase()}</span><span class="bar"><b id="b_${s.k}" style="background:var(--p-${s.col})"></b></span><span class="v" id="v_${s.k}"></span><span class="m" id="m_${s.k}"></span></div>`).join('')}</div></div>
+    <div><div class="sec">${tr('alm.source')}</div>
+      <div class="seg" id="srcSeg"><button data-src="live">${tr('alm.live')}</button><button data-src="sim">${tr('alm.sim')}</button></div>
+      <div class="scen" id="srcInfo"></div>
+      <div id="simBox"><div class="seg" id="scSeg" style="margin-top:4px">${scen}</div><div class="scen" id="scDesc"></div><div id="custom"></div></div></div>
+    <div><div class="sec">${tr('alm.fair')}</div><div class="note">${tr('alm.fairNote')}</div></div>
+  </section>
+  <section class="pane" data-pane="settings">
+    <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
+      <div class="sec" style="margin-top:10px">${tr('alm.fps')}</div><div class="seg" id="fpsSeg"><button data-fps="15">15</button><button data-fps="24">24</button><button data-fps="30">30 fps</button></div>
+      <div class="scen">${tr('alm.fpsNote')}</div></div>
+    <div class="wide2"><div class="sec">${tr('alm.palette')}</div><div class="themes">${themes}</div>
+      <div class="scen">${tr('alm.paletteNote')}</div></div>
+    ${app.prefs ? `<div><div class="sec">${tr('alm.edge')}</div>
+      <div class="seg edges" id="edgeSeg"><button data-edge="top" title="${tr('edge.top')}">${edgeIcon(2, 2, 18, 4)}</button><button data-edge="bottom" title="${tr('edge.bottom')}">${edgeIcon(2, 10, 18, 4)}</button><button data-edge="left" title="${tr('edge.left')}">${edgeIcon(2, 2, 5, 12)}</button><button data-edge="right" title="${tr('edge.right')}">${edgeIcon(15, 2, 5, 12)}</button></div>
+      <div class="sl" style="margin-top:8px"><span>${tr('alm.size')}</span><input type="range" id="sizeIn" min="140" max="480" step="10"><span id="sizeV"></span></div>
+      <div class="scen">${tr('alm.drag')}</div></div>
+    <div><div class="sec">${tr('alm.behaviour')}</div>
+      <div class="seg" id="modeSeg">${['reserve', 'float', 'normal'].map((m) => `<button data-mode="${m}">${tr('mode.' + m)}</button>`).join('')}</div>
+      <div class="scen" id="modeDesc"></div></div>
+    <div><div class="sec">${tr('alm.options')}</div>${tg('fsBtn', 'opt.fs')}${tg('quietBtn', 'opt.quiet')}${tg('tbBtn', 'opt.tb')}${tg('startupBtn', 'opt.startup')}
+      <div class="links"><button class="link" id="deskBtn">${tr('alm.shortcut')}</button><button class="link warn" id="quitBtn">${tr('alm.quit')}</button></div></div>` : ''}
+    <div><div class="sec">${tr('alm.insight')}</div>${tg('heraldBtn', 'opt.heralds')}${tg('lensTog', 'opt.lens')}<div class="scen">${tr('alm.insightNote')}</div></div>
+    <div><div class="sec">${tr('alm.cost')}</div><div class="stats" id="cost"></div>
+      <div class="links"><button class="link warn" id="resetBtn">${tr('alm.reset')}</button></div></div>
+  </section>`;
+  $('almX').onclick = () => toggleAlmanac(false);
+  $('realmIn').value = S.realm || '';
+  $('realmIn').oninput = (e) => { S.realm = e.target.value.slice(0, 28); };
+  $('realmIn').addEventListener('keydown', (e) => e.stopPropagation());
+  el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; refreshAlmanac(); updateAlmanacLive(); }));
+  el.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
+  el.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => { setMode(b.dataset.src === 'live'); refreshAlmanac(); }));
+  el.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { setMode(false); setScenario(b.dataset.sc); refreshAlmanac(); }));
+  el.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { setTheme(b.dataset.theme); refreshAlmanac(); }));
+  $('stewardBtn').onclick = () => { S.steward = !S.steward; refreshAlmanac(); };
+  $('stewardPlusBtn').onclick = () => { S.stewardPlus = !S.stewardPlus; refreshAlmanac(); };
+  $('heraldBtn').onclick = () => { setHeralds(!heraldsOn()); refreshAlmanac(); };
+  $('lensTog').onclick = () => { setLens(!lens.on); refreshAlmanac(); };
+  $('soundBtn').onclick = () => { setSound(!audio.on); refreshAlmanac(); };
+  $('speedBtn').onclick = () => { settings.speed = settings.speed === 1 ? 4 : 1; refreshAlmanac(); };
+  el.querySelectorAll('[data-fps]').forEach((b) => (b.onclick = () => {
+    const fps = +b.dataset.fps;
+    settings.fps = fps;
+    if (app.prefs) app.set({ fps }); else localStorage.setItem('coreDefender.fps', fps);
+    refreshAlmanac();
+  }));
+  if (app.prefs) {
+    el.querySelectorAll('[data-edge]').forEach((b) => (b.onclick = () => { app.set({ edge: b.dataset.edge }); refreshAlmanac(); }));
+    el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { app.set({ mode: b.dataset.mode }); refreshAlmanac(); }));
+    $('sizeIn').oninput = (e) => { app.set({ size: +e.target.value }); $('sizeV').textContent = e.target.value + ' px'; };
+    const tog = (id, k) => ($(id).onclick = () => { app.set({ [k]: !app.prefs[k] }); refreshAlmanac(); });
+    tog('fsBtn', 'hideFullscreen'); tog('quietBtn', 'quietHud'); tog('tbBtn', 'taskbar'); tog('startupBtn', 'startup');
+    $('deskBtn').onclick = () => { app.op('desktopShortcut'); $('deskBtn').textContent = tr('alm.shortcutDone'); };
+    $('quitBtn').onclick = () => { app.op('quit'); document.body.style.opacity = 0.4; };
+  }
+  $('resetBtn').onclick = () => { if (confirm(tr('alm.resetAsk'))) { resetSave(); location.reload(); } };
+  // delegated buttons inside live-rendered panes
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-do]');
+    if (!b || b.disabled) return;
+    const [d, arg] = b.dataset.do.split(':');
+    S.lastInput = S.t;
+    if (d === 'build') startProject(arg);
+    else if (d === 'pin') S.pin = S.pin === arg ? null : arg;
+    else if (d === 'dest') S.expDest = arg;
+    else if (d === 'exp') sendExpedition(S.expDest || suggestDest());
+    else if (d === 'fest') holdFestival();
+    else if (d === 'trade') trade(arg);
+    else if (d === 'day') chronDay = arg;
+    else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
+    else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
+    else if (d === 'em') S.banner.e = S.banner.e === arg ? null : arg;
+    else if (d === 'pick') carvePick = arg;
+    else if (d === 'carve') {
+      const c = statueCost();
+      if (carvePick && canAfford(c) && S.statues.length < STATUE_MAX && !S.statues.includes(carvePick)) {
+        S.res.gold -= c.gold; S.res.stone -= c.stone; S.statues.push(carvePick);
+        live.toasts.push({ text: tr('t.statue', { who: tr('g.' + carvePick) }), kind: 'win', sub: '', t: 0, life: 4 });
+        carvePick = null;
+      }
+    }
+    else if (d === 'snap') requestPhoto('you');
+    else if (d === 'star' || d === 'del') {
+      const id = +arg, ph = (album || []).find((p) => p.id === id);
+      if (ph) {
+        if (d === 'del') album = album.filter((p) => p !== ph); else ph.star = !ph.star;
+        fetch('/api/album', { method: d === 'del' ? 'DELETE' : 'PATCH', body: JSON.stringify({ id, star: ph.star }) }).catch(() => {});
+      }
+    }
+    else if (d === 'photo') {
+      const ph = (album || []).find((p) => p.id === +arg);
+      if (ph) { const r = b.getBoundingClientRect(); openCard(r.left + r.width / 2, r.top, `<img class="bigph" src="${ph.img}" alt=""><div class="sub">${esc(captionOf(ph))}</div>`); }
+    }
+    updateAlmanacLive();
+  });
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+}
+function refreshAlmanac() {
+  const el = $('almanac');
+  el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  el.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab));
+  el.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+  const live_ = tele.mode === 'live';
+  el.querySelectorAll('#srcSeg button').forEach((b) => {
+    b.classList.toggle('on', (b.dataset.src === 'live') === live_);
+    if (b.dataset.src === 'live') b.disabled = !tele.liveAvailable;
+  });
+  $('srcInfo').innerHTML = tele.liveAvailable
+    ? (live_ ? tr('alm.liveInfo') + (tele.probe === 'ok' ? '' : tr('alm.probe', { s: tele.probe })) : tr('alm.simInfo'))
+    : tr('alm.noLive', { s: tele.liveStatus });
+  $('simBox').style.display = live_ ? 'none' : '';
+  el.querySelectorAll('#scSeg button').forEach((b) => b.classList.toggle('on', !live_ && b.dataset.sc === tele.scenario));
+  $('scDesc').textContent = tr('sc.' + tele.scenario + '.d');
+  $('stewardBtn').classList.toggle('on', S.steward);
+  $('stewardPlusBtn').classList.toggle('on', !!S.stewardPlus);
+  $('heraldBtn').classList.toggle('on', heraldsOn());
+  $('lensTog').classList.toggle('on', lens.on);
+  $('soundBtn').classList.toggle('on', audio.on);
+  $('speedBtn').classList.toggle('on', settings.speed > 1);
+  el.querySelectorAll('#fpsSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.fps === settings.fps));
+  el.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === themeId));
+  if (app.prefs) {
+    const P = app.prefs;
+    el.querySelectorAll('#edgeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.edge === P.edge));
+    el.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === P.mode));
+    $('modeDesc').textContent = tr('mode.' + P.mode + '.d');
+    $('sizeIn').value = P.size; $('sizeV').textContent = P.size + ' px';
+    $('fsBtn').classList.toggle('on', P.hideFullscreen); $('quietBtn').classList.toggle('on', P.quietHud);
+    $('tbBtn').classList.toggle('on', P.taskbar); $('startupBtn').classList.toggle('on', P.startup);
+  }
+  const cu = $('custom');
+  if (!live_ && tele.scenario === 'custom') {
+    if (!cu.childElementCount) {
+      cu.innerHTML = ['cpu', 'gpu', 'ram', 'disk', 'net'].map((k) => `<div class="sl"><span>${k.toUpperCase()}</span><input type="range" min="0" max="100" value="${Math.round(tele.custom[k] * 100)}" data-k="${k}"><span id="cv_${k}">${Math.round(tele.custom[k] * 100)}%</span></div>`).join('');
+      cu.querySelectorAll('input').forEach((i) => (i.oninput = () => { tele.custom[i.dataset.k] = i.value / 100; $('cv_' + i.dataset.k).textContent = i.value + '%'; }));
+    }
+  } else cu.innerHTML = '';
+}
+// only rewrite a block when its content actually changed (keeps hover and focus steady)
+function setHTML(id, html) { const e = $(id); if (e && e._h !== html) { e._h = html; e.innerHTML = html; } }
+const costLine = (c) => costHTML(c);
+function updateAlmanacLive() {
+  $('almSub').textContent = tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
+  const row = (k, v) => `<div><span>${tr(k)}</span><b>${v}</b></div>`;
+  if (tab === 'signals') for (const s of SIGS) {
+    let v, txt;
+    if (s.k === 'procs') { v = clamp((tele.s.procs - 100) / 400); txt = tele.avail.procs ? Math.round(tele.raw.procs) : 'n/a'; }
+    else { v = tele.s[s.k]; txt = tele.avail[s.k] ? Math.round(v * 100) + '%' : 'n/a'; if (s.k === 'net') txt = tele.avail.net ? fmtBytes(tele.netBps) : 'n/a'; }
+    $('b_' + s.k).style.width = (v * 100).toFixed(0) + '%';
+    $('v_' + s.k).textContent = txt;
+    $('m_' + s.k).innerHTML = s.m();
+  }
+  if (tab === 'kingdom') {
+    const r = rates();
+    setHTML('stats', row('st.waves', S.wave) + row('st.kills', S.stats.kills) + row('st.gold', Math.round(r.gold * 60)) + row('st.wood', Math.round(r.wood * 60))
+      + row('st.stone', Math.round(r.stone * 60)) + row('st.built', S.stats.built || 0) + row('st.relics', `${relicCount()} / 12`) + row('st.fests', S.festN || 0));
+    const sn = season();
+    setHTML('seasonHead', `${tr('season.' + sn)} <small class="cnt">${tr('alm.seasonDay', { n: seasonDay(), m: SEASON_DAYS })}</small>`);
+    setHTML('seasonNote', tr('season.' + sn + '.d'));
+    const fest = festActive()
+      ? `<div class="note"><b>${tr('fest.' + S.fest.season)}</b> · ${tr('alm.festOn', { t: mmss(S.fest.until - S.t) })}</div>`
+      : `<div class="sec" style="margin-top:8px">${tr('alm.festival')}</div><div class="scen">${tr('alm.festNote', { name: tr('fest.' + sn) })}</div>
+        <button class="act" data-do="fest" ${festReady() && canAfford(FEST_COST) ? '' : 'disabled'}><div><b>${tr('alm.festHold')}</b><span class="d">${festReady() ? tr('alm.festPerk') : tr('alm.festWait', { t: mmss(S.fest.start + S.dayLen * 3 - S.t) })}</span></div>${costLine(FEST_COST)}</button>`;
+    setHTML('festBox', fest);
+  }
+  if (tab === 'projects') {
+    setHTML('projHead', S.build ? tr('pj.head.busy', { name: projName(S.build.k, projLvl(S.build.k) + 1), p: Math.floor(100 * S.build.t / S.build.total), t: mmss(S.build.total - S.build.t) }) : tr('pj.head.free'));
+    setHTML('tradeBox', projLvl('market') ? `<span class="scen">${tr('trade.note')}</span>${['wood', 'stone'].map((k) => `<button class="mini go" data-do="trade:${k}" ${S.res.gold >= TRADE[k].gold ? '' : 'disabled'}>${tr('trade.' + k, { n: Math.round(TRADE[k].n * B.trade), g: TRADE[k].gold.toLocaleString() })}</button>`).join('')}` : '');
+    setHTML('pgrid', PROJECTS.map((pj) => {
+      const lvl = projLvl(pj.k), max = projMax(pj), c = projCost(pj), building = S.build && S.build.k === pj.k;
+      const done = lvl >= max;
+      const name = projName(pj.k, building || (!done && !lvl) ? lvl + 1 : done ? lvl : lvl + 1);
+      const state = done ? `<span class="pstate done">${tr('pj.done')}</span>` : building ? `<span class="pstate">${tr('pj.pct', { p: Math.floor(100 * S.build.t / S.build.total) })}</span>`
+        : `${costLine(c)}<span class="pbtns"><button class="mini${S.pin === pj.k ? ' on' : ''}" data-do="pin:${pj.k}" title="${tr('pj.pin.d')}">${tr(S.pin === pj.k ? 'pj.pinned' : 'pj.pin')}</button><button class="mini go" data-do="build:${pj.k}" ${!S.build && canAfford(c) ? '' : 'disabled'}>${tr(lvl ? 'pj.upgrade' : 'pj.build')}</button></span>`;
+      return `<div class="pcard${done ? ' done' : ''}${building ? ' busy' : ''}"><b>${name}</b><span class="perk">${projPerk(pj.k, done ? lvl : lvl + 1)}</span><div class="pfoot">${state}</div>${building ? `<i class="pbar" style="width:${(100 * S.build.t / S.build.total).toFixed(0)}%"></i>` : ''}</div>`;
+    }).join(''));
+  }
+  if (tab === 'journal') {
+    const dest = S.expDest || suggestDest();
+    setHTML('expBox', S.exp
+      ? `<div class="note">${tr('exp.away', { place: tr('dest.' + S.exp.dest) })}<br><b>${tr('exp.back', { t: mmss(S.exp.total - S.exp.t) })}</b></div>`
+      : `<div class="seg dests">${Object.keys(RELIC_SETS).map((k) => `<button data-do="dest:${k}" class="${k === dest ? 'on' : ''}">${tr('dest.' + k)}</button>`).join('')}</div>
+        <div class="scen">${tr('exp.note', { t: Math.round(expTime() / 60) })}</div>
+        <button class="act" data-do="exp" ${canAfford(expCost()) ? '' : 'disabled'}><div><b>${tr('exp.send')}</b><span class="d">${tr('dest.' + dest)}</span></div>${costLine(expCost())}</button>`);
+    const rel = S.relics || {};
+    $('relicCnt').textContent = `${relicCount()} / 12`;
+    setHTML('relics', Object.entries(RELIC_SETS).map(([k, list]) => `<div class="rset${setDone(k) ? ' done' : ''}"><span class="rname" style="--c:var(--p-${SET_COL[k]})">${tr('set.' + k)}</span>
+      ${list.map((r) => rel[r] ? `<span class="relic got" title="${tr('relicd.' + r)}">${tr('relic.' + r)}</span>` : `<span class="relic">${tr('s.unknown')}</span>`).join('')}
+      <span class="rperk">${tr('setperk.' + k)}</span></div>`).join(''));
+    const seen = S.seen || {};
+    const chip = (k, pre) => seen[k] ? `<span class="got">✦ ${tr(pre + k)}</span>` : `<span>${tr('s.unknown')}</span>`;
+    setHTML('sights', MOMENT_KEYS.map((k) => chip(k, 's.')).join(''));
+    setHTML('creatures', CREATURE_KEYS.map((k) => chip(k, 'cr.')).join(''));
+    const all = MOMENT_KEYS.concat(CREATURE_KEYS);
+    setHTML('sightsNote', tr('alm.sightsNote', { n: all.filter((k) => seen[k]).length, m: all.length }));
+  }
+  if (tab === 'guests') {
+    if (!album || Date.now() - albumAt > 60000) { if (!album) album = []; loadAlbum(); }
+    const met = metCount();
+    $('gbCnt').textContent = tr('gb.count', { n: met, m: GUEST_KEYS.length });
+    setHTML('gbGrid', GUESTS.map((e) => {
+      const r = S.guests[e.k], st = r?.met ? 'met' : r?.n ? 'seen' : 'unknown';
+      const img = portraitSrc(e.k, st === 'met' ? 'color' : st === 'seen' ? 'ghost' : 'shadow');
+      const line2 = st === 'met' ? `${tr('era.' + e.era)} · ${tr('gb.visits', { n: r.n })}` : st === 'seen' ? tr('gb.glimpsed') : tr('gb.unknown');
+      return `<div class="gcard ${st}" title="${st === 'met' ? esc(tr('k.' + KEEPS[e.k]) + ': ' + tr('kd.' + KEEPS[e.k])) : ''}"><span class="pic"><img src="${img}" alt=""></span><b>${st === 'unknown' ? '???' : tr('g.' + e.k)}</b><small>${line2}</small></div>`;
+    }).join(''));
+    setHTML('gbEra', (met ? '' : tr('gb.howto') + ' ') + tr('gb.era', { era: tr('era.' + eraOfDay()) }));
+    const kept = GUEST_KEYS.filter((k) => S.guests[k]?.met);
+    setHTML('gbKeeps', kept.length ? kept.map((k) => { const id = KEEPS[k]; return `<button class="chip${S.keepOff[id] ? '' : ' got'}" data-do="keep:${id}" title="${esc(tr('kd.' + id))}">${S.keepOff[id] ? '○' : '✦'} ${tr('k.' + id)}</button>`; }).join('') : `<span class="scen">${tr('gb.noKeeps')}</span>`);
+    // statues: choose a greeted visitor, then commission one (gold and a little stone)
+    const can = kept.filter((k) => !S.statues.includes(k));
+    if (carvePick && !can.includes(carvePick)) carvePick = null;
+    if (!carvePick && can.length) carvePick = can[0];
+    const c = statueCost();
+    setHTML('gbStat', `<div class="plinths">${Array.from({ length: STATUE_MAX }, (_, i) => S.statues[i] ? `<span class="plinth on" title="${tr('g.' + S.statues[i])}"><img src="${portraitSrc(S.statues[i], 'stone')}" alt=""></span>` : '<span class="plinth"></span>').join('')}</div>`
+      + (S.statues.length >= STATUE_MAX ? `<div class="scen">${tr('gb.statueFull')}</div>` : !can.length ? `<div class="scen">${tr('gb.statueNone')} ${tr('gb.statueNote')}</div>`
+        : `<div class="seg" style="margin-top:6px">${can.map((k) => `<button data-do="pick:${k}" class="${k === carvePick ? 'on' : ''}">${tr('g.' + k)}</button>`).join('')}</div>
+          <button class="act" data-do="carve" ${canAfford(c) ? '' : 'disabled'}><div><b>${tr('gb.carve', { who: tr('g.' + carvePick) })}</b><span class="d">${tr('gb.statueNote')}</span></div>${costLine(c)}</button>`));
+    setHTML('gbCols', [`<button class="sw auto${!S.banner.c ? ' on' : ''}" data-do="bcol:auto" title="${tr('gb.auto')}">A</button>`].concat(BANNER_COLS.map((k) => `<button class="sw${S.banner.c === k ? ' on' : ''}" data-do="bcol:${k}" style="--c:var(--p-${k})"></button>`)).join(''));
+    const open = emblemsOpen();
+    setHTML('gbEm', EMBLEM_KEYS.map((k, i) => `<button class="em${S.banner.e === k ? ' on' : ''}" data-do="em:${k}" ${i < open ? '' : 'disabled'}><svg viewBox="0 0 10 10"><path d="${EMBLEMS[k]}"/></svg></button>`).join(''));
+    setHTML('gbEmNote', tr('gb.emblemNote', { n: open, m: EMBLEM_KEYS.length }));
+    setHTML('gbAlbum', album.length ? album.map((p) => `<figure class="ph${p.star ? ' star' : ''}"><img src="${p.img}" alt="" data-do="photo:${p.id}"><figcaption>${esc(captionOf(p))}</figcaption>
+      <span class="phb"><button data-do="star:${p.id}" title="${tr('gb.star')}">${p.star ? '★' : '☆'}</button><button data-do="del:${p.id}" title="${tr('gb.del')}">×</button></span></figure>`).join('') : `<span class="scen">${tr('gb.albumEmpty')}</span>`);
+    const L = tl_('gl.letter'), realm = S.realm || tr('realm.default');
+    setHTML('gbLetters', S.letters.length ? S.letters.slice(0, 6).map((l) => `<p class="letter">“${esc((L[l.i % L.length] || '').replace('{realm}', realm))}”<i>— ${esc(typeof l.w === 'number' ? nameOf(l.w) : l.w)} · ${new Date(l.at).toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { day: 'numeric', month: 'short' })}</i></p>`).join('') : `<span class="scen">${tr('gb.lettersEmpty')}</span>`);
+  }
+  if (tab === 'chronicle') {
+    const days = dayList(), today = dayKey();
+    if (!days.includes(today)) days.unshift(today);
+    if (!chronDay || !days.includes(chronDay)) chronDay = today;
+    const label = (k, i) => k === today ? tr('ch.today') : i === 1 && days[0] === today ? tr('ch.yesterday') : new Date(k + 'T12:00').toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { weekday: 'short', day: 'numeric' });
+    setHTML('daySeg', days.slice(0, 7).map((k, i) => `<button data-do="day:${k}" class="${k === chronDay ? 'on' : ''}">${label(k, i)}</button>`).join(''));
+    // the timeline is redrawn at most every 30 s (the buckets are five minutes wide)
+    const tk = chronDay + ':' + Math.floor(Date.now() / 30000) + lang;
+    if ($('tline')._k !== tk) { $('tline')._k = tk; $('tline').innerHTML = timelineSVG(chronDay) || `<div class="scen">${tr('ch.none')}</div>`; }
+    const st = story(chronDay);
+    setHTML('story', st.lines.map((l) => `<p>${l}</p>`).join(''));
+  }
+  if (tab === 'settings') {
+    setHTML('cost', row('cost.frame', perf.ms.toFixed(1) + ' ms') + row('cost.rate', perf.fps + ' fps')
+      + row('cost.server', tele.liveAvailable ? tr('cost.core', { n: (tele.cost.serverCore * 100).toFixed(1) }) : '—') + row('cost.probe', tele.cost.probeMs != null ? tele.cost.probeMs + ' ms' : '—'));
+  }
+}
+// In the docked app the window grows inward while the Almanac is open and the
+// drawer fills exactly that new space, flush against the strip.
+const EXPAND = { h: 308, v: 360 };
+let stripRect = null, stripEdge = 'bottom';
+export function placeAlmanac(r, edge) {
+  stripRect = r; stripEdge = edge;
+  const el = $('almanac');
+  if (!app.prefs || !almanacOpen || !r) return;
+  let x = 0, y = 0, w = innerWidth, h = innerHeight;
+  if (edge === 'bottom') h = r.y;
+  if (edge === 'top') { y = r.h; h = innerHeight - r.h; }
+  if (edge === 'left') { x = r.w; w = innerWidth - r.w; }
+  if (edge === 'right') w = r.x;
+  Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', maxHeight: '' });
+  const vert = edge === 'left' || edge === 'right';
+  el.className = 'open dock from-' + edge + (vert ? ' vv' : ' h');
+  el.style.visibility = h < 100 || w < 200 ? 'hidden' : 'visible';   // until the window has grown
+}
+export function toggleAlmanac(force) {
+  const was = almanacOpen;
+  almanacOpen = force ?? !almanacOpen;
+  const el = $('almanac');
+  if (almanacOpen) {
+    if (!el.innerHTML) buildAlmanac();
+    refreshAlmanac(); updateAlmanacLive();
+    closeCard();
+    if (app.prefs) {
+      if (!was) app.expand(stripEdge === 'left' || stripEdge === 'right' ? EXPAND.v : EXPAND.h);
+      placeAlmanac(stripRect, stripEdge);
+      return;
+    }
+    el.className = 'open float ' + (innerWidth < 560 ? 'vv' : 'h');
+    Object.assign(el.style, { width: '', height: '', maxHeight: '', visibility: 'visible' });
+    const r = el.getBoundingClientRect();
+    el.style.left = Math.max(12, (innerWidth - r.width) / 2) + 'px';
+    el.style.top = Math.max(12, (innerHeight - r.height) / 2) + 'px';
+  } else {
+    el.className = '';
+    if (app.prefs && was) app.expand(0);
+  }
+}
+export function isAlmanacOpen() { return almanacOpen; }
+export function toggleLensUI() { setLens(!lens.on); updateHUD(); }
+export function showTab(k) { if (!TABS.includes(k)) return; tab = k; if (almanacOpen) { refreshAlmanac(); updateAlmanacLive(); } }
