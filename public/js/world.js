@@ -174,6 +174,7 @@ export const S = {
   proj: {}, build: null, pin: null,            // kingdom projects (levels), the one under construction, the player's pick
   exp: null, expN: 0, expDest: null, relics: {}, // expeditions and the relic collection
   adv: null,                                   // living adventure RPG party, discoveries & chronicle
+  profSeen: {},                                // trades that have really worked here (unlocks guild cosmetics)
   fest: null, festN: 0, stewardPlus: true,      // festivals; the Steward also funds projects & expeditions
   gate: { lvl: 1, hp: 140, max: 140 },
   core: { hp: 200, max: 200 },
@@ -1252,7 +1253,7 @@ export function save() {
     v: 1, savedAt: Date.now(), t: S.t, day: S.day, res: S.res, total: S.total, wave: S.wave,
     houses: S.houses.map((h) => h.lvl), towers: S.towers.map((t) => [t.type, t.lvl]), econ: S.econ,
     gate: S.gate.lvl, guards: S.guards, steward: S.steward, stats: S.stats, rank: S.rank, seen: S.seen,
-    proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, adv: S.adv, fest: S.fest, festN: S.festN,
+    proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, adv: S.adv, profSeen: S.profSeen, fest: S.fest, festN: S.festN,
     stewardPlus: S.stewardPlus, seasonSeen: S.seasonSeen,
     rifts: S.rifts, loc: S.loc, locs: S.locs, bestiary: S.bestiary, follow: S.follow,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
@@ -1298,10 +1299,11 @@ export function load() {
   S.proj = d.proj || {}; S.build = d.build || null; S.pin = d.pin || null;
   S.exp = d.exp || null; S.expN = d.expN || 0; S.expDest = d.expDest || null; S.relics = d.relics || {};
   S.adv = d.adv || null;
+  S.profSeen = d.profSeen && typeof d.profSeen === 'object' ? d.profSeen : {};
   S.fest = d.fest || null; S.festN = d.festN || 0; S.stewardPlus = d.stewardPlus ?? true; S.seasonSeen = d.seasonSeen ?? null;
   S.rifts = d.rifts || null; S.loc = d.loc || 'vale'; S.locs = d.locs || {}; S.bestiary = d.bestiary || {}; S.follow = d.follow ?? false;
   S.guests = d.guests || {}; S.keepOff = d.keepOff || {}; S.statues = d.statues || []; S.letters = d.letters || []; S.glass = d.glass || {}; S.banner = d.banner || {}; S.realm = d.realm || '';
-  S.cosmetics = { owned: { ...d.cosmetics?.owned }, eq: { ...d.cosmetics?.eq } };
+  S.cosmetics = { owned: { ...d.cosmetics?.owned }, eq: { ...d.cosmetics?.eq }, sets: { ...d.cosmetics?.sets } };
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   refreshBonus();
   S.gate.hp = S.gate.max; S.core.hp = S.core.max;

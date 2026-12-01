@@ -222,6 +222,30 @@ Now and then something rare happens: a patchwork balloon, a merchant caravan tha
 village, lantern night, a rainbow after rain, shooting stars, deer at the forest edge at dawn or
 dusk, a cloud shaped like a whale. Each one is recorded under **Almanac → Kingdom → Sightings**.
 
+## The living world (Atelier)
+
+The Royal Atelier has a **Living World** page next to Architecture, Paths, Nature and Plaza & Folk. It
+holds nine **companions** (a hearth cat, pond ducklings, a paper crane, a mossling, Barnaby's parrot, a
+lantern fox kit, a guild raven, a reef turtle and a lantern wisp) and six kinds of **ambience** (blossom
+drift, meadow butterflies, golden-hour motes, sky lanterns, starfall nights, an aurora veil). A
+companion strolls the village with pauses and follows the party on expeditions; ambience changes how
+the air itself feels. Both are drawn from time alone, so they cost almost nothing and nothing about
+them is saved except which one you chose.
+
+New roads (tile mosaic, moonstone that glows after dark, saffron sand), flowers (cosmos, iris, ember
+marigold, moonbloom), trees (maple, jacaranda, moonwillow), outfits (harvest, stargazer, guild livery)
+and hair (laurel wreath, star pins) round out the wardrobe, and three more themed sets (Nocturne Hours,
+Meadowfolk Days, Wayfarer's Keepsakes) wait to be completed. Finishing a set is celebrated once.
+
+Most of the rare pieces are earned rather than bought outright: they unlock from a particular
+expedition discovery (the fox kit from the Weald, the parrot from Barnaby's truce, the aurora from the
+Cloudspire almanac, and so on), from greeting guests, or from keeping many trades busy in the kingdom
+(the guild raven and livery need several *different* trades to have worked here for real, counted only
+from live process data and never from the stand-in roster). On the road, the flower you grow at home
+blooms along the path, and the expedition scenery is painted with lit ridges, cottages with smoking
+chimneys, layered forests, glowing crystal caves, snow peaks with a prayer-flag bridge, ember-lantern
+marches and more.
+
 ## Long-term play
 
 Resources now build toward goals you can see. Everything runs on fixed clocks (never your PC's
@@ -313,6 +337,6 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
   `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` golden-hour light and seasonal drift, `rifts.js` Rift Packs and locations (`mobs.js` their foes),
-  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects, `adv-scenery.js` its landscapes), `living.js` companions and ambience (`atelier-text.js` their text), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
   `roster.js` the process roster and professions, `crew.js` the working villagers, `hr.js` the HR Center (`hr-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

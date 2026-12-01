@@ -21,6 +21,7 @@ import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
 import { crewLabel, spotlit } from './crew.js';
+import { companionPose, drawCompanion, drawAmbience } from './living.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -460,6 +461,20 @@ function bakeDecor(ctx, layer) {
   }
   ctx.globalAlpha = 1;
 }
+// the companion chosen in the Atelier: a stroll with pauses, drawn from time alone, over the foreground so it is never lost behind a tree
+function drawCompanionLayer(ctx, t, night) {
+  const comp = equipped('companion');
+  if (comp === 'none' || cam.showcase && cam.view !== 'side') return;
+  const cp = companionPose(comp, t);
+  if (!cp || !onScreenX(cp.x, 3)) return;
+  const cz = cp.pond ? POND.z + Math.sin(t * 0.4) * 0.4 : roadZ(cp.x) - 4.6;
+  const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * 1.5 * (cam.view === 'top' ? 0.8 : 1);
+  ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.translate(q[0], q[1]); ctx.scale(cp.dir, 1);
+  drawCompanion(ctx, comp, u, t, { moving: cp.moving, night, hopping: comp === 'parrot' && Math.sin(t * 0.37) > 0.8 });
+  ctx.restore();
+  if (comp === 'lanternSprite' || comp === 'foxKit') light(q[0] - cp.dir * (comp === 'foxKit' ? u * 0.72 : 0), q[1] - u * (comp === 'foxKit' ? 0.45 : 0.2), u * 2.4, PAL.emberHot, 0.25 + night * 0.7);
+  hit(q[0] - u * 0.6, q[1] - u * 1.0, q[0] + u * 0.6, q[1] + 2, 'info', 'companion', tr('cos.companion.' + comp));
+}
 function drawForeground(ctx) {
   if (cam.showcase || cam.view !== 'side') return;
   const key = groundKey + '|' + cam.camX.toFixed(1) + '|' + equipped('tree') + ':' + equipped('flower');
@@ -512,7 +527,10 @@ function drawRoad(ctx) {
     : rd === 'brick' ? mixHex(PAL.coral, PAL.road2, 0.52)
       : rd === 'stepping' ? alpha(mixHex(PAL.grass, PAL.road, 0.3), 0.72)
         : rd === 'petalLane' ? mixHex(PAL.road, PAL.blossom || PAL.rose, 0.24)
-          : PAL.road;
+          : rd === 'mosaic' ? mixHex(PAL.road, '#e7c9a4', 0.5)
+            : rd === 'moonstone' ? mixHex(PAL.stone, '#cfd8ef', 0.55)
+              : rd === 'goldDust' ? mixHex(PAL.road, '#efd6a0', 0.55)
+                : PAL.road;
   ctx.fillStyle = roadCol; ctx.fill();
   // seen from above, the road keeps a crisp darker edge so it never melts into pale ground
   if (cam.view === 'top') { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.38); ctx.lineWidth = 1.8; }
@@ -543,6 +561,25 @@ function drawRoad(ctx) {
       ctx.fillStyle = alpha(i % 2 ? (PAL.blossom || PAL.rose) : PAL.cream, 0.72);
       ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.4, cam.ks * 0.11), Math.max(0.9, cam.ks * 0.06), i, 0, TAU); ctx.fill();
     }
+  }
+  if (rd === 'mosaic' || rd === 'moonstone' || rd === 'goldDust') {
+    ctx.save(); groundPoly(ctx, poly); ctx.clip();
+    const tiles = ['#6aa6b0', '#e49bb0', '#f2e2c4', '#d1a05a'];
+    for (let x = 4; x < 95; x += rd === 'moonstone' ? 2.2 : rd === 'mosaic' ? 0.9 : 1.1) {
+      const rows = rd === 'moonstone' ? [-0.4, 0.4] : [-0.62, -0.31, 0, 0.31, 0.62];
+      rows.forEach((sgn, ri) => {
+        const q = P(x + (ri % 2) * 0.45, roadZ(x) + sgn * rw * 0.9, 0), k = (((x * 7 + ri * 3) | 0) % 4 + 4) % 4;
+        if (rd === 'mosaic') {
+          ctx.fillStyle = alpha(tiles[k], 0.62); ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.6, cam.ks * 0.2), Math.max(1, cam.ks * 0.095), 0, 0, TAU); ctx.fill();
+        } else if (rd === 'moonstone') {
+          ctx.fillStyle = alpha(mixHex('#dde6fb', '#aebfe6', k / 4), 0.8); ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(3, cam.ks * 0.62), Math.max(1.6, cam.ks * 0.24), 0, 0, TAU); ctx.fill();
+          ctx.strokeStyle = alpha('#8fa2cf', 0.6); ctx.lineWidth = 1; ctx.stroke();
+        } else {
+          ctx.fillStyle = alpha(k % 2 ? '#fff0b8' : '#d1a05a', 0.7); ctx.fillRect(q[0], q[1], 1.4 + (k % 3) * 0.5, 1.2);
+        }
+      });
+    }
+    ctx.restore();
   }
   // wheel ruts + pebbles
   if (rd !== 'stepping') {
@@ -1755,6 +1792,7 @@ export function renderFrame(ctx, dt, t) {
   Life.drawAirLife(ctx, t, light);
   drawSkyEventAir(ctx, t);
   drawForeground(ctx);
+  drawCompanionLayer(ctx, t, night);
   drawCameo(ctx, 'ground');
   drawParticles(ctx);
   drawBolts(ctx, t);
@@ -1785,6 +1823,8 @@ export function renderFrame(ctx, dt, t) {
   drawShafts(ctx, t);
   // 4) additive lights
   drawFireflies(ctx, t, night);
+  { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, t, { P, night, view: cam.view }); }
+  if (equipped('road') === 'moonstone' && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, '#9fb8ff', (night - 0.25) * 0.8); } }
   ctx.globalCompositeOperation = 'lighter';
   const lightBoost = 0.24 + night * 0.76;
   for (const [x, y, r, c, a] of lights) { const v = Math.min(1, a) * lightBoost * 0.5; if (v > 0.035) A.drawGlow(ctx, x, y, r, c, v); }

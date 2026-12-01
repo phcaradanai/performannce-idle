@@ -5,6 +5,9 @@ import { cam } from './cam.js';
 import { S, daylight } from './world.js';
 import * as A from './art.js';
 import * as A2 from './adv-art.js';
+import { ridge, drawBiomeProps, drawRoadside } from './adv-scenery.js';
+import { equipped } from './cosmetics.js';
+import { drawCompanion } from './living.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
 import { drawPaperOverlay, wcSkyWashes, paintScene, keyGrade } from './watercolor.js';
@@ -174,7 +177,7 @@ export function drawPane(ctx, t, dt) {
 // One layout for both drawing and tapping, so what you see is what you can touch.
 function stageLayout(M, kind) {
   const { x, y, W, H, narrow, wide, capH } = M;
-  const inCombat = kind === 'skirmish' || kind === 'boss';
+  const inCombat = kind === 'skirmish' || kind === 'boss' || kind === 'camp';   // camp: the party sits to one side so the fire is not hidden behind them
   const tall = H > W * 1.45;   // a tall docked pane: bring the action up to the middle and make the cast bigger
   const gy = narrow ? y + H - capH - 14 : y + (H - capH) * (tall ? 0.72 : 0.78);
   const s = tall ? clamp(Math.min(H * 0.19, W * 0.15), 12, 54) : clamp(H * (wide ? 0.19 : 0.16), 12, 42);
@@ -287,6 +290,7 @@ function scenePane(ctx, t, e, R, M) {
       const px = x + (((i * 49 - dist) % W) + W) % W;
       ctx.beginPath(); ctx.ellipse(px, gy + 5 + (i % 3) * 4, 4 + (i % 3), 1.2, 0, 0, TAU); ctx.fill();
     }
+    drawRoadside(ctx, x, W, gy, H, dist, t, equipped('flower'), biome, s);
   }
 
   // light rays behind a discovery or a victory
@@ -325,6 +329,14 @@ function scenePane(ctx, t, e, R, M) {
       hurt: inCombat ? hurtU * (i === 0 ? 1 : 0.6) : 0,
       glance: kind === 'choice' || kind === 'wonder' ? 1 : undefined,
     }, t);
+  }
+  // the companion from the Atelier comes along on the road, a few steps ahead (and keeps out of the way of a fight or a conversation)
+  const comp = equipped('companion');
+  if (comp !== 'none' && (kind === 'travel' || kind === 'wonder' || kind === 'camp' || kind === 'discovery')) {
+    const ca = comp === 'paperCrane' ? s * 2.6 : comp === 'lanternSprite' ? s * 1.3 : 0;
+    ctx.save(); ctx.translate(partyCenter + s * (isCamp ? 1.9 : 2.3), deckY + (isCamp ? s * 0.12 : 0) - ca + Math.sin(t * 1.3) * (ca ? s * 0.12 : 0));
+    drawCompanion(ctx, comp, s * 0.95, t, { moving: moving && !sailing, night: 1 - dl, hopping: comp === 'parrot' && moving });
+    ctx.restore();
   }
   if (sailing) drawShipFront(ctx, partyCenter, deckY, s, t);
 
@@ -432,7 +444,7 @@ function drawChapterCard(ctx, M, e, cur, tS, inCombat) {
 function drawBiomeLayers(ctx, biome, x, y, W, H, gy, dist, def, t, e) {
   if (biome === 'ocean') {
     // Distant islands + lighthouse
-    drawHills(ctx, x, W, gy - H * 0.14, H * 0.24, def.far, dist * 0.15, 0.9, biome);
+    ridge(ctx, x, W, gy - H * 0.14, H * 0.24, def.far, dist * 0.15, 0.9, biome, def.sky[1], 0.4);
     const ix = x + (((W * 0.72 - dist * 0.18) % (W + 100)) + W + 100) % (W + 100) - 50;
     ctx.fillStyle = mixHex(def.mid, '#d8d2c6', 0.35);
     ctx.beginPath(); ctx.ellipse(ix, gy, W * 0.12, H * 0.08, 0, Math.PI, TAU); ctx.fill();
@@ -442,7 +454,7 @@ function drawBiomeLayers(ctx, biome, x, y, W, H, gy, dist, def, t, e) {
     return;
   }
   if (biome === 'lostCiv') {
-    drawHills(ctx, x, W, gy - H * 0.16, H * 0.26, def.far, dist * 0.1, 1.0, biome);
+    ridge(ctx, x, W, gy - H * 0.16, H * 0.26, def.far, dist * 0.1, 1.0, biome, def.sky[1], 0.4);
     // Floating monoliths & celestial ring in the sky
     const rx = x + W * 0.56, ry = y + H * 0.28;
     ctx.save(); ctx.translate(rx, ry); ctx.rotate(t * 0.15);
@@ -461,71 +473,11 @@ function drawBiomeLayers(ctx, biome, x, y, W, H, gy, dist, def, t, e) {
     return;
   }
 
-  drawHills(ctx, x, W, gy - H * 0.18, H * 0.30, def.far, dist * 0.12, 0.9, biome);
-  drawHills(ctx, x, W, gy - H * 0.05, H * 0.20, def.mid, dist * 0.32, 1.6, biome);
-
-  if (biome === 'village') {
-    for (let i = 0; i < 3; i++) {
-      const hx = x + (((i * (W * 0.36) + 34 - dist * 0.55) % (W + 90)) + W + 90) % (W + 90) - 45;
-      const hh = H * 0.14, hw = hh * 1.25;
-      ctx.fillStyle = '#f3e7d5'; ctx.fillRect(hx, gy - hh, hw, hh);
-      ctx.fillStyle = i % 2 ? PAL.coral : PAL.teal;
-      ctx.beginPath(); ctx.moveTo(hx - 4, gy - hh); ctx.lineTo(hx + hw / 2, gy - hh * 1.65); ctx.lineTo(hx + hw + 4, gy - hh); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#f8d288'; ctx.fillRect(hx + hw * 0.35, gy - hh * 0.6, hw * 0.3, hh * 0.3);
-    }
-  } else if (biome === 'forest') {
-    for (let i = 0; i < 6; i++) {
-      const tx = x + (((i * (W * 0.22) + 20 - dist * 0.5) % (W + 80)) + W + 80) % (W + 80) - 40;
-      const th = H * (0.20 + (i % 3) * 0.05);
-      ctx.fillStyle = alpha('#6e5547', 0.65); ctx.fillRect(tx - 2.5, gy - th * 0.7, 5, th * 0.7);
-      ctx.fillStyle = alpha(i % 2 ? def.mid : '#8bb38e', 0.78);
-      ctx.beginPath(); ctx.arc(tx, gy - th * 0.78, th * 0.36, 0, TAU); ctx.fill();
-    }
-  } else if (biome === 'desert') {
-    // Sandstone obelisks & date palms
-    for (let i = 0; i < 3; i++) {
-      const ox = x + (((i * (W * 0.38) + 40 - dist * 0.45) % (W + 80)) + W + 80) % (W + 80) - 40;
-      if (i % 2 === 0) {
-        ctx.fillStyle = '#b98856';
-        ctx.beginPath(); ctx.moveTo(ox - 5, gy); ctx.lineTo(ox - 2, gy - H * 0.22); ctx.lineTo(ox + 2, gy - H * 0.22); ctx.lineTo(ox + 5, gy); ctx.closePath(); ctx.fill();
-      } else {
-        ctx.strokeStyle = '#7e5a40'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(ox, gy); ctx.quadraticCurveTo(ox + 5, gy - H * 0.14, ox + 2, gy - H * 0.24); ctx.stroke();
-        ctx.fillStyle = '#6e9a6b';
-        for (let a = -1; a <= 1; a++) { ctx.beginPath(); ctx.ellipse(ox + 2 + a * 8, gy - H * 0.24, 9, 3, a * 0.4, 0, TAU); ctx.fill(); }
-      }
-    }
-  } else if (biome === 'cavern') {
-    // Hanging stalactites & crystal clusters
-    ctx.fillStyle = alpha('#473b56', 0.9);
-    ctx.fillRect(x, y, W, H * 0.14);
-    for (let i = 0; i < 7; i++) {
-      const cx = x + (i / 6) * W;
-      ctx.beginPath(); ctx.moveTo(cx - 10, y + H * 0.13); ctx.lineTo(cx, y + H * (0.2 + (i % 2) * 0.08)); ctx.lineTo(cx + 10, y + H * 0.13); ctx.fill();
-    }
-    for (let i = 0; i < 4; i++) {
-      const gx = x + (((i * (W * 0.28) + 30 - dist * 0.5) % (W + 60)) + W + 60) % (W + 60) - 30;
-      const ch = H * 0.14;
-      ctx.fillStyle = i % 2 ? '#8be8e5' : '#bea3e8';
-      ctx.beginPath(); ctx.moveTo(gx - 5, gy); ctx.lineTo(gx, gy - ch); ctx.lineTo(gx + 5, gy); ctx.fill();
-    }
-  } else if (biome === 'forbidden') {
-    // Crimson mist & floating ember lanterns
-    for (let i = 0; i < 5; i++) {
-      const lx = x + ((i * 0.22 + 0.1) * W);
-      const ly = gy - H * (0.24 + (i % 2) * 0.1) + Math.sin(t * 1.4 + i) * 3;
-      A.drawGlow(ctx, lx, ly, 16, '#f2957b', 0.45);
-      ctx.fillStyle = '#f6b384'; ctx.fillRect(lx - 2.5, ly - 4, 5, 7);
-    }
-  } else if (biome === 'ruins') {
-    for (let i = 0; i < 3; i++) {
-      const rx = x + (((i * (W * 0.36) + 28 - dist * 0.52) % (W + 80)) + W + 80) % (W + 80) - 40;
-      ctx.fillStyle = alpha('#c9c0ba', 0.78);
-      ctx.fillRect(rx, gy - H * 0.20, 6, H * 0.20);
-      ctx.fillRect(rx + 18, gy - H * 0.14, 6, H * 0.14);
-      ctx.fillRect(rx - 2, gy - H * 0.22, 24, 5);
-    }
-  }
+  const night = 1 - daylight();
+  // three ridges, each paler and bluer than the one before it: the far land melts into the sky
+  ridge(ctx, x, W, gy - H * 0.2, H * 0.3, def.far, dist * 0.12, 0.9, biome, def.sky[1], 0.45);
+  ridge(ctx, x, W, gy - H * 0.07, H * 0.21, def.mid, dist * 0.32, 1.6, biome, def.sky[1], 0.2);
+  drawBiomeProps(ctx, biome, x, y, W, H, gy, dist, def, t, night);
 }
 
 function drawHills(ctx, x, W, base, h, col, off, f, biome) {

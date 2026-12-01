@@ -337,6 +337,11 @@ export function clickWorld(x, y, h) {
     closeCard();
     return;
   }
+  if (h.kind === 'info' && h.ref === 'companion') {   // a tap on the Atelier companion: its name and a line about it
+    const id = equipped('companion');
+    openCard(x, y, `<h3>${tr('cos.companion.' + id)}</h3>${sub(tr('cos.companion.' + id + '.d'))}`);
+    return;
+  }
   if (h.ref === 'expedition') { toggleFollow(true); closeCard(); return; }
   if (h.kind === 'work') { closeCard(); tab = 'projects'; toggleAlmanac(true); showTab('projects'); return; }
   openFor(x, y, h);

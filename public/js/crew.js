@@ -34,6 +34,8 @@ function look(v, g) {
 }
 function bind(v, g) {
   v.job = { key: g.key, arch: g.arch, app: g.app, simKey: g.simKey || null, since: W.S.t };
+  // a trade that has really worked in the kingdom counts toward the guild cosmetics (never from the stand-in roster)
+  if (roster.live && !g.simKey) (W.S.profSeen ||= {})[g.arch] = 1;
   v.slot = hashOf('s' + g.key) % 3;
   look(v, g);
   v.state = 'commute'; v.action = null; v.wait = 0; v.visible = true; v.dead = false;

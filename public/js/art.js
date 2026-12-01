@@ -1199,7 +1199,7 @@ export function plotSprite() {
 export const TREE_TYPES = ['oak', 'pine', 'blossom', 'birch', 'autumn', 'cypress', 'willow', 'ginkgo', 'silverBirch'];
 export function trunkSprite(type, size, seed) {
   const top = cam.view === 'top';
-  const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
+  const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' || type === 'moonwillow' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
   return sprite(`trunk:${type}:${size.toFixed(1)}:${seed % 4}`, 1.4 * size, h + 0.2, (g, view, px) => {
     groundShadow(g, 1.5 * size, 0.33);
     const col = type === 'birch' || type === 'silverBirch' ? PAL.parchment : PAL.wood2;
@@ -1215,9 +1215,11 @@ export function canopySprite(type, size, seed) {
     oak: PAL.treeOak, pine: PAL.treePine, blossom: PAL.treeBlossom, birch: PAL.treeBirch, autumn: PAL.treeAutumn,
     cypress: mixHex(PAL.treePine, PAL.forest, 0.5), willow: mixHex(PAL.treeBirch, PAL.sage, 0.5),
     ginkgo: mixHex(PAL.mustard, PAL.gold, 0.45), silverBirch: mixHex(PAL.treeBirch, PAL.cream, 0.28),
+    maple: mixHex('#c4553a', PAL.treeAutumn, 0.35), jacaranda: mixHex('#a98fd8', PAL.treeBlossom, 0.3), moonwillow: mixHex('#9ccbe0', PAL.treeBirch, 0.35),
   }[type] || PAL.treeOak;
-  const w = (type === 'pine' ? 2.0 : type === 'cypress' ? 1.3 : type === 'willow' ? 3.2 : 2.6) * size;
-  const h = (type === 'pine' ? 3.4 : type === 'cypress' ? 4.2 : type === 'willow' ? 2.8 : 2.5) * size * (top ? 0.85 : 1);
+  const wil = type === 'willow' || type === 'moonwillow';
+  const w = (type === 'pine' ? 2.0 : type === 'cypress' ? 1.3 : wil ? 3.2 : 2.6) * size;
+  const h = (type === 'pine' ? 3.4 : type === 'cypress' ? 4.2 : wil ? 2.8 : 2.5) * size * (top ? 0.85 : 1);
   return sprite(`canopy:${type}:${size.toFixed(1)}:${seed % 4}`, w + 0.4, h + 0.4, (g, view, px) => {
     const rng = mulberry(seed * 13 + type.length);
     if (type === 'pine') {
@@ -1240,7 +1242,7 @@ export function canopySprite(type, size, seed) {
       dabs(g, rng, -w / 2, -h, w, h, 10, tint(base, 0.4), 0.25, 0.12 * size);
       return {};
     }
-    if (type === 'willow') {
+    if (type === 'willow' || type === 'moonwillow') {
       // a soft dome with long curtains of leaves that almost touch the ground
       g.beginPath(); g.ellipse(0, -h * 0.62, w * 0.46, h * 0.34, 0, 0, TAU);
       g.fillStyle = vgrad(g, -h, -h * 0.3, tint(base, 0.25), shade(base, 0.2)); g.fill();
@@ -1251,6 +1253,7 @@ export function canopySprite(type, size, seed) {
         g.beginPath(); g.moveTo(x, y0); g.quadraticCurveTo(x * 1.12, y0 + len * 0.5, x * 1.05, y0 + len); g.stroke();
       }
       dabs(g, rng, -w / 2, -h, w, h * 0.5, 10, tint(base, 0.45), 0.3, 0.14 * size);
+      if (type === 'moonwillow') for (let i = 0; i < 9; i++) { g.fillStyle = alpha('#f2fbff', 0.8); g.beginPath(); g.arc((rng() - 0.5) * w * 0.8, -h * (0.2 + rng() * 0.5), 0.05 * size, 0, TAU); g.fill(); }
       return {};
     }
     // round canopies: overlapping blobs, lit from upper-left, darker beneath
@@ -1279,6 +1282,8 @@ export function canopySprite(type, size, seed) {
       g.fillStyle = alpha(tint(base, 0.45), 0.35);
       g.beginPath(); g.ellipse(x, y, 0.2 * size, 0.12 * size, -0.5, 0, TAU); g.fill();
     }
+    if (type === 'maple') for (let i = 0; i < 16; i++) { g.fillStyle = alpha(i % 3 ? '#e8923a' : '#a83a2c', 0.6); g.beginPath(); g.arc((rng() - 0.5) * w * 0.8, -h * 0.2 - rng() * h * 0.65, 0.09 * size, 0, TAU); g.fill(); }
+    if (type === 'jacaranda') for (let i = 0; i < 18; i++) { g.fillStyle = alpha(i % 2 ? '#e4d4f8' : '#8a6fc4', 0.65); g.beginPath(); g.arc((rng() - 0.5) * w * 0.85, -h * 0.2 - rng() * h * 0.7, 0.08 * size, 0, TAU); g.fill(); }
     if (type === 'blossom' || type === 'oak' || type === 'ginkgo') {
       for (let i = 0; i < 10; i++) {
         g.fillStyle = type === 'blossom' ? alpha(PAL.cream, 0.8) : type === 'ginkgo' ? alpha(PAL.cream, 0.72) : alpha(PAL.rose, 0.6);
@@ -1382,6 +1387,36 @@ export function flowerSprite(seed, species = equipped('flower')) {
         g.strokeStyle = PAL.sage; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x, -0.04); g.lineTo(x, -h); g.stroke();
         g.fillStyle = PAL.blossom; g.beginPath(); g.ellipse(x - 0.05, -h, 0.06, 0.1, -0.35, 0, TAU); g.ellipse(x + 0.05, -h, 0.06, 0.1, 0.35, 0, TAU); g.fill();
         g.fillStyle = PAL.cream; g.beginPath(); g.ellipse(x, -h - 0.02, 0.055, 0.11, 0, 0, TAU); g.fill();
+      }
+    } else if (species === 'cosmos') {
+      for (let i = 0; i < 8; i++) {
+        const x = (rng() - 0.5) * 1.4, h = 0.3 + rng() * 0.3, c = pickc(rng, ['#f2a6c4', '#fbd0e0', '#e888ae']);
+        g.strokeStyle = PAL.grass3; g.lineWidth = 0.03; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + (rng() - 0.5) * 0.12, -h * 0.5, x, -h); g.stroke();
+        g.fillStyle = c; for (let k = 0; k < 8; k++) { const a = k * 0.785; g.beginPath(); g.ellipse(x + Math.cos(a) * 0.07, -h + Math.sin(a) * 0.07, 0.06, 0.028, a, 0, TAU); g.fill(); }
+        g.fillStyle = PAL.gold; g.beginPath(); g.arc(x, -h, 0.032, 0, TAU); g.fill();
+      }
+    } else if (species === 'iris') {
+      for (let i = 0; i < 6; i++) {
+        const x = (rng() - 0.5) * 1.35, h = 0.34 + rng() * 0.26;
+        g.strokeStyle = PAL.grass3; g.lineWidth = 0.05; g.beginPath(); g.moveTo(x - 0.05, 0); g.quadraticCurveTo(x - 0.02, -h * 0.6, x, -h * 0.9); g.moveTo(x + 0.05, 0); g.quadraticCurveTo(x + 0.04, -h * 0.5, x + 0.01, -h * 0.8); g.stroke();
+        g.fillStyle = '#8a7cd4'; g.beginPath(); g.moveTo(x, -h); g.quadraticCurveTo(x - 0.14, -h - 0.04, x - 0.12, -h + 0.1); g.quadraticCurveTo(x - 0.04, -h + 0.04, x, -h); g.moveTo(x, -h); g.quadraticCurveTo(x + 0.14, -h - 0.04, x + 0.12, -h + 0.1); g.quadraticCurveTo(x + 0.04, -h + 0.04, x, -h); g.fill();
+        g.fillStyle = '#a99cea'; g.beginPath(); g.ellipse(x, -h - 0.07, 0.04, 0.09, 0, 0, TAU); g.fill();
+        g.fillStyle = PAL.gold; g.fillRect(x - 0.015, -h + 0.0, 0.03, 0.07);
+      }
+    } else if (species === 'marigold') {
+      for (let i = 0; i < 7; i++) {
+        const x = (rng() - 0.5) * 1.35, h = 0.2 + rng() * 0.22;
+        g.strokeStyle = PAL.moss; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, -h); g.stroke();
+        g.fillStyle = i % 2 ? '#e8892c' : '#f0a23a'; g.beginPath(); g.arc(x, -h, 0.11, 0, TAU); g.fill();
+        g.fillStyle = '#f6c873'; g.beginPath(); g.arc(x - 0.02, -h - 0.02, 0.06, 0, TAU); g.fill();
+        g.strokeStyle = alpha('#c4562c', 0.8); g.lineWidth = px * 0.8; g.beginPath(); g.arc(x, -h, 0.075, 0.5, 4.2); g.stroke();
+      }
+    } else if (species === 'moonbloom') {
+      for (let i = 0; i < 6; i++) {
+        const x = (rng() - 0.5) * 1.35, h = 0.26 + rng() * 0.24;
+        g.strokeStyle = '#6a8e8a'; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + 0.05, -h * 0.5, x, -h); g.stroke();
+        g.fillStyle = alpha('#dfe9ff', 0.95); for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (k - 2) * 0.55; g.beginPath(); g.ellipse(x + Math.cos(a) * 0.07, -h + Math.sin(a) * 0.07, 0.04, 0.085, a + Math.PI / 2, 0, TAU); g.fill(); }
+        g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(x, -h, 0.035, 0, TAU); g.fill();
       }
     } else {
       for (let i = 0; i < 9; i++) {
@@ -1529,8 +1564,10 @@ const NO_GEAR = {};
 const VISITOR_GEAR = { wizard: { shape: 'robe' }, helm: { shape: 'armor' }, def: { shape: 'coat' } };
 const HAT_GEAR = { wizard: { shape: 'robe' }, helm: { shape: 'armor', pauldrons: 1 }, hood: { shape: 'coat', scarf: 1 }, straw: { shape: 'coat', pack: 1 }, kerchief: { shape: 'apron', apron: 'cream' }, plume: { shape: 'coat' }, tricorn: { shape: 'coat', cape: 'jaunty' }, turban: { shape: 'coat', scarf: 1 } };
 function personCols(p) {
-  if (p._g === themeGen) return;
-  p._g = themeGen;
+  // recompute when the palette changes, or when a working citizen takes up a new trade (its cloth, hat and job change in place)
+  const jk0 = typeof p.job === 'string' ? p.job : (p.job && p.job.arch) || null;
+  if (p._g === themeGen && p._sc === p.cloth && p._sh === p.hat && p._sj === jk0 && p._ss === p.seed) return;
+  p._g = themeGen; p._sc = p.cloth; p._sh = p.hat; p._sj = jk0; p._ss = p.seed;
   const cl = pc(p.cloth), c2 = p.cloth2 ? pc(p.cloth2) : null;
   const seed = (p.seed || 0) | 0;
   p._cl = cl; p._cb = c2;
@@ -1549,13 +1586,19 @@ function personCols(p) {
   p._cheek = alpha(PAL.coral, 0.38);
   p._cape = shade(cl, 0.3);
   p._leather = mixHex(PAL.wood2, PAL.woodDark, 0.25);
-  p._gear = GEAR[p.job] || GEAR[p.role] || (p.role === 'visitor' ? (VISITOR_GEAR[p.hat] || VISITOR_GEAR.def) : HAT_GEAR[p.hat]) || NO_GEAR;
+  p._jk = typeof p.job === 'string' ? p.job : (p.job && p.job.arch) || null;   // a working citizen's trade lives in job.arch
+  p._gear = GEAR[p._jk] || GEAR[p.role] || (p.role === 'visitor' ? (VISITOR_GEAR[p.hat] || VISITOR_GEAR.def) : HAT_GEAR[p.hat]) || NO_GEAR;
   // a quiet individuality from the seed: build, hair, beard
   p._wf = 0.9 + (((seed * 37) % 11) / 10) * 0.22;
   p._hs = (seed * 7 + 3) % 5;
-  const elder = p._gear.chain || (p.hat === 'wizard') || p.job === 'keeper' || p.job === 'smith';
+  const elder = p._gear.chain || (p.hat === 'wizard') || p.job === 'keeper' || p._jk === 'smith';
   p._beard = p.role === 'child' || p.role === 'hero' ? 0 : elder ? 2 : (seed % 5 === 2 ? 1 : 0);   // 2 = full beard, 1 = moustache
   p._beardC = p.hat === 'wizard' ? '#e8e2da' : tint(p.hair || PAL.wood2, 0.12);
+}
+function star5(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
 }
 function heart(ctx, x, y, r) {
   ctx.beginPath(); ctx.moveTo(x, y + r * 0.9);
@@ -1719,6 +1762,18 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   } else if (outfit === 'royal' && H > 14) {
     ctx.fillStyle = PAL.gold; ctx.fillRect(-0.18 * H, -0.86 * H, 0.36 * H, 0.07 * H);
     ctx.fillRect(-0.2 * H, -0.36 * H, 0.4 * H, 0.05 * H);
+  } else if (outfit === 'harvest' && H > 14) {
+    ctx.fillStyle = PAL.mustard; ctx.fillRect(-0.2 * H, -0.54 * H, 0.4 * H, 0.08 * H);
+    ctx.fillStyle = mixHex(PAL.moss, PAL.cream, 0.3); ctx.fillRect(-0.15 * H, -0.86 * H, 0.3 * H, 0.1 * H);
+    if (fine) { ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(1, 0.03 * H); ctx.beginPath(); ctx.moveTo(f * 0.2 * H, -0.5 * H); ctx.lineTo(f * 0.28 * H, -0.9 * H); ctx.stroke(); ctx.fillStyle = PAL.gold; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(f * (0.22 + i * 0.018) * H, (-0.62 - i * 0.07) * H, 0.022 * H, 0.04 * H, f * 0.5, 0, TAU); ctx.fill(); } }
+  } else if (outfit === 'stargazer' && H > 14) {
+    ctx.fillStyle = '#3f3a78'; ctx.beginPath(); ctx.moveTo(-0.24 * H, -0.88 * H); ctx.lineTo(0.24 * H, -0.88 * H); ctx.lineTo(0.3 * H, -0.28 * H); ctx.lineTo(-0.3 * H, -0.28 * H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = alpha('#161433', 0.9); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#f4d878'; for (const [x, y] of [[-0.12, -0.74], [0.08, -0.62], [-0.04, -0.46], [0.16, -0.78], [-0.18, -0.52]]) star5(ctx, x * H, y * H, Math.max(1, 0.035 * H));
+  } else if (outfit === 'guildLivery' && H > 14) {
+    ctx.fillStyle = '#b8604e'; ctx.beginPath(); ctx.moveTo(-0.1 * H, -0.86 * H); ctx.lineTo(0.1 * H, -0.86 * H); ctx.lineTo(0.12 * H, -0.3 * H); ctx.lineTo(0, -0.24 * H); ctx.lineTo(-0.12 * H, -0.3 * H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = alpha('#6a2f26', 0.9); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = PAL.gold; ctx.fillRect(-0.1 * H, -0.86 * H, 0.2 * H, 0.04 * H); ctx.beginPath(); ctx.arc(0, -0.58 * H, 0.05 * H, 0, TAU); ctx.fill();
   } else if (outfit === 'explorer' && H > 14) {
     ctx.fillStyle = PAL.sage; ctx.beginPath(); ctx.moveTo(-0.19 * H, -0.86 * H); ctx.lineTo(0.19 * H, -0.86 * H); ctx.lineTo(0.24 * H, -0.44 * H); ctx.lineTo(-0.24 * H, -0.44 * H); ctx.closePath(); ctx.fill();
     ctx.fillStyle = PAL.gold; ctx.fillRect(-0.17 * H, -0.58 * H, 0.34 * H, 0.06 * H);
@@ -1932,6 +1987,12 @@ function drawHat(ctx, p, H, hy, f) {
       ctx.fillStyle = [PAL.rose, PAL.cream, PAL.gold, PAL.lavender, PAL.coral][i + 2];
       ctx.beginPath(); ctx.arc(i * r * 0.44, hy - r * 0.75 + Math.abs(i) * r * 0.08, r * 0.22, 0, TAU); ctx.fill();
     }
+  } else if (hairStyle === 'laurel' && H > 14) {
+    ctx.fillStyle = '#6f9a5c';
+    for (let i = -3; i <= 3; i++) { ctx.save(); ctx.translate(i * r * 0.4, hy - r * 0.78 + Math.abs(i) * r * 0.2); ctx.rotate(i * 0.35); ctx.beginPath(); ctx.ellipse(0, 0, r * 0.26, r * 0.12, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+    ctx.fillStyle = PAL.gold; for (let i = -2; i <= 2; i += 2) { ctx.beginPath(); ctx.arc(i * r * 0.4, hy - r * 0.9 + Math.abs(i) * r * 0.2, r * 0.07, 0, TAU); ctx.fill(); }
+  } else if (hairStyle === 'starPins' && H > 14) {
+    ctx.fillStyle = PAL.gold; star5(ctx, -f * r * 0.5, hy - r * 0.7, r * 0.3); star5(ctx, f * r * 0.15, hy - r * 0.98, r * 0.22);
   } else if (hairStyle === 'hats' && p.hat === 'none' && H > 14) {
     ctx.fillStyle = (p.seed || 0) % 2 ? PAL.teal : PAL.mustard;
     ctx.beginPath(); ctx.ellipse(f * r * 0.15, hy - r * 0.8, r * 1.15, r * 0.42, -0.2 * f, 0, TAU); ctx.fill();
@@ -1951,14 +2012,14 @@ function drawHat(ctx, p, H, hy, f) {
     ctx.fillStyle = pc(p.plume || 'coral'); ctx.beginPath(); ctx.moveTo(-f * r * 0.1, hy - r * 1.05); ctx.quadraticCurveTo(-f * r * 0.2, hy - r * 2.1, -f * r * 1.2, hy - r * 1.75); ctx.quadraticCurveTo(-f * r * 0.6, hy - r * 1.4, -f * r * 0.55, hy - r * 1.0); ctx.closePath(); ctx.fill();
   } else if (p.hat === 'cap') {
     const cc = pc(p.capc || 'coral');
-    if (p.job === 'artisan') {   // a painter's beret
+    if (p._jk === 'artisan') {   // a painter's beret
       ctx.fillStyle = cc; ctx.beginPath(); ctx.ellipse(-f * r * 0.15, hy - r * 0.85, r * 1.2, r * 0.5, -0.25 * f, 0, TAU); ctx.fill();
       ctx.fillStyle = shade(cc, 0.3); ctx.fillRect(-f * r * 0.15 - 1, hy - r * 1.45, Math.max(1.5, r * 0.18), r * 0.3);
     } else {
       ctx.fillStyle = cc; ctx.beginPath(); ctx.arc(0, hy - r * 0.2, r * 1.05, Math.PI, 0); ctx.fill();
       ctx.fillRect(0, hy - r * 0.3, f * r * 1.4, r * 0.2);
-      if (p.job === 'bard') { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(-f * r * 0.3, hy - r * 1.1); ctx.quadraticCurveTo(-f * r * 1.4, hy - r * 2.1, -f * r * 1.5, hy - r * 1.1); ctx.quadraticCurveTo(-f * r * 0.8, hy - r * 1.4, -f * r * 0.3, hy - r * 1.1); ctx.fill(); }
-      else if (p.job === 'herald') { ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(0, hy - r * 1.15); ctx.lineTo(-f * r * 0.35, hy - r * 2.3); ctx.lineTo(f * r * 0.35, hy - r * 1.15); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(-f * r * 0.35, hy - r * 2.3, r * 0.22, 0, TAU); ctx.fill(); }
+      if (p._jk === 'bard') { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(-f * r * 0.3, hy - r * 1.1); ctx.quadraticCurveTo(-f * r * 1.4, hy - r * 2.1, -f * r * 1.5, hy - r * 1.1); ctx.quadraticCurveTo(-f * r * 0.8, hy - r * 1.4, -f * r * 0.3, hy - r * 1.1); ctx.fill(); }
+      else if (p._jk === 'herald') { ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(0, hy - r * 1.15); ctx.lineTo(-f * r * 0.35, hy - r * 2.3); ctx.lineTo(f * r * 0.35, hy - r * 1.15); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(-f * r * 0.35, hy - r * 2.3, r * 0.22, 0, TAU); ctx.fill(); }
       else if (p.job === 'smith' && H > 14) { ctx.fillStyle = PAL.stone2; ctx.fillRect(-r * 0.9, hy - r * 0.5, r * 1.8, r * 0.22); ctx.fillStyle = PAL.sky; ctx.beginPath(); ctx.arc(f * r * 0.35, hy - r * 0.55, r * 0.34, 0, TAU); ctx.arc(-f * r * 0.35, hy - r * 0.55, r * 0.34, 0, TAU); ctx.fill(); ctx.strokeStyle = alpha(PAL.stoneDark, 0.9); ctx.lineWidth = 1; ctx.stroke(); }
     }
   } else if (p.hat === 'wizard') {

@@ -3,12 +3,14 @@
 // rare milestone pieces, resource crafting, and live kingdom preview.
 import { S, canAfford, pay, toast, rankOf } from './world.js';
 import { t as tr } from './i18n.js';
+import './atelier-text.js';
 
 export const COSMETIC_GROUPS = [
   { k: 'arch', slots: ['buildingStyle', 'roof', 'door', 'window'] },
   { k: 'paths', slots: ['road', 'fence', 'bridge', 'lamp'] },
   { k: 'nature', slots: ['tree', 'flower', 'garden'] },
   { k: 'plaza', slots: ['fountain', 'decor', 'statue', 'outfit', 'hair'] },
+  { k: 'living', slots: ['companion', 'ambience'] },
 ];
 
 export const COLLECTIONS = [
@@ -18,6 +20,9 @@ export const COLLECTIONS = [
   { id: 'botanist', tint: '#9bc49a', items: ['road.stepping', 'fence.ivyHedge', 'bridge.vineBridge', 'tree.willow', 'flower.bluebell', 'garden.roseGarden'] },
   { id: 'astral', tint: '#b5a8d4', items: ['roof.slate', 'door.moonLattice', 'window.stained', 'lamp.crystalLamp', 'fountain.starBasin', 'statue.obelisk', 'outfit.royal'] },
   { id: 'voyager', tint: '#79b7c4', items: ['roof.archipelago', 'lamp.mirageLantern', 'fountain.aethelBasin', 'statue.guardianStag', 'outfit.explorer'] },
+  { id: 'nocturne', tint: '#8e86c9', items: ['ambience.skyLanterns', 'ambience.aurora', 'companion.lanternSprite', 'road.moonstone', 'flower.moonbloom', 'tree.moonwillow', 'outfit.stargazer'] },
+  { id: 'meadowfolk', tint: '#e9b86c', items: ['companion.cat', 'companion.ducklings', 'ambience.butterflies', 'flower.cosmos', 'tree.maple', 'outfit.harvest'] },
+  { id: 'wayfarer', tint: '#7fb5a0', items: ['companion.parrot', 'companion.turtle', 'companion.foxKit', 'ambience.goldenMotes', 'road.goldDust', 'hair.laurel'] },
 ];
 
 const DEFAULT_EQ = {
@@ -25,6 +30,7 @@ const DEFAULT_EQ = {
   road: 'default', fence: 'none', bridge: 'none', lamp: 'default',
   tree: 'default', flower: 'default', garden: 'none',
   fountain: 'default', decor: 'none', statue: 'none', outfit: 'default', hair: 'default',
+  companion: 'none', ambience: 'none',
 };
 
 const mk = (slot, id, opts = {}) => ({ key: `${slot}.${id}`, slot, id, starter: !opts.cost && !opts.req, ...opts });
@@ -157,6 +163,44 @@ export const COSMETICS = [
   mk('hair', 'topknot', { sw: ['#4a3e4c', '#e6989e'], cost: { gold: 880 }, col: 'komorebi', shape: 'hair' }),
   mk('hair', 'hats', { sw: ['#d8b97c', '#7ca49e'], cost: { gold: 1250 }, shape: 'hair' }),
   mk('hair', 'flowerCrown', { sw: ['#e492a6', '#a8d19e'], cost: { gold: 2100 }, rare: true, req: ['met', 2], shape: 'hair' }),
+
+  // Extra roads, flowers, trees, outfits and hair, many earned on the road or from the people who visit
+  mk('road', 'mosaic', { sw: ['#e7c9a4', '#6aa6b0'], cost: { gold: 2100, stone: 300 }, req: ['rank', 2], shape: 'road' }),
+  mk('road', 'moonstone', { sw: ['#cfd8ef', '#8ea6d8'], cost: { gold: 2600, stone: 260 }, rare: true, col: 'nocturne', req: ['adv', 'moleBazaar'], shape: 'road' }),
+  mk('road', 'goldDust', { sw: ['#efd6a0', '#d1a05a'], cost: { gold: 1500, stone: 120 }, rare: true, col: 'wayfarer', req: ['adv', 'any'], shape: 'road' }),
+  mk('flower', 'cosmos', { sw: ['#f2a6c4', '#f6d36a'], cost: { gold: 380, wood: 50 }, col: 'meadowfolk', shape: 'flower' }),
+  mk('flower', 'iris', { sw: ['#8a7cd4', '#f0d070'], cost: { gold: 720, wood: 80 }, shape: 'flower' }),
+  mk('flower', 'marigold', { sw: ['#f0a23a', '#c4562c'], cost: { gold: 900, wood: 90 }, rare: true, req: ['adv', 'emberBell'], shape: 'flower' }),
+  mk('flower', 'moonbloom', { sw: ['#dfe9ff', '#8ea6e8'], cost: { gold: 1900, wood: 160 }, rare: true, col: 'nocturne', req: ['adv', 'prismHeart'], shape: 'flower' }),
+  mk('tree', 'maple', { sw: ['#d6623e', '#b04a2c'], cost: { gold: 1400, wood: 200 }, col: 'meadowfolk', shape: 'tree' }),
+  mk('tree', 'jacaranda', { sw: ['#b79ae0', '#8a72c0'], cost: { gold: 2300, wood: 250 }, req: ['rank', 2], shape: 'tree' }),
+  mk('tree', 'moonwillow', { sw: ['#a8d8e8', '#e8f2ff'], cost: { gold: 3000, wood: 300 }, rare: true, col: 'nocturne', req: ['adv', 'cloudHarbor'], shape: 'tree' }),
+  mk('outfit', 'harvest', { sw: ['#e0b04e', '#7fa06a'], cost: { gold: 760, wood: 80 }, col: 'meadowfolk', shape: 'outfit' }),
+  mk('outfit', 'stargazer', { sw: ['#3f3a78', '#f4d878'], cost: { gold: 2400, stone: 160 }, rare: true, col: 'nocturne', req: ['met', 5], shape: 'outfit' }),
+  mk('outfit', 'guildLivery', { sw: ['#b8604e', '#f0d890'], cost: { gold: 2000, wood: 160 }, rare: true, req: ['prof', 4], shape: 'outfit' }),
+  mk('hair', 'laurel', { sw: ['#6f9a5c', '#e6c166'], cost: { gold: 1500 }, rare: true, col: 'wayfarer', req: ['adv', 'bakersGuild'], shape: 'hair' }),
+  mk('hair', 'starPins', { sw: ['#3e3040', '#f4d878'], cost: { gold: 1900 }, rare: true, req: ['met', 6], shape: 'hair' }),
+
+  // Living World: companions that keep the kingdom company
+  mk('companion', 'none', { sw: ['#d9d2c6', '#b8aea0'], shape: 'companion' }),
+  mk('companion', 'cat', { sw: ['#f0d9b8', '#d98f54'], cost: { gold: 420 }, col: 'meadowfolk', shape: 'companion' }),
+  mk('companion', 'ducklings', { sw: ['#f6e08a', '#f2a65a'], cost: { gold: 780, wood: 60 }, col: 'meadowfolk', shape: 'companion' }),
+  mk('companion', 'paperCrane', { sw: ['#fff5ec', '#e8b0b8'], cost: { gold: 900 }, req: ['met', 3], shape: 'companion' }),
+  mk('companion', 'mossling', { sw: ['#a9a4ab', '#8fbf7a'], cost: { gold: 1200, stone: 60 }, req: ['adv', 'mossCrown'], shape: 'companion' }),
+  mk('companion', 'parrot', { sw: ['#e8564c', '#3d9fc4'], cost: { gold: 1300 }, rare: true, col: 'wayfarer', req: ['adv', 'barnabyTruce'], shape: 'companion' }),
+  mk('companion', 'foxKit', { sw: ['#e58f5a', '#f6c873'], cost: { gold: 1500 }, rare: true, col: 'wayfarer', req: ['adv', 'foxLantern'], shape: 'companion' }),
+  mk('companion', 'raven', { sw: ['#3e3a52', '#6b78b8'], cost: { gold: 1600 }, rare: true, req: ['prof', 6], shape: 'companion' }),
+  mk('companion', 'turtle', { sw: ['#7fa889', '#e8c88a'], cost: { gold: 1800 }, rare: true, col: 'wayfarer', req: ['adv', 'coralChorus'], shape: 'companion' }),
+  mk('companion', 'lanternSprite', { sw: ['#fff3d0', '#f6c873'], cost: { gold: 2200, stone: 100 }, rare: true, col: 'nocturne', req: ['met', 4], shape: 'companion' }),
+
+  // Living World: ambience, the way the air itself feels
+  mk('ambience', 'none', { sw: ['#e6e0d6', '#c8d6e0'], shape: 'ambience' }),
+  mk('ambience', 'petals', { sw: ['#f4bac6', '#fbe3e6'], cost: { gold: 700, wood: 80 }, col: 'komorebi', shape: 'ambience' }),
+  mk('ambience', 'butterflies', { sw: ['#f4b25a', '#9ac4ef'], cost: { gold: 900, wood: 100 }, col: 'meadowfolk', shape: 'ambience' }),
+  mk('ambience', 'goldenMotes', { sw: ['#ffe29a', '#f6c873'], cost: { gold: 1500 }, rare: true, col: 'wayfarer', req: ['adv', 'brassSundial'], shape: 'ambience' }),
+  mk('ambience', 'skyLanterns', { sw: ['#ffe2a0', '#f5a85a'], cost: { gold: 1800 }, rare: true, col: 'nocturne', req: ['adv', 'lanternWalk'], shape: 'ambience' }),
+  mk('ambience', 'starfall', { sw: ['#fffbe8', '#8ea6d8'], cost: { gold: 2400 }, rare: true, req: ['adv', 'starMosaic'], shape: 'ambience' }),
+  mk('ambience', 'aurora', { sw: ['#7be8c0', '#a98bf0'], cost: { gold: 2600 }, rare: true, col: 'nocturne', req: ['adv', 'skyAlmanac'], shape: 'ambience' }),
 ];
 
 const BY_KEY = Object.fromEntries(COSMETICS.map((c) => [c.key, c]));
@@ -204,6 +248,7 @@ export function reqMet(req) {
   const [kind, val] = req;
   if (kind === 'rank') return (S.rank ?? rankOf()) >= val;
   if (kind === 'met') return Object.values(S.guests || {}).filter((g) => g?.met).length >= val;
+  if (kind === 'prof') return Object.keys(S.profSeen || {}).length >= val;
   if (kind === 'locs') return Object.values(S.locs || {}).filter(Boolean).length >= val;
   if (kind === 'seen') return Object.keys(S.seen || {}).length >= val;
   if (kind === 'adv') {
@@ -239,11 +284,16 @@ export function buyCosmetic(key) {
   const it = BY_KEY[key];
   if (!it || isOwned(key) || !reqMet(it.req)) return false;
   if (it.cost && !canAfford(it.cost)) return false;
+  // sets that were already complete before this purchase are remembered quietly, so only a set finished now is celebrated
+  { const done0 = (store().sets ||= {}); for (const col of COLLECTIONS) if (collectionProgress(col).done) done0[col.id] = 1; }
   if (it.cost) pay(it.cost);
   store().owned[key] = 1;
   store().eq[it.slot] = it.id;
   if (preview && preview.slot === it.slot) preview = null;
   toast(tr('cos.unlocked', { name: tr('cos.' + key) }), 'win', tr('cos.equippedNote'));
+  // finishing a set is a small moment of its own, remembered so it is celebrated only once
+  const sets = (store().sets ||= {});
+  for (const col of COLLECTIONS) if (!sets[col.id] && collectionProgress(col).done) { sets[col.id] = 1; setTimeout(() => toast(tr('cos.setDone', { name: tr('cos.col.' + col.id) }), 'win', tr('cos.setDone.sub')), 1800); }
   changeHook(it.slot, it.id, false);
   return true;
 }
@@ -260,9 +310,32 @@ export function totalUnlockableCount() {
   return COSMETICS.filter((c) => !c.starter).length;
 }
 
+// each companion and each kind of ambience gets its own little portrait in the Atelier
+const K = '#594754';
+const LIVING_THUMBS = {
+  'companion.none': `<path d="M8 26H24" stroke="#b8aea0" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="15" r="6" fill="none" stroke="#b8aea0" stroke-width="1.6" stroke-dasharray="2.4 2.4"/>`,
+  'companion.cat': `<ellipse cx="14" cy="21" rx="8.5" ry="5.4" fill="#f0d9b8" stroke="${K}" stroke-width="1.3"/><ellipse cx="11" cy="20" rx="3.4" ry="2.4" fill="#d98f54"/><circle cx="23" cy="14.5" r="5" fill="#f0d9b8" stroke="${K}" stroke-width="1.3"/><path d="M19.5 11L20 6L23.5 10ZM23.5 10L27 6.5L27.6 12Z" fill="#d98f54" stroke="${K}" stroke-width="1"/><circle cx="24.5" cy="14" r="1" fill="${K}"/><path d="M5.5 20Q1.5 16 4.5 11" fill="none" stroke="#f0d9b8" stroke-width="2.6" stroke-linecap="round"/>`,
+  'companion.ducklings': `<ellipse cx="22" cy="21" rx="7" ry="5" fill="#fbf4e4" stroke="${K}" stroke-width="1.2"/><circle cx="27" cy="14.5" r="3.6" fill="#fbf4e4" stroke="${K}" stroke-width="1.2"/><path d="M29.6 15L32 15.8L29.6 16.6Z" fill="#f2a65a"/><circle cx="9" cy="24" r="3.4" fill="#f6e08a" stroke="${K}" stroke-width="1"/><circle cx="12" cy="21.4" r="2" fill="#f6e08a" stroke="${K}" stroke-width="1"/><circle cx="4.5" cy="25" r="2.4" fill="#f4d97a" stroke="${K}" stroke-width="1"/>`,
+  'companion.foxKit': `<path d="M7 22Q0 20 3 13Q8 16 9 19Z" fill="#e58f5a" stroke="${K}" stroke-width="1.1"/><circle cx="3.6" cy="14.4" r="1.9" fill="#fff3e4"/><ellipse cx="14" cy="21" rx="7.4" ry="5" fill="#e58f5a" stroke="${K}" stroke-width="1.3"/><circle cx="22.5" cy="14.5" r="5" fill="#e58f5a" stroke="${K}" stroke-width="1.3"/><path d="M19 11L19.6 5.5L23 10ZM23 10L27 5.5L27.4 11.4Z" fill="#e58f5a" stroke="${K}" stroke-width="1"/><path d="M23.4 16.6L26.5 15.6L25.4 18.4Z" fill="#fff3e4"/><circle cx="24" cy="13.6" r="1" fill="${K}"/><rect x="1.5" y="7.5" width="3.6" height="4.4" rx="1.2" fill="#f6c873" stroke="${K}" stroke-width=".9"/>`,
+  'companion.parrot': `<path d="M12 22Q9 27 6.5 30" fill="none" stroke="#3d7fb0" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="14.5" cy="17" rx="5.2" ry="8" fill="#e8564c" stroke="${K}" stroke-width="1.3"/><path d="M11 12Q6 18 10 24Q15 20 14 13Z" fill="#3d9fc4"/><circle cx="18" cy="8" r="4.2" fill="#e8564c" stroke="${K}" stroke-width="1.3"/><circle cx="19" cy="7.4" r="1.7" fill="#fff6ec"/><circle cx="19.4" cy="7.4" r=".9" fill="${K}"/><path d="M21.4 6.6Q26 7 24 11.6Q22.4 9.6 21.4 9.6Z" fill="#f4efe4" stroke="${K}" stroke-width="1"/>`,
+  'companion.mossling': `<path d="M6 25Q4 12 14 10Q24 8 26 18Q27 24 26 25Z" fill="#a9a4ab" stroke="${K}" stroke-width="1.3"/><ellipse cx="14" cy="11" rx="8" ry="2.4" fill="#8fbf7a"/><path d="M13 10Q14 5 17 3.5" stroke="#6f9a5c" stroke-width="1.6" fill="none" stroke-linecap="round"/><ellipse cx="18.4" cy="3.6" rx="3" ry="1.5" fill="#a8d19e" transform="rotate(-25 18.4 3.6)"/><circle cx="12" cy="19" r="1.3" fill="${K}"/><circle cx="19" cy="18.6" r="1.3" fill="${K}"/>`,
+  'companion.lanternSprite': `<circle cx="16" cy="16" r="13" fill="#ffe29a" opacity=".35"/><rect x="9.5" y="7" width="13" height="18" rx="5" fill="#fff3d0" stroke="${K}" stroke-width="1.3"/><path d="M12.5 7.4Q10 16 12.5 24.6M19.5 7.4Q22 16 19.5 24.6M9.7 16H22.3" stroke="#d9a050" stroke-width="1" fill="none"/><rect x="12" y="5" width="8" height="2.4" rx="1" fill="#f6c873"/><circle cx="13.4" cy="15" r="1" fill="${K}"/><circle cx="18.6" cy="15" r="1" fill="${K}"/>`,
+  'companion.turtle': `<path d="M6 26Q4 14 16 13Q28 14 26 26Z" fill="#7fa889" stroke="${K}" stroke-width="1.3"/><path d="M11 25L11.6 18L16 16L20.4 18L21 25ZM11.6 18L16 21L20.4 18" fill="none" stroke="#4f7a63" stroke-width="1.2"/><path d="M5 26.5H27" stroke="#e8c88a" stroke-width="2.2" stroke-linecap="round"/><circle cx="28" cy="20" r="3.2" fill="#8fbf9a" stroke="${K}" stroke-width="1.2"/><circle cx="29" cy="19.4" r=".9" fill="${K}"/>`,
+  'companion.raven': `<ellipse cx="14" cy="18" rx="6" ry="8" fill="#3e3a52" stroke="${K}" stroke-width="1.2" transform="rotate(-25 14 18)"/><path d="M9 22Q4 24 2 29" fill="none" stroke="#3e3a52" stroke-width="3" stroke-linecap="round"/><circle cx="21" cy="10" r="4" fill="#3e3a52" stroke="${K}" stroke-width="1.2"/><path d="M24.4 9.4L30 11L24.4 12.6Z" fill="#2a2638"/><circle cx="21.6" cy="9.2" r="1" fill="#f6e4a0"/><path d="M10 17Q13 14 15 19" stroke="#6b78b8" stroke-width="1.6" fill="none"/>`,
+  'companion.paperCrane': `<path d="M4 20L16 24L28 19L16 16Z" fill="#fff5ec" stroke="#d99aa8" stroke-width="1.2"/><path d="M12 19L8 6L18 17Z" fill="#f4c4cc" stroke="#d99aa8" stroke-width="1.1"/><path d="M17 17L23 6L22 18Z" fill="#fbe0e4" stroke="#d99aa8" stroke-width="1.1"/><path d="M27 19L31 15L28 21Z" fill="#fff5ec" stroke="#d99aa8" stroke-width="1"/><circle cx="30.6" cy="15.4" r=".9" fill="#e8566c"/>`,
+  'ambience.none': `<path d="M7 21Q4 21 4 18Q4 15 8 15Q9 10 15 10Q21 10 22 15Q27 15 27 19Q27 21 24 21Z" fill="none" stroke="#b8c4d0" stroke-width="1.6" stroke-linejoin="round"/>`,
+  'ambience.petals': `<g fill="#f4bac6" stroke="#d98aa0" stroke-width=".8"><ellipse cx="9" cy="9" rx="3.4" ry="2" transform="rotate(30 9 9)"/><ellipse cx="22" cy="12" rx="3.4" ry="2" transform="rotate(-40 22 12)"/><ellipse cx="14" cy="21" rx="3.4" ry="2" transform="rotate(70 14 21)"/><ellipse cx="25" cy="25" rx="3" ry="1.8" transform="rotate(10 25 25)"/><ellipse cx="6" cy="26" rx="2.8" ry="1.7" transform="rotate(-20 6 26)"/></g><ellipse cx="18" cy="5" rx="2.6" ry="1.5" fill="#fbe3e6" transform="rotate(50 18 5)"/>`,
+  'ambience.butterflies': `<g><path d="M11 14Q4 6 5 14Q6 21 11 17Z" fill="#f4b25a" stroke="${K}" stroke-width="1"/><path d="M11 14Q18 6 17 14Q16 21 11 17Z" fill="#f6d27a" stroke="${K}" stroke-width="1"/><rect x="10.4" y="11" width="1.4" height="9" rx=".7" fill="${K}"/></g><g transform="translate(10 8) scale(.7)"><path d="M11 14Q4 6 5 14Q6 21 11 17Z" fill="#9ac4ef" stroke="${K}" stroke-width="1.2"/><path d="M11 14Q18 6 17 14Q16 21 11 17Z" fill="#b9a0e8" stroke="${K}" stroke-width="1.2"/><rect x="10.4" y="11" width="1.4" height="9" rx=".7" fill="${K}"/></g>`,
+  'ambience.goldenMotes': `<circle cx="16" cy="16" r="13" fill="#ffe29a" opacity=".25"/><g fill="#ffd36a"><circle cx="9" cy="10" r="1.8"/><circle cx="21" cy="8" r="1.3"/><circle cx="15" cy="17" r="2.2"/><circle cx="24" cy="21" r="1.6"/><circle cx="8" cy="24" r="1.2"/><circle cx="20" cy="26" r="1"/></g><path d="M15 12.4V13.6M15 20.4V21.6M12.4 17H13.6M16.4 17H17.6" stroke="#fff2c0" stroke-width="1" stroke-linecap="round"/>`,
+  'ambience.skyLanterns': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#3a3568" opacity=".55"/><g stroke="#594754" stroke-width=".9"><rect x="7" y="14" width="7" height="9" rx="2.4" fill="#ffe2a0"/><rect x="19" y="7" width="6" height="8" rx="2.2" fill="#ffd48a"/><rect x="16" y="19" width="5" height="7" rx="2" fill="#ffe9b8"/></g><circle cx="10.5" cy="18.5" r="5.5" fill="#ffcf80" opacity=".3"/><circle cx="22" cy="11" r="5" fill="#ffcf80" opacity=".3"/>`,
+  'ambience.aurora': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#2e2a5e" opacity=".6"/><path d="M4 22Q10 8 16 16T28 8V16Q22 24 16 22T4 28Z" fill="#7be8c0" opacity=".7"/><path d="M4 16Q10 4 16 11T28 5V10Q22 18 16 15T4 22Z" fill="#a98bf0" opacity=".6"/>`,
+  'ambience.starfall': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#2e2a5e" opacity=".6"/><path d="M6 6L24 20" stroke="#fffbe8" stroke-width="2" stroke-linecap="round"/><path d="M6 6L16 13" stroke="#fffbe8" stroke-width="3.4" stroke-linecap="round" opacity=".35"/><path d="M24 20L25.4 17.4L27.6 20L25.4 22.4Z" fill="#fff2c0"/><circle cx="22" cy="7" r="1" fill="#fffbe8"/><circle cx="9" cy="23" r=".9" fill="#fffbe8"/><circle cx="14" cy="26" r=".7" fill="#fffbe8"/>`,
+};
+
 // Inline illustrated SVG miniature so every item in the Atelier looks handcrafted
 export function renderCosmeticThumb(it) {
   const [a, b] = it.sw || ['#d9c8b4', '#8e7c74'];
+  if (LIVING_THUMBS[it.key]) return `<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">${LIVING_THUMBS[it.key]}</svg>`;
   const shapes = {
     house: `<path d="M5 17H27V29H5Z" fill="${a}" stroke="#594754" stroke-width="1.4"/><path d="M3 17L16 7L29 17Z" fill="${b}" stroke="#594754" stroke-width="1.4"/><rect x="13" y="21" width="6" height="8" rx="2.5" fill="${b}"/>`,
     pavilion: `<path d="M6 17H26V29H6Z" fill="${a}" stroke="#594754" stroke-width="1.4"/><path d="M2 18Q16 9 30 18Q16 14 2 18Z" fill="${b}" stroke="#594754" stroke-width="1.4"/><path d="M7 11Q16 5 25 11Z" fill="${b}" stroke="#594754" stroke-width="1.2"/><rect x="13" y="21" width="6" height="8" rx="1" fill="#594754"/>`,
@@ -280,6 +353,8 @@ export function renderCosmeticThumb(it) {
     decor: `<rect x="6" y="19" width="20" height="5" rx="1.5" fill="${a}" stroke="#594754" stroke-width="1.3"/><path d="M9 24V29M23 24V29M8 14H24" stroke="#594754" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="11" r="3" fill="${b}"/>`,
     statue: `<rect x="8" y="22" width="16" height="6" rx="1.5" fill="${b}" stroke="#594754" stroke-width="1.3"/><path d="M12 22L14 10Q16 6 18 10L20 22Z" fill="${a}" stroke="#594754" stroke-width="1.3"/>`,
     outfit: `<path d="M9 12L16 8L23 12L21 28H11Z" fill="${a}" stroke="#594754" stroke-width="1.4"/><path d="M12 10L16 14L20 10" fill="none" stroke="${b}" stroke-width="2.4" stroke-linecap="round"/>`,
+    companion: `<ellipse cx="16" cy="27" rx="9" ry="2.4" fill="#594754" opacity=".18"/><ellipse cx="15" cy="21" rx="8" ry="5.6" fill="${a}" stroke="#594754" stroke-width="1.3"/><circle cx="22" cy="15" r="5" fill="${a}" stroke="#594754" stroke-width="1.3"/><path d="M19 11L20 6L23 10ZM23 10L26 6L27 12Z" fill="${b}" stroke="#594754" stroke-width="1"/><circle cx="23.6" cy="14.4" r="1" fill="#594754"/><path d="M8 20Q3 16 6 11" fill="none" stroke="${b}" stroke-width="2.4" stroke-linecap="round"/>`,
+    ambience: `<rect x="3" y="4" width="26" height="24" rx="5" fill="${b}" opacity=".35"/><circle cx="10" cy="11" r="2.4" fill="${a}"/><circle cx="21" cy="8" r="1.8" fill="${a}"/><circle cx="16" cy="18" r="2.8" fill="${a}"/><circle cx="24" cy="22" r="2" fill="${a}"/><circle cx="8" cy="23" r="1.6" fill="${a}"/><path d="M6 6L10 3M20 14L26 11" stroke="${a}" stroke-width="1.4" stroke-linecap="round"/>`,
     hair: `<circle cx="16" cy="18" r="7" fill="#f0cbb0" stroke="#594754" stroke-width="1.3"/><path d="M8 17Q9 8 16 8Q23 8 24 17Q20 13 16 14Q12 13 8 17Z" fill="${a}" stroke="#594754" stroke-width="1.2"/><circle cx="21" cy="11" r="2.8" fill="${b}"/>`,
   };
   return `<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">${shapes[it.shape] || shapes.decor}</svg>`;
