@@ -1,0 +1,58 @@
+// Atmosphere: the air between you and the kingdom.
+//  * golden hour: soft shafts of light lean across the strip at dawn and dusk (clear days only)
+//  * the season drifts by: blossom petals in spring, pollen motes on summer afternoons,
+//    tumbling leaves in autumn, a few dry flakes in winter
+// Cheap by design: a handful of shapes per frame, nothing cached, nothing that ever flashes.
+import { cam } from './cam.js';
+import { S, season } from './world.js';
+import { PAL, alpha, clamp, TAU } from './util.js';
+
+const MOTES = Array.from({ length: 22 }, (_, i) => ({ x: (i * 0.618) % 1, y: (i * 0.377) % 1, p: i * 1.7, s: 0.6 + ((i * 0.53) % 1) * 0.6 }));
+
+// a 0..1 "golden hour" strength: around sunrise (0.24) and sunset (0.79), on clear days
+function golden() {
+  const d = S.day, g = Math.max(0, 1 - Math.abs(d - 0.255) / 0.05), e = Math.max(0, 1 - Math.abs(d - 0.775) / 0.06);
+  return Math.max(g, e) * clamp(1 - (S.weather?.cloud || 0) * 1.4) * clamp(1 - (S.weather?.rain || 0) * 2);
+}
+export function drawShafts(ctx, t) {
+  const a = golden();
+  if (a < 0.03) return;
+  const W = cam.W, H = cam.H, morning = S.day < 0.5, top = cam.view === 'top';
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 5; i++) {
+    const u = (i + 0.5) / 5, w = (top ? W * 0.18 : W * 0.045) * (0.7 + (i % 3) * 0.3), sway = Math.sin(t * 0.03 + i * 1.9) * w * 0.25;
+    const x0 = (morning ? u * 0.6 : 0.4 + u * 0.6) * W + sway, lean = (morning ? 1 : -1) * H * 0.9;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, alpha(PAL.emberHot, 0.16 * a)); g.addColorStop(1, alpha(PAL.emberHot, 0));
+    ctx.fillStyle = g; ctx.beginPath();
+    ctx.moveTo(x0, 0); ctx.lineTo(x0 + w, 0); ctx.lineTo(x0 + w + lean, H); ctx.lineTo(x0 + lean, H); ctx.fill();
+  }
+  ctx.restore();
+}
+export function drawMotes(ctx, t, night) {
+  const sn = season(), W = cam.W, H = cam.H, k = Math.max(2, cam.ks * 0.22);
+  const rain = S.weather?.rain || 0;
+  if (rain > 0.3) return;
+  let n = 0, cols, fall, spin;
+  if (sn === 0) { n = 12; cols = [PAL.blossom, PAL.rose, '#fff4f2']; fall = 0.022; spin = true; }
+  else if (sn === 1) { if (night > 0.5) return; n = 10; cols = [PAL.gold, PAL.emberHot]; fall = -0.004; spin = false; }
+  else if (sn === 2) { n = 13; cols = [PAL.autumn, PAL.coral, PAL.mustard]; fall = 0.03; spin = true; }
+  else { n = 8; cols = ['#ffffff']; fall = 0.018; spin = false; }
+  // drifting, not flying: a petal crosses a wide strip in a minute or two
+  const wind = 0.005 + (S.weather?.wind || 0) * 0.008;
+  for (let i = 0; i < n; i++) {
+    const m = MOTES[i], top = cam.view === 'top';
+    const along = (m.x + t * wind * m.s) % 1, drop = ((m.y + t * fall * m.s) % 1 + 1) % 1;
+    const x = top ? W * ((m.x + Math.sin(t * 0.15 + m.p) * 0.04) % 1) : along * (W + 40) - 20 + Math.sin(t * 0.35 + m.p) * 10;
+    const y = top ? along * (H + 40) - 20 : drop * H * 0.95 + Math.sin(t * 0.5 + m.p) * 4;
+    const c = cols[i % cols.length], s = k * m.s;
+    // ease in and out at the ends of the loop instead of popping
+    ctx.globalAlpha = top ? Math.min(1, Math.sin(Math.PI * along) * 4) : Math.min(1, Math.sin(Math.PI * drop) * 4, Math.sin(Math.PI * along) * 4);
+    if (sn === 1) { ctx.fillStyle = alpha(c, 0.3 + 0.3 * Math.sin(t * 0.7 + m.p) ** 2); ctx.beginPath(); ctx.arc(x, y, s * 0.55, 0, TAU); ctx.fill(); continue; }
+    ctx.save(); ctx.translate(x, y); if (spin) ctx.rotate(Math.sin(t * 0.4 + m.p) * 1.6 + m.p); if (spin) ctx.scale(1, Math.abs(Math.sin(t * 0.7 + m.p)) * 0.7 + 0.3);
+    ctx.fillStyle = alpha(c, sn === 3 ? 0.8 : 0.85);
+    ctx.beginPath(); sn === 3 ? ctx.arc(0, 0, s * 0.45, 0, TAU) : ctx.ellipse(0, 0, s, s * 0.55, 0, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}

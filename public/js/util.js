@@ -125,13 +125,96 @@ export const THEMES = {
       [0.62, '#b4bfdc', '#efe6ea'], [0.76, '#9f93c5', '#eabab9'], [0.84, '#8681b5', '#d2acc1'], [1, '#8884bd', '#bdb2d6']],
     night: [132, 122, 186, 0.82],
   },
+  // families earned over time (see works.js THEME_REQ): each keeps the same soft contrast
+  honey: {
+    name: 'Honey Hearth', sw: ['#e6b679', '#d9906a', '#b5b88a', '#f8e7cc'],
+    pal: {
+      grass: '#b5b88a', grass2: '#a3a87c', grass3: '#8c936f', grassLight: '#d6d3a6', groundFar: '#cdc89c', groundNear: '#9c9f78', topFar: '#9c9a80', topMid: '#adae86',
+      treeOak: '#b3b27a', treeAutumn: '#e2b072', treeBirch: '#cbc58c', treePine: '#7f9682', treeBlossom: '#efc8a8', moss: '#a7a879', pine: '#7f9682', pineDark: '#677c6c',
+      roofRed: '#d9906a', roofBlue: '#8fa6a0', roofMoss: '#b3a874', roofPlum: '#b88f8a', roofSand: '#e6b679',
+      hill1: '#dcc6b4', hill2: '#cfbfa3', hill3: '#b8b48c', treeline: '#a19f7c', haze: '#f8e7cc',
+    },
+    sky: [[0, '#8d84b0', '#cdb2c4'], [0.2, '#a08ab0', '#f0bca8'], [0.27, '#c8b4c0', '#fbd3a8'], [0.4, '#bcd0d4', '#f9e6c8'],
+      [0.62, '#bcd0d4', '#f9e6c8'], [0.76, '#c09ab0', '#f8bf96'], [0.84, '#9583ae', '#e6aea8'], [1, '#8d84b0', '#cdb2c4']],
+    night: [150, 128, 170, 0.78],
+  },
+  seaglass: {
+    name: 'Seaglass', sw: ['#7aaab4', '#a2bba6', '#d6978a', '#edf2ec'],
+    pal: {
+      grass: '#a2bba6', grass2: '#90ab98', grass3: '#7a958a', grassLight: '#c6d7c2', groundFar: '#b9cbb2', groundNear: '#89a291', topFar: '#88a097', topMid: '#98b09e',
+      treeOak: '#8fb0a2', treeAutumn: '#d8b89a', treeBirch: '#a9c2a6', treePine: '#6c9497', treeBlossom: '#e3c6cc', moss: '#8fb0a2', pine: '#6c9497', pineDark: '#567a80',
+      roofRed: '#d6978a', roofBlue: '#7aaab4', roofMoss: '#93b3a0', roofPlum: '#9fa0c0', roofSand: '#e3c4a0',
+      hill1: '#b9cfdc', hill2: '#a6c6c8', hill3: '#9ab8a6', treeline: '#80a196', haze: '#edf2ec',
+    },
+    sky: [[0, '#7f8bb8', '#b3bdd6'], [0.2, '#8b90b8', '#dcbcc4'], [0.27, '#a3bcd0', '#f1d6c4'], [0.4, '#9fcfda', '#eef2ea'],
+      [0.62, '#9fcfda', '#eef2ea'], [0.76, '#98a6c6', '#eec4b4'], [0.84, '#8086b2', '#c9b2c6'], [1, '#7f8bb8', '#b3bdd6']],
+    night: [124, 136, 184, 0.8],
+  },
+  plum: {
+    name: 'Plum Twilight', sw: ['#9a7fa6', '#c2848f', '#aab097', '#f2e4ea'],
+    pal: {
+      grass: '#aab097', grass2: '#989f88', grass3: '#83897b', grassLight: '#cbcdb4', groundFar: '#c2c2aa', groundNear: '#929885', topFar: '#94948a', topMid: '#a2a790',
+      treeOak: '#a3a48e', treeAutumn: '#cf9fa8', treeBirch: '#b6b99a', treePine: '#768c90', treeBlossom: '#e1b6c8', moss: '#9ea590', pine: '#768c90', pineDark: '#5f7379',
+      roofRed: '#c2848f', roofBlue: '#8e97b8', roofMoss: '#a5a98e', roofPlum: '#9a7fa6', roofSand: '#ddb3a4',
+      hill1: '#cdbcd6', hill2: '#bfb3c8', hill3: '#aaa99a', treeline: '#94958a', haze: '#f2e4ea',
+    },
+    sky: [[0, '#7d74ab', '#b9a6cc'], [0.2, '#8f7bb0', '#e0aebf'], [0.27, '#b2a2c8', '#f3c8c2'], [0.4, '#b6bfda', '#f2e4ea'],
+      [0.62, '#b6bfda', '#f2e4ea'], [0.76, '#a68cbc', '#eab0b8'], [0.84, '#7f72aa', '#cda2be'], [1, '#7d74ab', '#b9a6cc']],
+    night: [128, 112, 176, 0.82],
+  },
+  moss: {
+    name: 'Mossgrove', sw: ['#7f9e7c', '#b98674', '#7d9aa6', '#e9ebdd'],
+    pal: {
+      grass: '#97ad88', grass2: '#859d7a', grass3: '#6f876c', grassLight: '#bccaa2', groundFar: '#adbd96', groundNear: '#7d9474', topFar: '#7f9178', topMid: '#8ea47f',
+      treeOak: '#7f9e7c', treeAutumn: '#c9a777', treeBirch: '#9bb283', treePine: '#5f8582', treeBlossom: '#d9c0b8', moss: '#7f9e7c', pine: '#5f8582', pineDark: '#4c6b6c',
+      roofRed: '#b98674', roofBlue: '#7d9aa6', roofMoss: '#8ea27c', roofPlum: '#9888a8', roofSand: '#ccae88',
+      hill1: '#b1bfc6', hill2: '#9eb3ad', hill3: '#8fa688', treeline: '#738f76', haze: '#e9ebdd',
+    },
+    sky: [[0, '#7c86ac', '#b1b7cc'], [0.2, '#8789ae', '#d4b8bc'], [0.27, '#9fb2c4', '#ead2bc'], [0.4, '#a6c2c8', '#e9ebdd'],
+      [0.62, '#a6c2c8', '#e9ebdd'], [0.76, '#9a98b8', '#e2bca6'], [0.84, '#7e80a8', '#c4aab8'], [1, '#7c86ac', '#b1b7cc']],
+    night: [120, 130, 170, 0.82],
+  },
+  ember: {
+    name: 'Apricot Ember', sw: ['#e08f7a', '#eab084', '#b3b48c', '#fae2d0'],
+    pal: {
+      grass: '#b3b48c', grass2: '#a1a37f', grass3: '#8a8e72', grassLight: '#d6d1a8', groundFar: '#cfc59e', groundNear: '#9c9b7b', topFar: '#9e9683', topMid: '#ada987',
+      treeOak: '#c2a882', treeAutumn: '#eaa985', treeBirch: '#c8c08e', treePine: '#7e938a', treeBlossom: '#f2c4b4', moss: '#aaa57f', pine: '#7e938a', pineDark: '#667a74',
+      roofRed: '#e08f7a', roofBlue: '#8aa0b0', roofMoss: '#b8a77c', roofPlum: '#b48aa0', roofSand: '#eab084',
+      hill1: '#e2c0b8', hill2: '#d4b6ac', hill3: '#bcae8e', treeline: '#a39d80', haze: '#fae2d0',
+    },
+    sky: [[0, '#8a7aaa', '#cfa8c0'], [0.2, '#a284ae', '#f6b4a4'], [0.27, '#d0aebe', '#fdcaa4'], [0.4, '#c6ccd0', '#fae2d0'],
+      [0.62, '#c6ccd0', '#fae2d0'], [0.76, '#c890a8', '#fbb08e'], [0.84, '#9478aa', '#eaa2a2'], [1, '#8a7aaa', '#cfa8c0']],
+    night: [156, 124, 168, 0.78],
+  },
 };
+// kingdom locations: each province repaints the land under the chosen palette
+export const BIOMES = {
+  vale: { pal: {}, sky: null },
+  coast: {
+    pal: { grass: '#a9bba0', grass2: '#97ab92', grass3: '#83998a', grassLight: '#cfd8bd', groundFar: '#c9cdb0', groundNear: '#93a690', topFar: '#90a296', topMid: '#a0b29a',
+      hill1: '#b5c9d6', hill2: '#a3c1c6', hill3: '#a2b8a2', treeline: '#86a294', haze: '#eef0ea', road: '#ece2cc', road2: '#d8c7a6', dirt: '#d6c3a4', water: '#93c4cf', waterDeep: '#77abb9' },
+    sky: ['#bcdde6', 0.28],
+  },
+  dune: {
+    pal: { grass: '#d4c49a', grass2: '#c7b58b', grass3: '#b19f7c', grassLight: '#e6d8b0', groundFar: '#dccb9f', groundNear: '#bda780', topFar: '#b9a985', topMid: '#c8b68e',
+      moss: '#a9a879', treeOak: '#a8ad7e', treeBirch: '#b8b585', treePine: '#8f9b78', pine: '#8f9b78', pineDark: '#77836a', treeBlossom: '#e8b9a0', treeAutumn: '#d9a878',
+      hill1: '#e3c7a8', hill2: '#d8b896', hill3: '#c9b38a', treeline: '#a9a67e', haze: '#f6e6cc', road: '#efdcbb', road2: '#dcc39b', dirt: '#cfae86', water: '#9cc9c4', wheat: '#e2c27e' },
+    sky: ['#f3d2a6', 0.3],
+  },
+  tundra: {
+    pal: { grass: '#c9d3cf', grass2: '#b9c5c2', grass3: '#a2b0b2', grassLight: '#e6ece8', groundFar: '#d9e0dd', groundNear: '#aebbb9', topFar: '#a9b6b6', topMid: '#b8c4c1',
+      treePine: '#7d989c', pine: '#7d989c', pineDark: '#667f86', treeOak: '#9db1ad', treeBirch: '#b8c6be', treeBlossom: '#d9d3e4', treeAutumn: '#b9b3c9', moss: '#9fb3ad',
+      hill1: '#d0d6e6', hill2: '#c2cdd9', hill3: '#b7c4c4', treeline: '#8ea3a4', haze: '#eef0f3', water: '#b8d3db', waterDeep: '#9dbfcb', wheat: '#d9d3bd' },
+    sky: ['#cfdcec', 0.3],
+  },
+};
+export let biomeId = 'vale';
 export const PAL = {};
 export let theme = THEMES.meadow, themeId = 'meadow', themeGen = 0;
 export let seasonId = 1;   // 0 spring, 1 summer, 2 autumn, 3 winter
 // seasons are layered over the chosen palette: fresher greens and blossom in spring,
 // warm canopies in autumn, frost and snow in winter
-function seasonal(P, sn) {
+function seasonal(P, sn, top = false) {
   const m = (k, c, t) => { P[k] = mixHex(P[k], c, t); };
   P.snow = null;
   if (sn === 0) {
@@ -140,20 +223,31 @@ function seasonal(P, sn) {
     m('treeOak', P.autumn, 0.7); m('treeBirch', P.mustard, 0.5); m('treeBlossom', P.coral, 0.35); m('moss', P.autumn, 0.3);
     for (const k of ['grass', 'grass2', 'groundFar', 'groundNear', 'topMid']) m(k, P.wheat, 0.22);
   } else if (sn === 3) {
-    for (const k of ['grass', 'grass2', 'grass3', 'grassLight', 'groundFar', 'groundNear', 'topFar', 'topMid']) m(k, '#f4f1ee', k === 'grass3' ? 0.35 : 0.55);
-    for (const k of ['treeOak', 'treeBirch', 'treeAutumn', 'treeBlossom', 'moss', 'sage']) { m(k, P.stone2, 0.4); m(k, '#f6f3f0', 0.25); }
+    // from above, frost stays a light dusting so the map keeps its contrast
+    const f = top ? 0.6 : 0.82;
+    for (const k of ['grass', 'grass2', 'grass3', 'grassLight', 'groundFar', 'groundNear', 'topFar', 'topMid']) m(k, '#f4f1ee', (k === 'grass3' ? 0.35 : 0.55) * f);
+    for (const k of ['treeOak', 'treeBirch', 'treeAutumn', 'treeBlossom', 'moss', 'sage']) { m(k, P.stone2, 0.4 * f); m(k, '#f6f3f0', 0.25 * f); }
     m('treePine', '#f6f3f0', 0.15); m('pine', '#f6f3f0', 0.15);
     for (const k of ['hill1', 'hill2', 'hill3', 'treeline']) m(k, '#f4f1ee', 0.35);
     m('water', '#eef3f4', 0.55); m('waterDeep', '#e2eaee', 0.5); m('wheat', P.stone, 0.5); m('wheat2', P.stone, 0.5);
+    // the road stays a trodden, warmer track through the snow so it never vanishes
+    m('road', P.wood, 0.2); m('road2', P.wood2, 0.2);
     P.snow = '#fbf9f6';
   }
 }
-export function applyTheme(id, sn = seasonId) {
+export let topView = false;
+export function applyTheme(id, sn = seasonId, bi = biomeId, top = topView) {
+  topView = top;
   themeId = THEMES[id] ? id : 'meadow';
-  theme = THEMES[themeId];
+  biomeId = BIOMES[bi] ? bi : 'vale';
+  const B = BIOMES[biomeId];
+  // the province tints the sky; the palette keeps its own character underneath
+  theme = B.sky ? { ...THEMES[themeId], sky: THEMES[themeId].sky.map(([u, z, h]) => [u, mixHex(z, B.sky[0], B.sky[1] * 0.6), mixHex(h, B.sky[0], B.sky[1])]) } : THEMES[themeId];
   seasonId = sn;
   Object.assign(PAL, BASE, theme.pal);
-  seasonal(PAL, sn);
+  // the province repaints the land; from above it tints more lightly (its identity lives in the far margin)
+  for (const k in B.pal) PAL[k] = mixHex(PAL[k] || B.pal[k], B.pal[k], top ? 0.5 : 0.7);
+  seasonal(PAL, sn, top);
   themeGen++;
   // the HUD and panels share the world's colours
   if (typeof document !== 'undefined') {

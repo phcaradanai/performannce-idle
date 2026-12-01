@@ -1,6 +1,8 @@
 // The kingdom simulation: one persistent world shared by every layout.
 // Telemetry only changes WHAT appears (elites, carts, birds, fog, mill speed);
 // income and progression run on fixed clocks so a busy PC never pays better.
+import { wavePool, MOB_BASE, packDef, recordKill } from './rifts.js';
+import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
 import { t as tr, tl } from './i18n.js';
 import { note, culprit, KIND_RES } from './insight.js';
@@ -129,7 +131,7 @@ export const S = {
   towers: TOWER_PLOTS.map((p, i) => ({ ...p, type: i === 0 ? 'archer' : null, lvl: i === 0 ? 1 : 0, cd: 0, flash: 0 })),
   econ: { farm: 1, lumber: 1, quarry: 1 },
   seen: {},
-  showpieces: { owned: {}, recent: [], beacon: false, glassAt: 0 },
+  showpieces: { owned: {}, recent: [], beacon: false, glassAt: 0, grand: {}, build: null },
   guests: {}, keepOff: {}, statues: [], letters: [], glass: {}, banner: {}, realm: '', // visitors, keepsakes, heraldry
   proj: {}, build: null, pin: null,            // kingdom projects (levels), the one under construction, the player's pick
   exp: null, expN: 0, expDest: null, relics: {}, // expeditions and the relic collection
@@ -281,6 +283,7 @@ export function suggestDest() {
 const missing = (k) => RELIC_SETS[k].filter((r) => !(S.relics || {})[r]).length;
 function finishExpedition() {
   const e = S.exp; S.exp = null;
+  S.follow = false;   // watching belongs to one journey: the strip returns to the kingdom when they are home
   const set = RELIC_SETS[e.dest];
   const miss = set.filter((r) => !S.relics[r]);
   // the Library's archivists know what is still missing; otherwise it is a fair draw
@@ -692,6 +695,7 @@ const BASE = {
   golem: { hp: 0, speed: 0.8, dmg: 10, size: 1.9, aura: PAL.core, label: 'Rubble Golem', src: 'Disk' },
   wraith: { hp: 0, speed: 1.25, dmg: 7, size: 1.6, aura: PAL.mist, label: 'Fog Wraith', src: 'RAM' },
   champion: { hp: 0, speed: 1.05, dmg: 12, size: 1.75, aura: PAL.gloom, label: 'Gloom Champion', src: '' },
+  ...MOB_BASE,   // the Rift Packs' foes
 };
 // Difficulty and bounties level off at wave 60: past that, variety comes from elites and
 // champions, not from ever-bigger numbers (a kingdom left running for days stays healthy).
@@ -717,9 +721,7 @@ function planWave() {
   const w = S.wave;
   const sc = waveScale(w);
   const n = Math.min(7, 3 + Math.floor(w / 4));
-  const pool = ['slime'];
-  if (w >= 3) pool.push('imp');
-  if (w >= 6) pool.push('boar');
+  const pool = wavePool(w);   // the Rift's current world decides who comes through
   const q = [];
   const pr = pressure();
   let elite = null;
@@ -768,7 +770,7 @@ function spawnEnemy(s) {
     alt: s.kind === 'wyrm' ? 3.2 : 0, spawnT: 0, culprit: s.culprit || '', color: s.kind === 'slime' ? pick(['#9b86b4', '#86a9a2', '#b48aa0']) : null, boss: s.boss,
   };
   live.enemies.push(e);
-  burst(e.x, e.z, 1.2, s.rank ? 22 : 8, 'magic', PAL.lavender);
+  burst(e.x, e.z, 1.2, s.rank ? 22 : 8, 'magic', packDef().a);
   if (s.rank) cam_focus(e.x);
 }
 let cam_focus = () => {};
@@ -786,6 +788,7 @@ export function damage(e, amt, src) {
 function kill(e, src) {
   e.hp = 0; e.dieT = 0;
   S.stats.kills++;
+  recordKill(e.kind);
   if (e.rank) S.stats.elites++;
   earn('gold', e.bounty, e.x, e.z, e.alt + e.size * 1.3);
   burst(e.x, e.z, e.alt + 0.6, e.rank ? 26 : 10, 'magic', e.rank ? e.auraColor : PAL.lavender);
@@ -826,6 +829,7 @@ function updateEnemy(e, dt) {
     e.moving = true;
   }
   if (e.kind === 'wyrm') e.alt = 3 + Math.sin(e.phase * 0.6) * 0.4;
+  else if (MOTION[e.kind]) MOTION[e.kind](e, dt);
   if (e.rank && Math.random() < dt * 6) live.particles.push({ type: e.kind === 'brute' ? 'ember' : 'magic', x: e.x + rand(-0.4, 0.4), z: e.z, y: e.alt + rand(0.3, e.size), vx: rand(-0.3, 0.3), vz: 0, vy: rand(0.4, 1), t: 0, life: 1, s: rand(0.06, 0.12), col: e.auraColor });
 }
 
@@ -1193,6 +1197,7 @@ export function save() {
     gate: S.gate.lvl, guards: S.guards, steward: S.steward, stats: S.stats, rank: S.rank, seen: S.seen,
     proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, fest: S.fest, festN: S.festN,
     stewardPlus: S.stewardPlus, seasonSeen: S.seasonSeen,
+    rifts: S.rifts, loc: S.loc, locs: S.locs, bestiary: S.bestiary, follow: S.follow,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
     showpieces: S.showpieces,
   };
@@ -1230,10 +1235,12 @@ export function load() {
   S.guards = d.guards || 1; S.steward = d.steward ?? true; Object.assign(S.stats, d.stats || {});
   S.rank = d.rank ?? null;
   S.seen = d.seen || {};
-  S.showpieces = { owned: { ...d.showpieces?.owned }, recent: Array.isArray(d.showpieces?.recent) ? d.showpieces.recent.slice(0, 5) : [], beacon: d.showpieces?.beacon === true, glassAt: Number(d.showpieces?.glassAt) || 0 };
+  S.showpieces = { owned: { ...d.showpieces?.owned }, recent: Array.isArray(d.showpieces?.recent) ? d.showpieces.recent.slice(0, 5) : [], beacon: d.showpieces?.beacon === true, glassAt: Number(d.showpieces?.glassAt) || 0,
+    grand: d.showpieces?.grand && typeof d.showpieces.grand === 'object' ? d.showpieces.grand : {}, build: typeof d.showpieces?.build === 'string' ? d.showpieces.build : null };
   S.proj = d.proj || {}; S.build = d.build || null; S.pin = d.pin || null;
   S.exp = d.exp || null; S.expN = d.expN || 0; S.expDest = d.expDest || null; S.relics = d.relics || {};
   S.fest = d.fest || null; S.festN = d.festN || 0; S.stewardPlus = d.stewardPlus ?? true; S.seasonSeen = d.seasonSeen ?? null;
+  S.rifts = d.rifts || null; S.loc = d.loc || 'vale'; S.locs = d.locs || {}; S.bestiary = d.bestiary || {}; S.follow = d.follow ?? false;
   S.guests = d.guests || {}; S.keepOff = d.keepOff || {}; S.statues = d.statues || []; S.letters = d.letters || []; S.glass = d.glass || {}; S.banner = d.banner || {}; S.realm = d.realm || '';
   refreshBonus();
   S.gate.hp = S.gate.max; S.core.hp = S.core.max;

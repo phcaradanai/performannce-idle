@@ -1021,7 +1021,8 @@ function takePhoto(src, r) {
     if (top) { sw = W; sh = Math.min(H, W * 1.25); sx = 0; sy = clamp(q[1] - sh / 2, 0, H - sh); }
     else { sh = H; sw = Math.min(W, H * 1.6); sx = clamp(q[0] - sw / 2, 0, W - sw); sy = 0; }
   }
-  const k = 420 / Math.max(sw, sh), dx = src.width / W, dy = src.height / H;
+  // device pixels per CSS pixel of the whole strip (the kingdom may hold only part of it)
+  const r0 = src.getBoundingClientRect(), k = 420 / Math.max(sw, sh), dx = src.width / (r0.width || W), dy = src.height / (r0.height || H);
   const c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
   c.getContext('2d').drawImage(src, sx * dx, sy * dy, sw * dx, sh * dy, 0, 0, c.width, c.height);
   const img = c.toDataURL('image/jpeg', 0.82);

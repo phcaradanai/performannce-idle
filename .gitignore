@@ -1,0 +1,6 @@
+# personal runtime data: the save, the chronicle ledger, window prefs, photos and logs
+server/save*.json
+server/ledger*.json
+server/prefs*.json
+server/album*.json
+server/*.log

@@ -7,6 +7,11 @@ import { clearSprites } from './art.js';
 import * as UI from './ui.js';
 import { sfx } from './audio.js';
 import { updateLife, lifeDebug } from './moments.js';
+import './realms-text.js';
+import './living-text.js';
+import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
+import { splitFor, setPane, drawPane } from './adventure.js';
+import { updateRifts, applyLook, setTravelHook, summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS } from './rifts.js';
 import './guests-text.js';
 import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest } from './guests.js';
 import { updateWonders, wonderDebug, currentWonder } from './wonders.js';
@@ -80,6 +85,8 @@ addEventListener('cd-ui', (ev) => {
   if (d.wake) { wake(); sleepSoon(); }
   if (d.lens != null) setLens(!!d.lens);
   if (d.guest) guestDebug.start(d.guest);
+  if (d.pack) { W.S.rifts && (W.S.rifts.open[d.pack] = 1); summonPack(d.pack, true); }
+  if (d.loc) { (W.S.locs ||= {})[d.loc] = 1; travel(d.loc); }
   if (d.glass) guestDebug.glass(d.glass);
 });
 app.expand = (px) => { if (app.prefs) fetch('/api/window', { method: 'POST', body: JSON.stringify({ op: 'expand', px }) }).catch(() => {}); };
@@ -136,6 +143,25 @@ function placeDesk(r) {
 }
 
 let ghost = null, layoutKey = '';
+// The kingdom's share of the strip: all of it, or (while an expedition is followed) the part
+// beside the expedition pane. The camera is fitted to that share, so the two never overlap.
+const STAGE = { w: 0, h: 0, dpr: 1, vertical: false };
+let splitKey = '', split = null;
+function fitKingdom(force) {
+  if (!STAGE.w) return;
+  split = edge === 'showcase' ? null : splitFor(STAGE.w, STAGE.h, STAGE.vertical);
+  const kw = split ? split.kw : STAGE.w, kh = split ? split.kh : STAGE.h;
+  const key = [edge, kw, kh, STAGE.dpr].join('|');
+  setPane(split && split.pane);
+  const pr = split && !split.pane.v ? split.pane.w + 'px' : '0px';
+  if (pr !== STAGE.pr) { STAGE.pr = pr; stage.style.setProperty('--pane-r', pr); }
+  if (!force && key === splitKey) return;
+  splitKey = key;
+  configure(STAGE.vertical ? 'top' : 'side', kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right');
+  applyLook();   // each dock shape dresses the province its own way
+  clearSprites();
+  invalidateStatic();
+}
 function applyLayout(animate) {
   const oldRect = stage.getBoundingClientRect();
   if (animate && oldRect.width > 0) {
@@ -160,10 +186,9 @@ function applyLayout(animate) {
   document.body.classList.toggle('v', vertical);
   const dpr = Math.min(window.devicePixelRatio || 1, app.prefs ? 1.25 : edge === 'showcase' ? 1.5 : 2);
   cv.width = Math.max(1, Math.round(r.w * dpr)); cv.height = Math.max(1, Math.round(r.h * dpr));
-  configure(vertical ? 'top' : 'side', r.w, r.h, dpr, edge === 'showcase', edge === 'right');
+  Object.assign(STAGE, { w: r.w, h: r.h, dpr, vertical });
+  fitKingdom(true);
   if (edge === 'showcase') cam.camX = cam.targetX = W.live.focusX;
-  clearSprites();
-  invalidateStatic();
   placeDesk(r);
   if (animate && ghost) {
     const g = ghost;
@@ -290,8 +315,13 @@ setHeraldHook((text, sub) => {
   peekLens(12);
 });
 // seasons layer over the palette; repaint when one turns
-applyTheme(themeId, W.season());
-W.setSeasonHook((sn) => { applyTheme(themeId, sn); clearSprites(); invalidateStatic(); });
+applyTheme(themeOpen(themeId) ? themeId : 'meadow', W.season());
+W.setSeasonHook((sn) => { applyLook(); clearSprites(); invalidateStatic(); });
+// the kingdom's province repaints the land (and the cached ground) when it changes
+setTravelHook(() => { clearSprites(); invalidateStatic(); });
+// a grand work finished, restyled or put away: the road lives in the cached ground
+setWorksHook(() => { invalidateStatic(); UI.refreshAlmanac?.(); });
+applyLook(); clearSprites(); invalidateStatic();
 connectLive();
 applyLayout(false);
 
@@ -315,7 +345,8 @@ let lastTick = performance.now(), nextTick = lastTick, timer;
 let hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = lastTick;
 function step(dt) {
   const n = UI.settings.speed;
-  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateGuests(dt); }
+  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateGuests(dt); updateRifts(dt); }
+  updateWorks(dt);
 }
 function targetFps() {
   if (document.hidden) return 0;
@@ -342,9 +373,15 @@ function tick() {
     updateGlass(dt, !!wonder);
     updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
     if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
+    fitKingdom(false);
     updateCam(dt);
-    ctx.setTransform(cv.width / cam.W, 0, 0, cv.height / cam.H, 0, 0);
-    renderFrame(ctx, dt, W.S.t);
+    ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
+    if (split) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
+      renderFrame(ctx, dt, W.S.t);
+      ctx.restore();
+      drawPane(ctx, W.S.t, dt);
+    } else renderFrame(ctx, dt, W.S.t);
     msAvg = msAvg * 0.92 + (performance.now() - t0) * 0.08;
     fpsCount++;
     hudT += dt;
@@ -377,4 +414,4 @@ document.addEventListener('visibilitychange', rescheduleRendering);
 rescheduleRendering();
 addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
 // debugging / testing handle
-window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, guests: guestDebug, wonders: wonderDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };
+window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS }, guests: guestDebug, wonders: wonderDebug, works: worksDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };

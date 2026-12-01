@@ -187,3 +187,6 @@ body.v #wonderRibbon[data-lane="sky"] { top: auto; bottom: 48px; }
 @container (max-width: 730px) {
   .pane[data-pane="chronicle"].on { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* while an expedition pane shares a top/bottom strip, the corner controls stay with the kingdom */
+#stage #hud { right: calc(8px + var(--pane-r, 0px)); transition: opacity .8s, right .35s ease; }

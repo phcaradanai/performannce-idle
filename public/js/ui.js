@@ -6,8 +6,10 @@ import { S, live, act, COSTS, canAfford, towerStats, smite, say, chatterFor, rat
   holdFestival, festActive, festReady, FEST_COST, season, seasonDay, SEASON_DAYS, TRADE, trade, projTitle, projPerk } from './world.js';
 import { tele, SCENARIOS, setMode, setScenario, fmtBytes } from './telemetry.js';
 import { audio, setSound } from './audio.js';
-import { clamp, THEMES, themeId, applyTheme } from './util.js';
-import { clearSprites } from './art.js';
+import { clamp, THEMES, themeId, applyTheme, PAL } from './util.js';
+import { clearSprites, drawEnemy } from './art.js';
+import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
+import { toggleFollow } from './adventure.js';
 import { invalidateStatic } from './render.js';
 import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
@@ -15,6 +17,8 @@ import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATU
 import { lens, setLens, dayKey, dayList, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, clock, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
 import { beaconCost, commission, commissions, lightBeacon, wonderKeys, wonderNotice } from './wonders.js';
 import { cameoLabel } from './cameos.js';
+import { WORKS, workState, startWork, setStyle, toggleShow, progress, minutesLeft, missing, reqText, nextWork, themeOpen, themeReq, shown as workShown } from './works.js';
+import { vitalLabel } from './vitals.js';
 
 const $ = (id) => document.getElementById(id);
 export const perf = { ms: 0, fps: 0, frames: 0 };
@@ -140,6 +144,9 @@ export function showTip(x, y, h) {
   else if (h.kind === 'lens') hint = tr('tip.lens');
   else if (h.kind === 'guest') hint = tr('tip.greet');
   else if (h.kind === 'keep' || h.kind === 'statue') hint = tr('tip.keep');
+  else if (h.kind === 'vital') hint = tr('tip.vital');
+  else if (h.kind === 'work') hint = tr('wk.tip');
+  else if (h.kind === 'adventure') hint = tr(h.ref === 'pane' ? 'adv.paneTip' : h.ref === 'open' ? 'adv.openTip' : 'adv.closeTip');
   else hint = tr('tip.inspect');
   tip.innerHTML = `${esc(h.label)}<small>${esc(hint)}</small>`;
   tip.style.opacity = '1';
@@ -201,6 +208,8 @@ export function openFor(x, y, h) {
     return;
   }
   if (k === 'keep') { openCard(x, y, `<h3>${tr('k.' + ref)}</h3>${sub(tr('kd.' + ref))}`); return; }
+  // a machine reading: its name in words, and the key to its three states
+  if (k === 'vital') { openCard(x, y, `<h3>${vitalLabel(ref)}</h3>${sub(tr('vt.' + ref + '.h'))}<p class="vkey">${tr('vt.' + ref + '.key').split(' · ').map((l) => `<span>${l}</span>`).join('')}</p>`); return; }
   if (k === 'statue') { openCard(x, y, `<h3>${h.label}</h3>${sub(tr('kd.' + KEEPS[ref]))}`); return; }
   if (k === 'villager' || k === 'guard') {
     const v = ref;
@@ -277,18 +286,50 @@ export function openFor(x, y, h) {
   openCard(x, y, `<h3>${h.label}</h3>${mean.startsWith('mean.') ? '' : sub(mean)}`);
 }
 
+const sv = (c) => PAL[c] || c;
+function workIcon(k, cs) {
+  const a = sv(cs[0]), b = sv(cs[1] || cs[0]), c = sv(cs[2] || cs[1] || cs[0]);
+  const body = {
+    lanterns: `<path d="M1 4 Q14 12 27 4" fill="none" stroke="var(--p-ink)" stroke-opacity=".5"/><ellipse cx="7" cy="9" rx="2.4" ry="3" fill="${a}"/><ellipse cx="14" cy="10.5" rx="2.4" ry="3" fill="${b}"/><ellipse cx="21" cy="9" rx="2.4" ry="3" fill="${c}"/>`,
+    gardens: `<circle cx="6" cy="9" r="2.6" fill="${a}"/><circle cx="12" cy="8" r="2.6" fill="${b}"/><circle cx="18" cy="9" r="2.6" fill="${a}"/><circle cx="23" cy="7.5" r="2" fill="${c}"/><path d="M2 17H26M4 12V19M9 12V19M14 12V19M19 12V19M24 12V19" stroke="var(--p-wood)" stroke-width="1.4"/>`,
+    kites: `<path d="M14 1L20 8L14 15L8 8Z" fill="${a}"/><path d="M14 1L8 8L14 15Z" fill="${b}"/><path d="M14 15 Q11 18 8 17 Q5 16 3 19" fill="none" stroke="var(--p-ink)" stroke-opacity=".5"/>`,
+    road: `<rect x="1" y="6" width="26" height="10" rx="2" fill="${a}"/><g fill="${b}"><ellipse cx="5" cy="9" rx="2.5" ry="1.6"/><ellipse cx="11" cy="9" rx="2.5" ry="1.6"/><ellipse cx="17" cy="9" rx="2.5" ry="1.6"/><ellipse cx="23" cy="9" rx="2.5" ry="1.6"/><ellipse cx="8" cy="13" rx="2.5" ry="1.6"/><ellipse cx="14" cy="13" rx="2.5" ry="1.6"/><ellipse cx="20" cy="13" rx="2.5" ry="1.6"/></g>`,
+    dress: `<path d="M5 2H13V17L9 14L5 17Z" fill="${a}" stroke="${b}"/><path d="M15 2H23V17L19 14L15 17Z" fill="${a}" stroke="${b}"/><circle cx="9" cy="8" r="1.6" fill="${b}"/><circle cx="19" cy="8" r="1.6" fill="${b}"/>`,
+    moongate: `<circle cx="14" cy="10" r="6.5" fill="${b}" fill-opacity=".55"/><circle cx="14" cy="10" r="7.5" fill="none" stroke="var(--p-stone2)" stroke-width="2.6"/><circle cx="14" cy="2.5" r="1.4" fill="${a}"/><rect x="4" y="18" width="20" height="1.6" fill="var(--p-stone2)"/>`,
+  }[k];
+  return `<svg viewBox="0 0 28 20" width="34" height="24" aria-hidden="true">${body}</svg>`;
+}
 export function clickWorld(x, y, h) {
   S.lastInput = S.t;
   if (!h) { closeCard(); return; }
   if (h.kind === 'enemy') { smite(h.ref); closeCard(); return; }
   if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
+  // the expedition: its badge, its window, or the party itself on the road
+  if (h.kind === 'adventure') { if (h.ref !== 'pane') toggleFollow(h.ref === 'open'); closeCard(); return; }
+  if (h.ref === 'expedition') { toggleFollow(true); closeCard(); return; }
+  if (h.kind === 'work') { closeCard(); tab = 'projects'; toggleAlmanac(true); showTab('projects'); return; }
   openFor(x, y, h);
 }
 
 // ------------------------------------------------------------------ almanac
 let almanacOpen = false, tab = 'kingdom';
-const TABS = ['kingdom', 'projects', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+const TABS = ['kingdom', 'projects', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
 let carvePick = null, album = null, albumAt = 0;
+const mobURL = new Map();
+function mobSrc(kind, seen) {
+  const key = kind + (seen ? 1 : 0) + themeId;
+  if (mobURL.has(key)) return mobURL.get(key);
+  const c0 = document.createElement('canvas'); c0.width = c0.height = 160;
+  const g = c0.getContext('2d'), b = MOB_BASE[kind] || { size: 1 };
+  drawEnemy(g, 80, 140, 90 / b.size, { kind, size: b.size, facing: 1, phase: 1, hit: 0, rank: 0, alt: 0, seed: 1, x: 0, hp: 1, max: 1 }, 0.5);
+  // trim to the drawn pixels (skipping the faint shadow) so every mob fills its tile
+  const px = g.getImageData(0, 0, 160, 160).data; let x0 = 160, y0 = 160, x1 = 0, y1 = 0;
+  for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) if (px[(y * 160 + x) * 4 + 3] > 90) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const c = document.createElement('canvas'), w = Math.max(1, x1 - x0 + 4), h = Math.max(1, y1 - y0 + 4); c.width = w; c.height = h;
+  const g2 = c.getContext('2d'); g2.drawImage(c0, x0 - 2, y0 - 2, w, h, 0, 0, w, h);
+  if (!seen) { g2.globalCompositeOperation = 'source-in'; g2.fillStyle = 'rgba(70,55,79,0.55)'; g2.fillRect(0, 0, w, h); }
+  const url = c.toDataURL(); mobURL.set(key, url); return url;
+}
 const portraitURL = new Map();
 function portraitSrc(k, mode) { const key = k + mode + themeId; if (!portraitURL.has(key)) portraitURL.set(key, portrait(k, mode).c.toDataURL()); return portraitURL.get(key); }
 function loadAlbum() {
@@ -329,7 +370,7 @@ onLang(() => {
 function buildAlmanac() {
   const el = $('almanac');
   const scen = Object.keys(SCENARIOS).map((k) => `<button data-sc="${k}">${scenName(k)}</button>`).join('');
-  const themes = Object.entries(THEMES).map(([k, v]) => `<button class="theme" data-theme="${k}"><span class="sw">${v.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${tr('theme.' + k)}</b></button>`).join('');
+  const themes = Object.entries(THEMES).map(([k, v]) => `<button class="theme" data-theme="${k}"><span class="sw">${v.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${tr('theme.' + k)}</b><small></small></button>`).join('');
   const langs = Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}" lang="${k}">${v}</button>`).join('');
   const tg = (id, k) => `<button class="tog" id="${id}"><i></i><span>${tr(k)}</span></button>`;
   el.innerHTML = `<nav class="alm-nav">
@@ -347,7 +388,13 @@ function buildAlmanac() {
   </section>
   <section class="pane" data-pane="projects">
     <div class="wide"><div class="phead"><span class="scen" id="projHead"></span><span class="trade" id="tradeBox"></span></div><div class="pgrid" id="pgrid"></div></div>
+    <div class="wide works"><h2 class="sec">${tr('wk.title')} <small class="cnt" id="wkCnt"></small></h2><p class="scen">${tr('wk.note')}</p><div class="pgrid" id="worksGrid"></div></div>
     <div class="wide commissions"><h2 class="sec">${tr('decor.title')}</h2><p class="scen">${tr('decor.note')}</p><div class="pgrid" id="decorGrid"></div><div id="beaconBox"></div></div>
+  </section>
+  <section class="pane" data-pane="realms">
+    <div class="wide"><div class="sec">${tr('rl.places')}</div><div class="pgrid" id="rlPlaces"></div><div class="scen">${tr('rl.placesNote')}</div></div>
+    <div class="wide"><div class="sec">${tr('rl.packs')} <small class="cnt" id="rlCnt"></small></div><div class="pgrid" id="rlPacks"></div>
+      ${tg('driftTog', 'rl.drift')}<div class="scen">${tr('rl.packsNote')}</div></div>
   </section>
   <section class="pane" data-pane="guests">
     <div class="wide"><div class="sec">${tr('gb.visitors')} <small class="cnt" id="gbCnt"></small></div><div class="ggrid" id="gbGrid"></div><div class="scen" id="gbEra"></div></div>
@@ -407,6 +454,7 @@ function buildAlmanac() {
       <div class="links"><button class="link warn" id="resetBtn">${tr('alm.reset')}</button></div></div>
   </section>`;
   $('almX').onclick = () => toggleAlmanac(false);
+  $('driftTog').onclick = () => { setDrift(!driftOn()); $('driftTog').classList.toggle('on', driftOn()); };
   el.querySelectorAll('[data-pane]').forEach((pane) => { pane.id = 'pane-' + pane.dataset.pane; });
   $('realmIn').value = S.realm || '';
   $('realmIn').oninput = (e) => { S.realm = e.target.value.slice(0, 28); };
@@ -415,7 +463,7 @@ function buildAlmanac() {
   el.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
   el.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => { setMode(b.dataset.src === 'live'); refreshAlmanac(); }));
   el.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { setMode(false); setScenario(b.dataset.sc); refreshAlmanac(); }));
-  el.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { setTheme(b.dataset.theme); refreshAlmanac(); }));
+  el.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { if (!themeOpen(b.dataset.theme)) return; setTheme(b.dataset.theme); refreshAlmanac(); }));
   $('stewardBtn').onclick = () => { S.steward = !S.steward; refreshAlmanac(); };
   $('stewardPlusBtn').onclick = () => { S.stewardPlus = !S.stewardPlus; refreshAlmanac(); };
   $('heraldBtn').onclick = () => { setHeralds(!heraldsOn()); refreshAlmanac(); };
@@ -453,11 +501,19 @@ function buildAlmanac() {
     else if (d === 'exp') sendExpedition(S.expDest || suggestDest());
     else if (d === 'fest') holdFestival();
     else if (d === 'trade') trade(arg);
+    else if (d === 'go') travel(arg);
+    else if (d === 'settle') unlockLocation(arg);
+    else if (d === 'rpopen') unlockPack(arg);
+    else if (d === 'rpsum') summonPack(arg);
+    else if (d === 'follow') toggleFollow(true);
     else if (d === 'day') { chronDay = arg; chronHour = chronBin = null; }
     else if (d === 'range') { chronRange = +arg; chronHour = chronBin = null; }
     else if (d === 'bin') { chronBin = arg === 'all' || +arg === chronBin ? null : +arg; chronHour = null; }
     else if (d === 'hour') chronHour = arg === 'all' || +arg === chronHour ? null : +arg;
     else if (d === 'decor') commission(arg);
+    else if (d === 'work') startWork(arg);
+    else if (d === 'wstyle') { const [k, i] = arg.split('.'); setStyle(k, +i); }
+    else if (d === 'wshow') toggleShow(arg);
     else if (d === 'beacon') lightBeacon();
     else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
     else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
@@ -510,7 +566,12 @@ function refreshAlmanac() {
   $('soundBtn').classList.toggle('on', audio.on);
   $('speedBtn').classList.toggle('on', settings.speed > 1);
   refreshRenderSettings();
-  el.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === themeId));
+  el.querySelectorAll('[data-theme]').forEach((b) => {
+    const open = themeOpen(b.dataset.theme);
+    b.classList.toggle('on', b.dataset.theme === themeId); b.classList.toggle('locked', !open); b.disabled = !open;
+    b.title = open ? '' : themeReq(b.dataset.theme);
+    const r = b.querySelector('small'); if (r) r.textContent = open ? '' : themeReq(b.dataset.theme);
+  });
   if (app.prefs) {
     const P = app.prefs;
     el.querySelectorAll('#edgeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.edge === P.edge));
@@ -572,6 +633,20 @@ function updateAlmanacLive() {
         : `${costLine(c)}<span class="pbtns"><button class="mini${S.pin === pj.k ? ' on' : ''}" data-do="pin:${pj.k}" title="${tr('pj.pin.d')}">${tr(S.pin === pj.k ? 'pj.pinned' : 'pj.pin')}</button><button class="mini go" data-do="build:${pj.k}" ${!S.build && canAfford(c) ? '' : 'disabled'}>${tr(lvl ? 'pj.upgrade' : 'pj.build')}</button></span>`;
       return `<div class="pcard${done ? ' done' : ''}${building ? ' busy' : ''}"><b>${name}</b><span class="perk">${projPerk(pj.k, done ? lvl : lvl + 1)}</span><div class="pfoot">${state}</div>${building ? `<i class="pbar" style="width:${(100 * S.build.t / S.build.total).toFixed(0)}%"></i>` : ''}</div>`;
     }).join(''));
+    // grand works: built one at a time on the real clock, then styled and displayed at will
+    const nx = nextWork();
+    setHTML('wkCnt', `${WORKS.filter((w) => workState(w.k) === 'done').length} / ${WORKS.length}`);
+    setHTML('worksGrid', WORKS.map((w) => {
+      const stt = workState(w.k), busy = !!S.showpieces.build, cs = w.styles[(S.showpieces.grand?.[w.k]?.style || 0) % 3];
+      let foot;
+      if (stt === 'done') foot = `<span class="wstyles">${w.styles.map((sc, i) => `<button class="sw${(S.showpieces.grand[w.k].style || 0) === i ? ' on' : ''}" data-do="wstyle:${w.k}.${i}" title="${tr('wk.s.' + w.k)[i]}" style="--c:${sv(sc[0])}"></button>`).join('')}</span><button class="mini" data-do="wshow:${w.k}">${tr(workShown(w.k) ? 'wk.hide' : 'wk.show')}</button>`;
+      else if (stt === 'building') foot = `<span class="pstate">${tr('wk.mins', { n: minutesLeft(w.k) })}</span>`;
+      else if (stt === 'locked') foot = `<span class="pstate lock">${missing(w.k).map(reqText).join(' · ')}</span>`;
+      else foot = `${costLine(w.cost)}<span class="pbtns"><span class="pstate">${tr('wk.mins', { n: w.mins })}</span><button class="mini go" data-do="work:${w.k}" ${!busy && canAfford(w.cost) ? '' : 'disabled'} title="${busy ? tr('wk.busy') : ''}">${tr('wk.build')}</button></span>`;
+      return `<div class="pcard wcard${stt === 'done' ? ' done' : ''}${stt === 'building' ? ' busy' : ''}${stt === 'locked' ? ' locked' : ''}${nx && nx.k === w.k && stt === 'ready' ? ' next' : ''}">
+        <span class="wico">${workIcon(w.k, cs)}</span><b>${tr('wk.' + w.k)}</b><span class="perk">${tr('wk.' + w.k + '.d')}</span><div class="pfoot">${foot}</div>
+        ${stt === 'building' ? `<i class="pbar" style="width:${(100 * progress(w.k)).toFixed(0)}%"></i>` : ''}</div>`;
+    }).join(''));
     setHTML('decorGrid', commissions.map(({ key, cost }) => {
       const owned = Object.hasOwn(S.showpieces.owned, key), on = S.showpieces.owned[key];
       return `<div class="pcard decor-card${on ? ' done' : ''}"><b>${tr('decor.' + key)}</b><span class="perk">${tr('decor.' + key + '.d')}</span>
@@ -583,7 +658,7 @@ function updateAlmanacLive() {
   if (tab === 'journal') {
     const dest = S.expDest || suggestDest();
     setHTML('expBox', S.exp
-      ? `<div class="note">${tr('exp.away', { place: tr('dest.' + S.exp.dest) })}<br><b>${tr('exp.back', { t: mmss(S.exp.total - S.exp.t) })}</b></div>`
+      ? `<div class="note">${tr('exp.away', { place: tr('dest.' + S.exp.dest) })}<br><b>${tr('exp.back', { t: mmss(S.exp.total - S.exp.t) })}</b></div><button class="act" data-do="follow"><div><b>${tr('adv.follow')}</b></div></button>`
       : `<div class="seg dests">${Object.keys(RELIC_SETS).map((k) => `<button data-do="dest:${k}" class="${k === dest ? 'on' : ''}">${tr('dest.' + k)}</button>`).join('')}</div>
         <div class="scen">${tr('exp.note', { t: Math.round(expTime() / 60) })}</div>
         <button class="act" data-do="exp" ${canAfford(expCost()) ? '' : 'disabled'}><div><b>${tr('exp.send')}</b><span class="d">${tr('dest.' + dest)}</span></div>${costLine(expCost())}</button>`);
@@ -630,6 +705,28 @@ function updateAlmanacLive() {
       <span class="phb"><button data-do="star:${p.id}" title="${tr('gb.star')}">${p.star ? '★' : '☆'}</button><button data-do="del:${p.id}" title="${tr('gb.del')}">×</button></span></figure>`).join('') : `<span class="scen">${tr('gb.albumEmpty')}</span>`);
     const L = tl_('gl.letter'), realm = S.realm || tr('realm.default');
     setHTML('gbLetters', S.letters.length ? S.letters.slice(0, 6).map((l) => `<p class="letter">“${esc((L[l.i % L.length] || '').replace('{realm}', realm))}”<i>— ${esc(typeof l.w === 'number' ? nameOf(l.w) : l.w)} · ${new Date(l.at).toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { day: 'numeric', month: 'short' })}</i></p>`).join('') : `<span class="scen">${tr('gb.lettersEmpty')}</span>`);
+  }
+  if (tab === 'realms') {
+    $('driftTog').classList.toggle('on', driftOn());
+    const here = location(), ap = activePack(), at = attuning();
+    setHTML('rlPlaces', LOC_KEYS.map((k) => {
+      const L = LOCATIONS[k], open = locOpen(k);
+      const foot = k === here ? `<span class="pstate done">${tr('rl.here')}</span>`
+        : open ? `<span class="pbtns"><button class="mini go" data-do="go:${k}">${tr('rl.go')}</button></span>`
+        : `${costLine(L.cost)}<span class="pbtns"><button class="mini go" data-do="settle:${k}" ${canAfford(L.cost) ? '' : 'disabled'}>${tr('rl.unlock')}</button></span>`;
+      return `<div class="pcard place p-${k}${k === here ? ' done' : ''}"><b>${tr('loc.' + k)}</b><span class="perk">${tr('loc.' + k + '.d')}</span><span class="perk"><i class="dot" style="background:${PACKS[L.pack].a}"></i>${tr('rl.home', { name: tr('rp.' + L.pack) })}</span><div class="pfoot">${foot}</div></div>`;
+    }).join(''));
+    const all = PACK_KEYS.flatMap((k) => PACKS[k].mobs), met = all.filter((m) => (S.bestiary || {})[m]).length;
+    $('rlCnt').textContent = tr('rl.bestiary', { n: met, m: all.length });
+    setHTML('rlPacks', PACK_KEYS.map((k) => {
+      const P = PACKS[k], open = packOpen(k);
+      const mobs = P.mobs.map((m) => { const n = (S.bestiary || {})[m] || 0; return `<span class="mob" title="${tr('foe.' + m)} · ${n ? tr('rl.kills', { n }) : tr('rl.unseen')}"><img src="${mobSrc(m, n > 0)}" alt=""></span>`; }).join('');
+      const foot = k === ap && !at ? `<span class="pstate done">${tr('rl.active')}</span>`
+        : at && at.to === k ? `<span class="pstate">${tr('rl.attuning', { p: Math.floor((100 * at.t) / at.dur) })}</span>`
+        : open ? `${costLine(SUMMON_COST)}<span class="pbtns"><button class="mini go" data-do="rpsum:${k}" ${at || !canAfford(SUMMON_COST) ? 'disabled' : ''}>${tr('rl.summon')}</button></span>`
+        : `${costLine(P.cost)}<span class="pbtns"><button class="mini go" data-do="rpopen:${k}" ${canAfford(P.cost) ? '' : 'disabled'}>${tr('rl.open')}</button></span>`;
+      return `<div class="pcard pack${k === ap ? ' done' : ''}" style="--pk:${P.a}"><b><i class="dot" style="background:${P.a}"></i>${tr('rp.' + k)}</b><span class="perk">${tr('rp.' + k + '.d')}</span><span class="mobs">${mobs}</span><div class="pfoot">${foot}</div></div>`;
+    }).join(''));
   }
   if (tab === 'chronicle') {
     const days = dayList(), today = dayKey();

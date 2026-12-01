@@ -16,8 +16,8 @@ Hover the strip to show the HUD: two small frosted pills (resources; rank and se
 the Almanac button, whose corner dot shows live (teal) or simulated (peach) telemetry. A Smite button appears
 only while foes are on the road. The HUD fades away while you work.
 
-The **Almanac** (book button, or the `A` key) slides out of the strip as a paper drawer with seven tabs:
-**Kingdom** (season, festivals, Steward), **Projects**, **Guestbook** (visitors, keepsakes, heraldry,
+The **Almanac** (book button, or the `A` key) slides out of the strip as a paper drawer with tabs for
+**Kingdom** (season, festivals, Steward), **Projects**, **Realms** (locations and Rift Packs), **Guestbook** (visitors, keepsakes, heraldry,
 statues, album, letters), **Journal** (expeditions, relics, sightings),
 **Chronicle** (your machine's day), **Signals** (what each reading does) and **Settings** (language,
 palette, heralds, window), where you can:
@@ -49,6 +49,74 @@ The kingdom is a monitor you can actually read, and it remembers.
 Only live readings are recorded; time the app was closed or simulating stays a gap. The history
 lives in `server/ledger.json`, apart from the kingdom, so starting a new kingdom keeps it. Core
 Defender never names itself: its own process tree is excluded.
+
+## Seeing your machine in the world
+
+No numbers needed, even on the slimmest strip. Each reading has its own place, its own kind of
+motion and three clear states (quiet / busy / straining) that change what happens, not just how much:
+
+- **GPU**: the forge. Smoke when quiet, a flame when busy, a roaring column, spark fountain and
+  heat glow when straining.
+- **CPU**: the sky over the Rift. A few white clouds, then grey clouds and wind streaks across
+  the strip, then one dark thunderhead with rain and lightning.
+- **RAM**: four silos beside the granary, a quarter each. All four full, glowing coral, with
+  sacks piling up means memory is nearly out.
+- **Disk**: the mine rail. One parked cart, then carts rolling, then a racing train and a plume
+  of ochre dust.
+- **Network**: carrier doves at the keep. One circling, then a stream, then a flurry and a
+  flashing signal lamp.
+- **Processes**: the village hearths. One smoking chimney for each share of running programs;
+  every chimney, thick smoke, when very many run.
+
+Hover any of them for its state in words; click for the key to all three states. The first time
+a reading strains, a note says what it means (once).
+
+## Grand works and earned palettes
+
+Under **Projects**, six grand works dress the whole kingdom: the **Lantern Road** (lanterns down
+the road, glowing at night), **Cottage Gardens**, the **Kite Meadow**, the **Sunstone Road**
+(cobbles end to end), **Castle Finery** and **The Moon Gate**. Each opens with a milestone
+(kingdom rank, visitors greeted, works finished), costs resources and is built one at a time on
+the real clock, so it keeps building while the app is closed. Scaffolding and a builder stand at
+the site while it goes up; it is unveiled with fireworks. Once built, choose one of three styles,
+or put it away and bring it back.
+
+Five more palette families (Honey Hearth, Seaglass, Plum Twilight, Mossgrove, Apricot Ember) are
+earned the same way; the first three palettes are always open.
+
+## Realms: locations and Rift Packs
+
+The **Realms** tab in the Almanac holds two things.
+
+- **Kingdom locations.** Move the kingdom's seat to another province. Buildings and treasury come
+  along; the land, its people and the Rift's home world change.
+  - *Sage Vale* (home): green hills, the duck pond and the Elder Oak.
+  - *Saltwind Coast*: docks and a moored tall ship, a lighthouse, sails and a raider ship on the
+    horizon, fishing nets, villagers in sailor kerchiefs; the Tide rift with crabs, jellyfish,
+    pufferfish and sea raiders.
+  - *Amber Dunes*: half-buried ruins, a great stepped tomb, camel caravans on the dunes, an oasis with
+    palms, cacti and lizards, villagers in headwraps; the Dune rift with scorpions, locusts, mummies
+    and scarab beetles.
+  - *Frostmere*: igloos, ice-fishing, a reindeer sled, a totem, seals and an aurora, villagers in hoods;
+    the Frost rift with snowlings, ice hares, frost moths and yeti cubs.
+- **Rift Packs.** Six worlds the Rift can open onto, each with its own colours, weather around the
+  portal and foes (the Gloom, the Tide, the Dune, the Frost, the Bloom, the Toybox). Open a pack once
+  with resources; then summon it any time (a small fee and a short attunement). The *wandering rift*
+  option drifts to another open world each season. Defeated foes fill the bestiary on each pack card.
+
+Bounties are a fixed pool per wave, so no world or province pays more than another.
+
+## Following an expedition
+
+While an expedition is away, a badge in the corner shows its time left. Click it (or the party on the
+road, or "Watch the expedition" in the Journal) and the strip divides: the kingdom is re-fitted to
+its share and the journey gets a pane of its own beside it (at the end of a top or bottom strip, at
+the foot of a side strip), so neither covers the other. The × in the pane's corner gives the whole
+strip back; it also returns on its own when the party comes home.
+
+Side docks are drawn as their own map rather than a squeezed strip: a warm village below the wall,
+cooler wilds beyond it, a crisp road, and the province along the far margin (shore and sea, dunes,
+snowfield). Frost and province tints are lighter from above so the map keeps its contrast.
 
 ## Visitors and the glass
 
@@ -187,5 +255,6 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
 - `public/js/` – `world.js` simulation, `render.js` scene + lighting + cached layers,
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
-  `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` golden-hour light and seasonal drift, `rifts.js` Rift Packs and locations (`mobs.js` their foes),
+  `adventure.js` the expedition window, `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

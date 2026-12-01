@@ -8,6 +8,11 @@ import * as A from './art.js';
 import { t as tr, nameOf } from './i18n.js';
 import * as Life from './moments.js';
 import * as Gs from './guests.js';
+import { collectVitals } from './vitals.js';
+import { collectWorks, cobbleRoad, castleDress } from './works.js';
+import { drawShafts, drawMotes } from './atmos.js';
+import * as Rf from './rifts.js';
+import { collectAdventure, drawAdventure } from './adventure.js';
 import { lensWanted, recent, culprit } from './insight.js';
 import { collectCommissions, drawCameo, drawWonders } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
@@ -113,7 +118,7 @@ function drawClouds(ctx, dt, t) {
   const hy = horizonY();
   const w = S.weather;
   for (const c of clouds) {
-    c.x += dt * c.sp * (0.4 + w.wind);
+    c.x += dt * c.sp * (0.1 + w.wind * 0.22);
     if (c.x > 125) c.x = -25;
     const show = c.seed % 10 < 3 + w.cloud * 7;
     if (!show) continue;
@@ -182,6 +187,7 @@ function drawHills(ctx) {
     ctx.quadraticCurveTo(x + unit * 0.28, base - crown * 0.67, x + unit * 0.5, base);
   }
   ctx.lineTo(cam.W + 8, hy + 8); ctx.closePath(); ctx.fill();
+  Rf.drawProvince(ctx, cam.W, hy, true);
 }
 
 // ------------------------------------------------------------------ ground
@@ -222,7 +228,7 @@ function paintVerge(g) {
 }
 
 function buildGroundTex() {
-  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + PAL.grass;
+  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + (cam.mirror ? 'm' : '') + PAL.grass + Rf.location();
   if (groundKey === key) return;
   groundKey = key;
   groundTex = document.createElement('canvas');
@@ -249,19 +255,34 @@ function buildGroundTex() {
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
     }
   } else {
-    const gr = g.createLinearGradient(0, 0, 0, cam.H);
-    gr.addColorStop(0, PAL.topFar); gr.addColorStop(0.25, PAL.topMid); gr.addColorStop(1, PAL.grass);
-    g.fillStyle = gr; g.fillRect(0, 0, cam.W, cam.H);
-    const head = cam.baseY - 101 * cam.k;
+    // the bird's-eye strip is drawn as its own map: a warm village below the wall, cooler
+    // wilds above it, the land beyond the Rift at the head, and the province along the far side
+    const W = cam.W, H = cam.H, head = cam.baseY - 101 * cam.k, yGate = P(GATE_X, 0, 0)[1];
+    const warm = mixHex(PAL.grass, PAL.wheat, 0.2), cool = mixHex(PAL.grass, PAL.grass3, 0.42), far = mixHex(PAL.topFar, PAL.pineDark, 0.28);
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, far); gr.addColorStop(clamp(head / H + 0.02), cool); gr.addColorStop(clamp((yGate - 30) / H), cool);
+    gr.addColorStop(clamp((yGate + 30) / H), warm); gr.addColorStop(1, mixHex(warm, PAL.grassLight, 0.2));
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
     for (let layer = 2; layer >= 0; layer--) {
       g.beginPath(); g.moveTo(0, 0);
       for (let n = 0; n <= 24; n++) {
         const u = n / 24, q = cam.mirror ? 1 - u : u;
-        const y = head * (0.22 + layer * 0.19 + noise1(q * 4.5, layer + 51) * 0.17);
-        g.lineTo(cam.W * u, y);
+        const y = head * (0.3 + layer * 0.2 + noise1(q * 4.5, layer + 51) * 0.15);
+        g.lineTo(W * u, y);
       }
-      g.lineTo(cam.W, 0); g.closePath();
-      g.fillStyle = alpha([PAL.pineDark, PAL.forest, PAL.grass3][layer], 0.18); g.fill();
+      g.lineTo(W, 0); g.closePath();
+      g.fillStyle = alpha([PAL.hill1, PAL.treeline, PAL.pineDark][layer], [0.45, 0.38, 0.32][layer]); g.fill();
+    }
+    // the province margin along the far side: shore and sea, dunes, snowfield, or forest floor
+    const loc = Rf.location(), zx = (z) => W / 2 + (cam.mirror ? -z : z) * cam.kz, x0 = zx(5.3), x1 = cam.mirror ? 0 : W;
+    const mg = g.createLinearGradient(x0, 0, x1, 0);
+    const mc = { coast: [PAL.road, PAL.water, PAL.waterDeep], dune: [mixHex(PAL.wheat, PAL.road, 0.5), mixHex(PAL.hill2, PAL.wheat, 0.4), PAL.hill2], tundra: ['#e1eaf1', '#cbd8e4', '#b3c5d6'] }[loc]
+      || [alpha(PAL.forest, 0), alpha(PAL.forest, 0.22), alpha(PAL.pineDark, 0.35)];
+    mg.addColorStop(0, mc[0]); mg.addColorStop(0.22, mc[1]); mg.addColorStop(1, mc[2]);
+    g.fillStyle = mg; g.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), H);
+    if (loc === 'dune' || loc === 'tundra') {
+      g.strokeStyle = alpha(loc === 'dune' ? PAL.wood : '#a9bccb', 0.25); g.lineWidth = 1;
+      for (let y = 6; y < H; y += 9) { g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo((x0 + x1) / 2, y + 5 * Math.sin(y * 0.07), x1, y + 2); g.stroke(); }
     }
     for (let i = 0; i < (cam.W * cam.H) / 70; i++) {
       g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.1 + r() * 0.12);
@@ -289,7 +310,7 @@ function blitRows(ctx, c, y0) {
 function layerTop(layer) {
   let top = cam.H;
   for (const o of decor) {
-    if (staticLayer(o) !== layer) continue;
+    if (o.hide || staticLayer(o) !== layer) continue;
     const h = o.kind === 'tree' ? ({ pine: 4.6, cypress: 5.4, willow: 4.8 }[o.type] || 4.3) * o.size : 1.4;
     top = Math.min(top, P(o.x, o.z, 0)[1] - h * cam.ks - 4);
   }
@@ -316,8 +337,14 @@ function drawDecorStatic(ctx, o) {
   else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1]);
 }
 function bakeDecor(ctx, layer) {
-  const list = decor.filter((o) => staticLayer(o) === layer).sort((a, b) => depthKey(a.x, a.z) - depthKey(b.x, b.z));
-  for (const o of list) drawDecorStatic(ctx, o);
+  const list = decor.filter((o) => !o.hide && staticLayer(o) === layer).sort((a, b) => depthKey(a.x, a.z) - depthKey(b.x, b.z));
+  const top = cam.view === 'top';
+  for (const o of list) {
+    // seen from above, stones and shrubs recede so buildings and the road lead the eye
+    ctx.globalAlpha = top && (o.kind === 'rock' || o.kind === 'bush') ? 0.55 : 1;
+    drawDecorStatic(ctx, o);
+  }
+  ctx.globalAlpha = 1;
 }
 function drawForeground(ctx) {
   if (cam.showcase || cam.view !== 'side') return;
@@ -366,7 +393,11 @@ function drawRoad(ctx) {
   const poly = pts.concat(pts2.reverse());
   groundPoly(ctx, poly);
   ctx.fillStyle = PAL.road; ctx.fill();
-  ctx.strokeStyle = alpha(PAL.road2, 0.9); ctx.lineWidth = Math.max(1, cam.ks * 0.08); ctx.stroke();
+  // seen from above, the road keeps a crisp darker edge so it never melts into pale ground
+  if (cam.view === 'top') { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.38); ctx.lineWidth = 1.8; }
+  else { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.2); ctx.lineWidth = Math.max(1.2, cam.ks * 0.1); }
+  ctx.stroke();
+  cobbleRoad(ctx, () => groundPoly(ctx, poly));
   // wheel ruts + pebbles
   ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
   for (const off of [-0.35, 0.35]) {
@@ -387,14 +418,7 @@ function drawRoad(ctx) {
   ctx.fillStyle = alpha(PAL.road, 0.9);
   ctx.beginPath(); ctx.arc(0, 0, 6 * cam.k, 0, TAU); ctx.fill();
   ctx.restore();
-  // mine track
-  ctx.strokeStyle = alpha(PAL.woodDark, 0.6); ctx.lineWidth = Math.max(1, cam.ks * 0.06);
-  for (const off of [-0.25, 0.25]) {
-    ctx.beginPath();
-    const a = P(SITES.stonepile.x + 0.5, SITES.mine.z - 0.9 + off, 0); ctx.moveTo(a[0], a[1]);
-    const b = P(SITES.mine.x, SITES.mine.z - 0.9 + off, 0); ctx.lineTo(b[0], b[1]);
-    ctx.stroke();
-  }
+  // (the mine rail is drawn live with the disk reading, in vitals.js)
 }
 
 function drawField(ctx, f, t) {
@@ -640,10 +664,14 @@ function collect(t) {
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
   Gs.collectGuests({ add, light, hit }, t, night);
+  collectVitals({ add, light, hit }, t, night);
+  collectWorks({ add, light, hit }, t, night);
+  Rf.collectProvince({ add, light }, P, t, night);
+  collectAdventure({ add, hit }, t);
   collectCommissions({ add }, t, night);
   // decor
   for (const o of decor) {
-    if (staticLayer(o)) continue;
+    if (o.hide || staticLayer(o)) continue;
     if (o.kind === 'tree') { treeItem(o, t); continue; }
     if (!onScreenX(o.x)) continue;
     add(o.x, o.z, (ctx) => {
@@ -709,6 +737,7 @@ function collect(t) {
       A.drawBanner(ctx, bx, by, bs, t + i, bcol, sp);
       if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
     });
+    castleDress(ctx, p[0], p[1], k, m, t, night, light);
     if (live.dimFlash > 0) light(p[0], cy, k * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
   }, -0.5);
   // houses
@@ -748,15 +777,7 @@ function collect(t) {
       const s = A.granarySprite();
       A.blit(ctx, s, p[0], p[1]);
       spriteHit(s, p[0], p[1], 'farm', 'farm', tr('lbl.granary'));
-      // sacks pile up with RAM usage
-      const n = Math.round(tele.s.ram * 12);
-      for (let i = 0; i < n; i++) {
-        const col = i % 4, row = Math.floor(i / 4);
-        const x = p[0] + (2.1 + col * 0.42 - row * 0.2) * cam.ks * (top ? 0.9 : 1), y = p[1] - row * cam.ks * 0.33 + (top ? cam.ks * 0.4 : 0);
-        ctx.fillStyle = i >= 10 ? mixHex(PAL.plaster2, PAL.coral, 0.4) : PAL.plaster2;
-        ctx.beginPath(); ctx.ellipse(x, y - cam.ks * 0.18, cam.ks * 0.22, cam.ks * 0.19, 0, 0, TAU); ctx.fill();
-        ctx.strokeStyle = alpha(PAL.wood2, 0.7); ctx.lineWidth = 1; ctx.stroke();
-      }
+      // memory is read from the four silos beside it (vitals.js)
     });
   }
   // windmill (CPU)
@@ -897,9 +918,11 @@ function collect(t) {
     const p = Pc(RIFT_X, 0, 0);
     const fr = A.riftFrameSprite();
     const power = clamp(tele.s.cpu * 0.8 + live.riftPulse * 0.5);
-    if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
-    else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false); }
-    light(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), PAL.lavender, 0.4 + power * 0.4);
+    const rc = Rf.riftColors();
+    if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true, rc); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
+    else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false, rc); }
+    Rf.riftWeather(ctx, p[0], p[1], cam.ks, t, top);
+    light(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), rc.a, 0.4 + power * 0.4);
     hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
   });
   // villagers
@@ -1317,6 +1340,7 @@ export function renderFrame(ctx, dt, t) {
   drawClouds(ctx, dt, t);
   if (!top) Life.drawSkyLife(ctx, t, horizonY(), light);
   drawBackdrop(ctx);
+  if (!top) Rf.drawProvinceLive(ctx, cam.W, horizonY(), t, night);
   drawHaze(ctx);
   drawCameo(ctx, 'sky');
   drawCloudShadows(ctx);
@@ -1333,6 +1357,7 @@ export function renderFrame(ctx, dt, t) {
   drawParticles(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
+  drawMotes(ctx, t, night);
   // 3) grade: multiply keeps contrast (no milky haze at night)
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
   const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
@@ -1344,7 +1369,9 @@ export function renderFrame(ctx, dt, t) {
   }
   if (!top) drawNightSky(ctx, t, night);
   Life.drawNightLife(ctx, t, night, horizonY(), gc, light);
+  Rf.drawProvinceNight(ctx, cam.W, horizonY(), t, night);
   drawFog(ctx, t);
+  drawShafts(ctx, t);
   // 4) additive lights
   drawFireflies(ctx, t, night);
   ctx.globalCompositeOperation = 'lighter';
@@ -1361,14 +1388,18 @@ export function renderFrame(ctx, dt, t) {
   drawLens(ctx);
   drawWonders(ctx, hover);
   // Encounters at the glass sit in front of the kingdom and its labels.
+  drawAdventure(ctx, t);
   Gs.drawGlass(ctx, t, hit);
 }
 
 export function hitTest(x, y) {
   // later-drawn (front) items take priority; enemies first for smite friendliness
   let best = null;
+  // beyond the kingdom's share of the strip only the expedition pane answers
+  const outside = x > cam.W || y > cam.H;
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
+    if (outside && h.kind !== 'adventure') continue;
     if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) {
       if (h.kind === 'enemy') return h;
       if (!best) best = h;

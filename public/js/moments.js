@@ -399,8 +399,8 @@ export function drawWeatherLife(ctx, t) {
   const n = Math.round((cam.W * cam.H) / 2600 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
   ctx.fillStyle = alpha('#ffffff', 0.85);
   for (let i = 0; i < n; i++) {
-    const sp = 14 + (i % 4) * 6;
-    const x = (((i * 97.13 + t * (6 + (i % 3) * 3) + Math.sin(t * 0.8 + i) * 8) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
+    const sp = 7 + (i % 4) * 3 + S.weather.rain * 10;
+    const x = (((i * 97.13 + t * (2 + (i % 3) * 1.5) + Math.sin(t * 0.45 + i) * 7) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
     const y = ((i * 53.7 + t * sp) % (cam.H + 10)) - 5;
     const r = 0.8 + (i % 3) * 0.45;
     ctx.fillRect(x, y, r, r);

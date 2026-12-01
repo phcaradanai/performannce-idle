@@ -1,6 +1,7 @@
 // Painterly procedural art. Static things (buildings, trees, props) are painted
 // once into offscreen canvases per view + zoom and then blitted; living things
 // (people, creatures, effects) are drawn each frame with cheap vector strokes.
+import { MOBS } from './mobs.js';
 import { cam } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, hexToRgb } from './util.js';
 
@@ -1402,7 +1403,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
   const sz = e.size * s;
   ctx.save();
   ctx.translate(sx, sy);
-  const fly = e.kind === 'wyrm';
+  const fly = e.alt > 0;
   // shadow
   ctx.fillStyle = 'rgba(59,46,69,0.25)';
   ctx.beginPath(); ctx.ellipse(0, 0, 0.45 * sz, 0.12 * sz, 0, 0, TAU); ctx.fill();
@@ -1420,7 +1421,8 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
   const C = (c) => (flash > 0 ? mixHex(c, '#fff8ea', Math.min(0.85, flash)) : c);
   const ph = e.phase;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  switch (e.kind) {
+  if (MOBS[e.kind]) MOBS[e.kind](ctx, sz, e, t, C, ph);
+  else switch (e.kind) {
     case 'slime': {
       const sq = 1 + Math.sin(ph * 2) * 0.12;
       const hop = Math.max(0, Math.sin(ph * 2)) * 0.25 * sz;
@@ -1565,7 +1567,8 @@ function eyes(ctx, x, y, r, c) {
 }
 
 // ------------------------------------------------------------------ Rift portal (live)
-export function drawRift(ctx, sx, sy, s, t, power, top) {
+export function drawRift(ctx, sx, sy, s, t, power, top, col = null) {
+  const ca = col ? col.a : PAL.lavender, cb = col ? col.b : PAL.gloom, cc = col ? col.core : '#f6e3ff';
   const r = (1.6 + power * 0.9) * s;
   ctx.save();
   ctx.translate(sx, sy);
@@ -1573,12 +1576,12 @@ export function drawRift(ctx, sx, sy, s, t, power, top) {
   else ctx.translate(0, -r * 1.05);
   for (let i = 0; i < 6; i++) {
     const a0 = t * (0.6 + i * 0.15) * (i % 2 ? -1 : 1) + i;
-    ctx.strokeStyle = alpha(i % 2 ? PAL.lavender : PAL.gloom, 0.35 + power * 0.3);
+    ctx.strokeStyle = alpha(i % 2 ? ca : cb, 0.35 + power * 0.3);
     ctx.lineWidth = Math.max(1.5, s * (0.35 - i * 0.04));
     ctx.beginPath(); ctx.ellipse(0, 0, r * (1 - i * 0.12), r * (top ? 1 - i * 0.12 : 1.15 - i * 0.12), 0, a0, a0 + Math.PI * 1.3); ctx.stroke();
   }
   const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.9);
-  gr.addColorStop(0, alpha('#f6e3ff', 0.7 + power * 0.3)); gr.addColorStop(0.4, alpha(PAL.lavender, 0.55)); gr.addColorStop(1, alpha(PAL.gloom2, 0));
+  gr.addColorStop(0, alpha(cc, 0.7 + power * 0.3)); gr.addColorStop(0.4, alpha(ca, 0.55)); gr.addColorStop(1, alpha(cb, 0));
   ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.9, r * (top ? 0.9 : 1.05), 0, 0, TAU); ctx.fill();
   ctx.restore();
 }

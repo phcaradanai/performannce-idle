@@ -246,6 +246,15 @@
   .link:hover { color: var(--ink); }
   .link.warn:hover { color: color-mix(in srgb, var(--p-coral) 70%, var(--p-ink)); }
   .sights { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pcard .dot, .pcard b .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .pcard.pack { border-left: 3px solid var(--pk); }
+  .pcard .mobs { display: flex; gap: 4px; margin: 3px 0 1px; }
+  .pcard .mob { width: 34px; height: 34px; border-radius: 8px; background: rgba(255,255,255,0.6); display: flex; align-items: center; justify-content: center; }
+  .pcard .mob img { max-width: 30px; max-height: 30px; object-fit: contain; }
+  .pcard.place.p-coast { background: linear-gradient(160deg, rgba(160,200,214,0.35), rgba(255,255,255,0.5) 60%); }
+  .pcard.place.p-dune { background: linear-gradient(160deg, rgba(232,196,140,0.4), rgba(255,255,255,0.5) 60%); }
+  .pcard.place.p-tundra { background: linear-gradient(160deg, rgba(205,222,240,0.5), rgba(255,255,255,0.5) 60%); }
+  .pcard.place.p-vale { background: linear-gradient(160deg, rgba(168,184,146,0.35), rgba(255,255,255,0.5) 60%); }
   .ggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr)); gap: 6px; margin-top: 2px; }
   .gcard { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 4px 6px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.45); text-align: center; min-width: 0; }
   .gcard .pic { height: 42px; display: flex; align-items: flex-end; justify-content: center; }
@@ -296,6 +305,23 @@
   .theme .sw { display: flex; height: 16px; border-radius: 6px; overflow: hidden; margin-bottom: 5px; }
   .theme .sw i { flex: 1; }
   .theme b { font-family: var(--serif); font-size: 12.5px; font-weight: 600; }
+  .theme small { display: block; font-size: 10px; line-height: 1.25; color: var(--ink2); }
+  .theme small:empty { display: none; }
+  .theme.locked { opacity: .62; cursor: default; }
+  .theme.locked .sw { filter: grayscale(.75) brightness(1.08); }
+  .theme.locked:hover { transform: none; background: rgba(255,255,255,0.5); }
+  /* grand works */
+  .pcard.wcard { padding-left: 54px; min-height: 70px; }
+  .wcard .wico { position: absolute; left: 8px; top: 9px; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--p-cream) 80%, var(--p-sky)); }
+  .wcard.locked .wico { filter: grayscale(.8); opacity: .55; }
+  .wcard.locked b, .wcard.locked .perk { opacity: .7; }
+  .wcard.next { border-color: color-mix(in srgb, var(--p-gold) 70%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-gold) 22%, transparent); }
+  .pstate.lock { font-weight: 500; font-style: italic; }
+  .wstyles { display: inline-flex; gap: 5px; margin-right: auto; }
+  .wstyles .sw { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.9); background: var(--c); box-shadow: 0 0 0 1px var(--line); padding: 0; }
+  .wstyles .sw.on { box-shadow: 0 0 0 2px var(--p-ink); }
+  .vkey { margin: 6px 0 0; display: grid; gap: 3px; font-size: 11px; color: var(--ink2); }
+  .vkey span { display: block; padding-left: 9px; border-left: 2px solid color-mix(in srgb, var(--p-sky) 60%, transparent); }
 
   /* ---------- dock (layout switcher, preview mode) ---------- */
   #dock { position: fixed; z-index: 20; display: flex; gap: 6px; align-items: center; background: var(--glass); backdrop-filter: blur(8px); padding: 6px 8px; border-radius: 14px; box-shadow: var(--soft); border: 1px solid var(--rim); transition: all .6s cubic-bezier(.2,.8,.2,1); }

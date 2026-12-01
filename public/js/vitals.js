@@ -1,0 +1,344 @@
+// The machine, written in the world: readings you can see from across the room, even on the
+// slimmest strip. Each reading has its own place and its own kind of motion, and three clear
+// states (quiet / busy / straining) that change what happens, not only how much of it:
+//  GPU   the forge: smoke when quiet, a flame when busy, a roaring column and spark fountain
+//  CPU   the sky over the Rift: a few white clouds, then wind and grey cloud, then a thunderstorm
+//  RAM   four silos by the granary, a quarter each; brimming, they glow and sacks pile up
+//  Disk  the mine rail: a parked cart, then carts on the move, then a racing train and a dust plume
+//  Net   carrier doves around the castle: one, then a stream, then a flurry and a signal lamp
+//  Procs the village hearths: one chimney per share of running programs; all of them, thick
+// Hover any of them for its name in words. Everything eases, and the states have a little
+// hysteresis so a reading on the edge does not flicker.
+import { cam, P, Pc, onScreenX, ZMAX } from './cam.js';
+import { S, SITES, CORE_X, RIFT_X, roadZ, toast } from './world.js';
+import { tele } from './telemetry.js';
+import * as A from './art.js';
+import { PAL, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
+import { riftColors } from './rifts.js';
+import { t as tr } from './i18n.js';
+
+const V = { gpu: 0, cpu: 0, ram: 0.5, disk: 0, net: 0, procs: 0.3, last: 0, sparks: [], bolt: 0, boltX: 0, flash: 0,
+  tier: { gpu: 0, cpu: 0, ram: 1, disk: 0, net: 0, procs: 0 } };
+export const vitals = V;
+export const VITAL_KEYS = ['gpu', 'cpu', 'ram', 'disk', 'net', 'procs'];
+// thresholds per reading, tuned to an ordinary desktop: a typical day reads quiet or busy
+// (RAM in the 50-70% range is normal; the network is busy from ~200 KB/s, straining from ~6 MB/s)
+const TH = { gpu: [0.3, 0.64], cpu: [0.3, 0.64], disk: [0.3, 0.64], ram: [0.6, 0.86], net: [0.45, 0.78], procs: [0.35, 0.68] };
+const T0 = performance.now();
+function tierOf(k, v) {
+  let n = V.tier[k];
+  const th = TH[k];
+  while (n < 2 && v > th[n] + 0.04) n++;
+  while (n > 0 && v < th[n - 1] - 0.04) n--;
+  if (n !== V.tier[k]) {
+    V.tier[k] = n;
+    // the first time a reading strains, the world says what it means (once, ever; not while waking up)
+    if (n === 2 && S.seen && !S.seen['vt_' + k] && performance.now() - T0 > 30000) { S.seen['vt_' + k] = 1; toast(tr('vt.' + k + '.2'), 'info', tr('vt.' + k + '.h')); }
+  }
+  return n;
+}
+// running programs are read against this machine's own usual count (a slow average), so a
+// desktop that always runs 400 processes reads quiet, and opening a lot more reads busy
+let procBase = 0;
+function procsLevel(n, dt) {
+  // the first reading, or a jump no workload makes at once (the feed switching on), resets the usual
+  if (!procBase || Math.abs(n - procBase) > 80) procBase = n;
+  procBase += (n - procBase) * (1 - Math.exp(-dt / 1200));
+  return invLerp(-25, 60, n - procBase);
+}
+export const vitalTier = (k) => V.tier[k];
+export const vitalLabel = (k) => tr('vt.' + k + '.' + V.tier[k]);
+function ease(dt) {
+  const k = 1 - Math.exp(-dt * 1.6), s = tele.s;
+  V.gpu = lerp(V.gpu, clamp(s.gpu), k); V.cpu = lerp(V.cpu, clamp(s.cpu), k); V.ram = lerp(V.ram, clamp(s.ram), k);
+  V.disk = lerp(V.disk, clamp(s.disk * 1.15), k); V.net = lerp(V.net, clamp(s.net * 1.1), k); V.procs = lerp(V.procs, procsLevel(s.procs || 200, dt), k);
+  for (const key of VITAL_KEYS) tierOf(key, V[key]);
+}
+const ell = (g, x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, TAU); g.fill(); };
+const mx = (px, v) => Math.max(px, v);
+const horizon = () => cam.groundY - ZMAX * cam.k * cam.depthF - 6;
+
+export function collectVitals({ add, light, hit }, t, night) {
+  const now = performance.now(), dt = Math.min(0.1, (now - (V.last || now)) / 1000); V.last = now;
+  ease(dt);
+  forge(add, light, hit, t, dt);
+  storm(add, light, hit, t, dt, night);
+  silos(add, light, hit, t);
+  mine(add, light, hit, t, dt);
+  doves(add, light, hit, t, night);
+  hearths(add, light, hit, t, night);
+}
+const tag = (hit, k, x0, y0, x1, y1) => hit && hit(x0, y0, x1, y1, 'vital', k, vitalLabel(k));
+
+// ------------------------------------------------------------------ GPU: the forge
+function forge(add, light, hit, t, dt) {
+  const f = SITES.forge, g = smooth(clamp(V.gpu)), tier = V.tier.gpu, s0 = A.forgeSprite();
+  const cx = f.x + s0.meta.chimney[0], cy = -s0.meta.chimney[1];
+  const rate = tier === 0 ? 0 : tier === 1 ? 10 + g * 30 : 60 + g * 80;
+  V.sAcc = (V.sAcc || 0) + rate * dt;
+  while (V.sAcc > 1 && V.sparks.length < 110) { V.sAcc -= 1; V.sparks.push({ x: cx, y: cy + 0.3, vx: (Math.random() - 0.5) * (tier === 2 ? 4 : 2.4), vy: 2 + Math.random() * 3.5 * (0.5 + g), life: 0.8 + Math.random() * 0.8, t: 0 }); }
+  V.sparks = V.sparks.filter((p) => (p.t += dt) < p.life);
+  for (const p of V.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 4.5 * dt; }
+  if (!onScreenX(f.x, 6)) return;
+  add(f.x, f.z, (ctx) => {
+    const k = cam.ks, top = cam.view === 'top', base = P(cx, f.z, cy), bx = base[0], by = base[1];
+    const H = tier === 0 ? 0 : (tier === 1 ? 1.1 + g * 2 : 2.6 + g * 3.4) * k * (top ? 0.6 : 1);
+    if (tier === 0) {
+      // quiet: a lazy grey smoke and a dull ember in the door
+      ctx.fillStyle = alpha(PAL.stone2, 0.55);
+      for (let i = 0; i < 3; i++) { const u = (t * 0.1 + i / 3) % 1; ctx.globalAlpha = Math.sin(u * Math.PI); ell(ctx, bx + u * k * 0.8, by - u * k * 1.8, mx(2, k * (0.18 + u * 0.3)), mx(1.6, k * (0.14 + u * 0.22))); }
+      ctx.globalAlpha = 1;
+      light(bx, by, k * 1.4, PAL.ember, 0.25);
+    } else {
+      if (tier === 2) {
+        // straining: heat shimmer and a ring of glow on the ground
+        ctx.strokeStyle = alpha('#fff4e0', 0.45); ctx.lineWidth = 1;
+        for (let i = 0; i < 3; i++) { ctx.beginPath(); for (let j = 0; j <= 8; j++) { const y = by - H - j * k * 0.3; ctx.lineTo(bx + Math.sin(t * 6 + j + i * 2) * k * 0.2 + (i - 1) * k * 0.3, y); } ctx.stroke(); }
+        const gq = Pc(f.x, f.z + 0.2, 0); light(gq[0], gq[1], k * 6, PAL.coral, 0.6);
+      }
+      const wk = tier === 1 ? 0.75 : 1.15;
+      for (const [col, w, hk] of [[alpha(PAL.ember, 0.55), 0.95 * wk, 1.12], [PAL.ember, 0.66 * wk, 1], [PAL.emberHot, 0.42 * wk, 0.78], ['#fffbe8', 0.2 * wk, 0.5]]) {
+        const ww = mx(1.5, k * w);
+        ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx - ww, by);
+        for (let i = 1; i <= 6; i++) { const u = i / 6; ctx.lineTo(bx - ww * (1 - u) + Math.sin(t * 13 + i * 1.7) * k * 0.1 * u, by - H * hk * u); }
+        for (let i = 6; i >= 1; i--) { const u = i / 6; ctx.lineTo(bx + ww * (1 - u) + Math.sin(t * 11 + i * 2.3) * k * 0.1 * u, by - H * hk * u * 0.96); }
+        ctx.lineTo(bx + ww, by); ctx.fill();
+      }
+      light(bx, by - H * 0.4, k * (3 + g * 8), PAL.ember, 0.5 + g);
+      light(bx, by - H, k * (1.5 + g * 4), PAL.emberHot, 0.3 + g * 0.7);
+    }
+    ctx.fillStyle = PAL.emberHot;
+    const sp = mx(2, k * 0.3);
+    for (const p of V.sparks) { const q = P(p.x, f.z, p.y), a = 1 - p.t / p.life; ctx.globalAlpha = a; ctx.fillRect(q[0] - sp / 2, q[1] - sp / 2, sp, sp); }
+    ctx.globalAlpha = 1;
+    // the anvil rings faster as the load rises: a white flash at the door on each strike
+    const beat = (t * (0.8 + g * 3.5)) % 1;
+    if (tier > 0 && beat < 0.12) { const d = Pc(f.x + 1.05, f.z + 0.3, 0.7); ctx.fillStyle = alpha('#fffbe8', (1 - beat / 0.12) * 0.9); ell(ctx, d[0], d[1], mx(2.5, k * 0.35), mx(2.5, k * 0.35)); light(d[0], d[1], k * 2.2, PAL.emberHot, 0.8); }
+    tag(hit, 'gpu', bx - Math.max(4, k * 0.5), by - Math.max(H, k * 2), bx + Math.max(4, k * 0.5), by);
+  }, 0.05);
+}
+
+// ------------------------------------------------------------------ CPU: the sky over the Rift
+const CLOUDS = Array.from({ length: 14 }, (_, i) => ({ u: ((i * 0.618) % 1), y: ((i * 0.37) % 1), s: 0.7 + ((i * 0.53) % 1) * 0.6 }));
+// a soft painted cloud: a flat shaded base, three billows, a lit crown (opaque, so overlaps stay clean)
+function cloud(ctx, x, y, r, body, belly, rim) {
+  ctx.fillStyle = belly; ell(ctx, x, y + r * 0.22, r * 1.02, r * 0.3);
+  ctx.fillStyle = body; ell(ctx, x, y + r * 0.08, r * 0.98, r * 0.3); ell(ctx, x - r * 0.5, y - r * 0.02, r * 0.5, r * 0.36); ell(ctx, x + r * 0.48, y, r * 0.55, r * 0.34); ell(ctx, x - r * 0.02, y - r * 0.2, r * 0.6, r * 0.48);
+  ctx.fillStyle = rim; ell(ctx, x - r * 0.12, y - r * 0.42, r * 0.34, r * 0.16);
+}
+function storm(add, light, hit, t, dt, night) {
+  const c = smooth(clamp(V.cpu)), tier = V.tier.cpu, col = riftColors();
+  V.bolt = Math.max(0, V.bolt - dt * 2.6); V.flash = Math.max(0, V.flash - dt * 4);
+  if (tier === 2 && Math.random() < dt * (0.25 + (V.cpu - 0.6) * 1.6)) { V.bolt = 1; V.flash = 1; V.boltX = Math.random(); V.boltSeed = Math.random() * 99; }
+  add(RIFT_X, 7, (ctx) => {
+    const k = cam.ks, top = cam.view === 'top', W = cam.W;
+    // where the weather sits: across the sky above the Rift end (side), or across the strip at the Rift end (top)
+    const n = tier === 0 ? 3 : tier === 1 ? 7 : 9;
+    const body = tier === 0 ? '#fbf8f4' : tier === 1 ? mixHex(PAL.mist, PAL.stone2, 0.6) : mixHex(PAL.gloom, PAL.gloom2, 0.6);
+    const belly = tier === 0 ? mixHex(PAL.mist, '#ffffff', 0.3) : tier === 1 ? mixHex(PAL.stone2, PAL.stoneDark, 0.5) : mixHex(PAL.ink, '#2c2436', 0.45);
+    const rim = tier === 0 ? '#ffffff' : tier === 1 ? mixHex(PAL.mist, '#ffffff', 0.5) : mixHex(PAL.gloom, col.a, 0.35);
+    let x0, x1, y0, y1;
+    if (!top) { const hy = horizon(); x0 = P(lerp(86, 56, c), 0, 0)[0]; x1 = W + 20; y0 = 6; y1 = Math.max(18, hy * (tier === 2 ? 0.55 : 0.4)); }
+    else { const ry = P(RIFT_X, 0, 0)[1]; x0 = -10; x1 = W + 10; y0 = Math.max(4, ry - k * 9); y1 = ry - k * (tier === 2 ? 2 : 4); }
+    const r0 = mx(top ? 11 : 13, k * 1.6) * (tier === 2 ? 1.25 : 1);
+    if (tier === 2) {
+      // straining: one heavy thunderhead deck over the whole Rift end, its shadow on the land below
+      const edge = (x) => y1 * 0.8 + Math.sin(x * 0.03 + t * 0.12) * 5 + Math.sin(x * 0.011 - t * 0.07) * 7;
+      const sh = top ? ctx.createLinearGradient(0, y1 + k * 10, 0, 0) : ctx.createLinearGradient(x0, 0, x0 + 160, 0);
+      sh.addColorStop(0, alpha(PAL.ink, 0)); sh.addColorStop(1, alpha(PAL.ink, 0.11));
+      ctx.fillStyle = sh; ctx.fillRect(x0, 0, x1 - x0, top ? y1 + k * 10 : cam.H);
+      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(x0 + 40, -4); ctx.lineTo(x1, -4);
+      for (let x = x1; x >= x0 + 40; x -= 20) ctx.lineTo(x, edge(x));
+      ctx.quadraticCurveTo(x0, edge(x0) * 0.7, x0 + 40, -4); ctx.fill();
+      ctx.fillStyle = belly;
+      for (let x = x0 + 30; x < x1; x += r0 * 1.1) ell(ctx, x + Math.sin(x) * 6, edge(x) - 2, r0 * 0.75, r0 * 0.32);
+    }
+    for (let i = 0; i < n; i++) {
+      const cl = CLOUDS[i], u = (cl.u + t * (0.0012 + c * 0.003)) % 1;
+      const x = lerp(x0, x1, u), y = lerp(y0, y1, cl.y) - (tier === 2 ? r0 * 0.3 : 0), r = r0 * cl.s;
+      cloud(ctx, x, y, r, body, belly, rim);
+    }
+    // straining: rain curtains under the thunderhead and lightning down to the field
+    if (tier === 2) {
+      ctx.strokeStyle = alpha(PAL.mist, 0.6); ctx.lineWidth = 1.3;
+      const gy = top ? y1 + k * 6 : cam.groundY;
+      ctx.beginPath();
+      for (let i = 0; i < 46; i++) { const x = lerp(x0, x1, (i * 0.137 + t * 0.004) % 1), y = lerp(y1, gy, ((t * 0.9 + i * 0.29) % 1)); ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 8); }
+      ctx.stroke();
+      if (V.flash > 0) { ctx.fillStyle = alpha('#efe8ff', V.flash * 0.16); ctx.fillRect(x0, 0, x1 - x0, top ? y1 + k * 8 : cam.H); }
+      if (V.bolt > 0) {
+        const bx = lerp(x0 + 40, x1 - 40, V.boltX), by = lerp(y0, y1, 0.7), g = top ? [bx + 20, y1 + k * 6] : [bx + 15, cam.groundY - 4];
+        ctx.strokeStyle = alpha('#fffbe8', V.bolt); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(bx, by);
+        for (let i = 1; i <= 6; i++) ctx.lineTo(lerp(bx, g[0], i / 6) + (i < 6 ? Math.sin(V.boltSeed + i * 7) * 7 : 0), lerp(by, g[1], i / 6));
+        ctx.stroke(); light(g[0], g[1], k * 7, '#e6dcff', V.bolt);
+      }
+      // the Rift's own colour glows inside the storm
+      light(lerp(x0, x1, 0.7), lerp(y0, y1, 0.6), k * 7, col.a, 0.5 + Math.sin(t * 3) * 0.15);
+    }
+    tag(hit, 'cpu', x0, y0 - 6, x1, y1 + r0 * 0.5);
+  }, 0.4);
+  // busy and up: wind streaks cross the whole strip (the windmill races with them)
+  if (tier > 0) add(-50, -9, (ctx) => {
+    ctx.lineWidth = 1.5;
+    const n = tier === 2 ? 9 : 5, W = cam.W, H = cam.H, top = cam.view === 'top', span = top ? H : W;
+    for (let i = 0; i < n; i++) {
+      // each gust lives for a few seconds: it eases in, glides, and fades before it reaches the far side
+      const life = 5 + (i % 3) * 1.5, ph = (t / life + i * 0.37) % 1, a = Math.sin(ph * Math.PI) ** 2;
+      const start = ((i * 0.61 + Math.floor(t / life + i * 0.37) * 0.29) % 1) * span * 0.8, L = 50 + (i % 3) * 30;
+      const p0 = start + ph * span * (0.12 + c * 0.08);
+      ctx.strokeStyle = alpha('#ffffff', a * (tier === 2 ? 0.6 : 0.45)); ctx.beginPath();
+      if (top) { const x = W * ((i * 0.37) % 1); ctx.moveTo(x, p0); ctx.quadraticCurveTo(x + 4, p0 + L / 2, x, p0 + L); }
+      else { const y = H * (0.12 + ((i * 0.29) % 0.6)); ctx.moveTo(p0, y); ctx.quadraticCurveTo(p0 + L / 2, y - 4, p0 + L, y); ctx.arc(p0 + L, y - 3, 3, Math.PI / 2, -Math.PI, true); }
+      ctx.stroke();
+    }
+  }, 1e6);
+}
+
+// ------------------------------------------------------------------ RAM: four silos by the granary
+function siloSpots() {
+  const top = cam.view === 'top';
+  return [0, 1, 2, 3].map((i) => top ? [28.2, 2.6 + i * 1.05] : [27.45 + i * 0.62, 4.9]);
+}
+function silos(add, light, hit, t) {
+  const r = clamp(V.ram), tier = V.tier.ram, hot = tier === 2;
+  const spots = siloSpots();
+  if (!onScreenX(spots[0][0], 8)) return;
+  const [ax, az] = spots[0];
+  add(ax, az + 0.3, (ctx) => {
+    const k = cam.ks, top = cam.view === 'top';
+    const w = mx(7, k * 0.95), h = mx(top ? 16 : 26, k * (top ? 2.2 : 3.3));
+    let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    spots.forEach(([x, z], i) => {
+      const q = Pc(x, z, 0), X = q[0] - w / 2, Y = q[1] - h, f = clamp(r * 4 - i);
+      bx0 = Math.min(bx0, X); by0 = Math.min(by0, Y - w * 0.5); bx1 = Math.max(bx1, X + w); by1 = Math.max(by1, q[1]);
+      ctx.fillStyle = alpha('#3b2e45', 0.18); ell(ctx, q[0] + 1, q[1], w * 0.8, w * 0.22);
+      // the tube: dark glass, a wooden frame, the grain level, a conical cap
+      ctx.fillStyle = PAL.woodDark; ctx.fillRect(X - 1, Y - 1, w + 2, h + 1);
+      ctx.fillStyle = mixHex(PAL.sky, PAL.cream, 0.35); ctx.fillRect(X, Y, w, h);
+      if (f > 0) {
+        const lv = h * f, gy = Y + h - lv, gc = hot ? mixHex(PAL.wheat, PAL.coral, 0.55) : PAL.wheat;
+        ctx.fillStyle = gc; ctx.fillRect(X, gy + (f < 1 ? Math.sin(t * 2 + i) * 0.8 : 0), w, lv);
+        ctx.fillStyle = alpha(PAL.wheatHead, 0.9); ctx.fillRect(X, gy, w, Math.max(1, h * 0.05));
+      }
+      ctx.fillStyle = alpha('#ffffff', 0.3); ctx.fillRect(X + w * 0.15, Y + 2, Math.max(1, w * 0.14), h - 4);
+      ctx.fillStyle = PAL.wood; for (let j = 1; j < 3; j++) ctx.fillRect(X - 1, Y + (h * j) / 3, w + 2, 1);
+      ctx.fillStyle = f >= 1 ? (hot ? PAL.coral : PAL.roofRed) : PAL.roofBlue;
+      ctx.beginPath(); ctx.moveTo(X - 2, Y); ctx.lineTo(q[0], Y - w * 0.75); ctx.lineTo(X + w + 2, Y); ctx.fill();
+      if (hot && f >= 1) light(q[0], Y + h * 0.4, k * 2.6, PAL.coral, 0.7);
+    });
+    // brimming: grain pours from the last silo and sacks pile up at its foot
+    if (hot) {
+      const [x, z] = spots[3], q = Pc(x, z, 0), X = q[0] + w / 2, Y = q[1] - h;
+      ctx.fillStyle = mixHex(PAL.wheat, PAL.coral, 0.4);
+      for (let i = 0; i < 8; i++) { const u = (t * 0.7 + i / 8) % 1; ctx.fillRect(X + 1 + u * 3, Y + u * h, 2, 2); }
+      for (let i = 0; i < 5; i++) { const sx = q[0] + w * 0.6 + (i % 3) * w * 0.7, sy = q[1] - Math.floor(i / 3) * w * 0.55; ctx.fillStyle = PAL.plaster2; ell(ctx, sx, sy - w * 0.3, w * 0.42, w * 0.34); ctx.strokeStyle = alpha(PAL.wood2, 0.7); ctx.lineWidth = 1; ctx.stroke(); }
+    }
+    tag(hit, 'ram', bx0 - 2, by0, bx1 + (hot ? w * 2.4 : 2), by1 + 2);
+  }, 0.1);
+}
+
+// ------------------------------------------------------------------ Disk: the mine rail
+function mine(add, light, hit, t, dt) {
+  const m = SITES.mine, d = smooth(clamp(V.disk)), tier = V.tier.disk;
+  if (!onScreenX(m.x, 10)) return;
+  const A0 = [m.x + 1.6, m.z - 0.7], B0 = [m.x - 5.2, m.z - 2.3];   // rail from the mine mouth down past the stone pile
+  V.cartU = ((V.cartU || 0) + dt * (tier === 0 ? 0 : tier === 1 ? 0.08 + d * 0.12 : 0.3 + d * 0.25)) % 1;
+  add(m.x - 2, m.z - 1.4, (ctx) => {
+    const k = cam.ks, a = Pc(A0[0], A0[1], 0), b = Pc(B0[0], B0[1], 0);
+    const cw = mx(8, k * 0.85), ch = mx(5, k * 0.5);
+    // the rail
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, k * 0.09);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.moveTo(a[0], a[1] + mx(2, k * 0.2)); ctx.lineTo(b[0], b[1] + mx(2, k * 0.2)); ctx.stroke();
+    ctx.strokeStyle = alpha(PAL.wood, 0.8); ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 0; i <= 10; i++) { const x = lerp(a[0], b[0], i / 10), y = lerp(a[1], b[1], i / 10); ctx.moveTo(x - 1, y - 1); ctx.lineTo(x + 1, y + mx(3, k * 0.28)); }
+    ctx.stroke();
+    // the carts: one parked when quiet, a loop when busy, a racing train when straining
+    const n = tier === 0 ? 1 : tier === 1 ? 3 : 6;
+    for (let i = 0; i < n; i++) {
+      const u = tier === 0 ? 0.06 : (V.cartU + i / n) % 1, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u) + mx(1, k * 0.1);
+      ctx.fillStyle = PAL.wood2; ctx.fillRect(x - cw / 2, y - ch, cw, ch);
+      ctx.fillStyle = PAL.woodDark; ctx.fillRect(x - cw / 2, y - ch, cw, 1.5);
+      ctx.fillStyle = i % 3 === 2 ? PAL.gold : PAL.stone2; ell(ctx, x, y - ch, cw * 0.38, ch * 0.45);
+      ctx.fillStyle = PAL.ink; ell(ctx, x - cw * 0.28, y, 1.6, 1.6); ell(ctx, x + cw * 0.28, y, 1.6, 1.6);
+      if (tier === 2 && (t * 7 + i) % 1 < 0.4) { ctx.fillStyle = PAL.emberHot; ctx.fillRect(x - cw * 0.5 - 2, y - 1, 2, 2); }
+    }
+    // dust from the mouth: a puff when busy, a tall ochre plume when straining
+    const mq = Pc(m.x, m.z - 0.5, 0.9), dustC = mixHex(PAL.dirt, PAL.mustard, 0.35);
+    if (tier > 0) {
+      const np = tier === 1 ? 3 : 9, hgt = tier === 1 ? 1.6 : 5.5;
+      for (let i = 0; i < np; i++) {
+        const u = (t * (tier === 1 ? 0.1 : 0.17) + i / np) % 1;
+        ctx.fillStyle = alpha(dustC, (tier === 1 ? 0.45 : 0.7) * Math.min(1, u * 6) * (1 - u * 0.8));
+        const rr = mx(3, k * (0.3 + u * (tier === 1 ? 0.5 : 1.1)));
+        ell(ctx, mq[0] + Math.sin(i * 2.3 + t) * k * 0.35 - u * k * 0.6, mq[1] - u * k * hgt, rr, rr * 0.8);
+      }
+      if (tier === 2) light(mq[0], mq[1], k * 3, PAL.mustard, 0.5 + Math.sin(t * 8) * 0.2);
+    }
+    for (let i = 0; i < 4; i++) { const u = (i + 0.5) / 4, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u); tag(hit, 'disk', x - Math.abs(b[0] - a[0]) / 8, y - ch - 3, x + Math.abs(b[0] - a[0]) / 8, y + 4); }
+  }, 0.02);
+}
+
+// ------------------------------------------------------------------ Net: carrier doves at the castle
+function dove(ctx, x, y, s, flap, dir, letter) {
+  const w = Math.sin(flap) * s * 0.9;
+  ctx.fillStyle = '#fffaf2'; ctx.strokeStyle = alpha(PAL.ink, 0.4); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x - s * 0.9 * dir, y); ctx.quadraticCurveTo(x, y - s * 0.55, x + s * 0.8 * dir, y - s * 0.1); ctx.quadraticCurveTo(x, y + s * 0.4, x - s * 0.9 * dir, y); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - s * 0.2 * dir, y - s * 0.1); ctx.lineTo(x - s * 0.1 * dir, y - s * 0.2 - w); ctx.lineTo(x + s * 0.4 * dir, y - s * 0.15); ctx.fill(); ctx.stroke();
+  if (letter) { ctx.fillStyle = PAL.cream; ctx.fillRect(x - s * 0.3, y + s * 0.15, s * 0.6, s * 0.4); ctx.fillStyle = PAL.coral; ctx.fillRect(x - s * 0.08, y + s * 0.25, s * 0.16, s * 0.16); }
+}
+function doves(add, light, hit, t, night) {
+  const tier = V.tier.net, nv = clamp(V.net);
+  const n = tier === 0 ? (nv > 0.04 ? 1 : 0) : tier === 1 ? 5 : 14;
+  add(CORE_X + 10, -1, (ctx) => {
+    const k = cam.ks, s = mx(7, k * 0.85), top = cam.view === 'top';
+    const home = Pc(CORE_X + 0.5, 0.6, 7.5);
+    for (let i = 0; i < n; i++) {
+      let x, y, dir;
+      if (tier === 0) {
+        // one dove circling the keep
+        const a = t * 0.9; x = home[0] + Math.cos(a) * k * 2.4; y = home[1] - k * 1.2 + Math.sin(a) * k * 0.8; dir = -Math.sin(a) > 0 ? 1 : -1;
+      } else {
+        // a stream: out from the keep and away over the village, and back again
+        const out = i % 2 === 0, sp = tier === 1 ? 0.07 : 0.11, u = (t * sp + i / n) % 1, uu = out ? u : 1 - u;
+        const wx = CORE_X + 1 + uu * (top ? 30 : 40), wy = (top ? 7 + uu * 8 : 5.6 + Math.sin(uu * Math.PI) * 2.2 + (i % 3) * 0.5) + Math.sin(uu * 9 + i) * 0.4, wz = top ? Math.sin(i * 1.7) * 4 : 0.5 + (i % 3);
+        const q = P(wx, wz, wy); x = q[0]; y = q[1]; dir = top ? (Math.sin(i * 1.7) > 0 ? 1 : -1) : out ? 1 : -1;
+      }
+      dove(ctx, x, y, s, t * (tier === 2 ? 16 : 11) + i * 1.3, dir, tier > 0 && i % 2 === 0);
+      tag(hit, 'net', x - s, y - s, x + s, y + s * 0.7);
+    }
+    // straining: the signal lamp on the keep flashes like a lighthouse
+    if (tier === 2) {
+      const on = (t * 2.2) % 1 < 0.5;
+      ctx.fillStyle = on ? '#fffbe8' : PAL.gold; ell(ctx, home[0], home[1] + k * 0.6, mx(2.5, k * 0.28), mx(2.5, k * 0.28));
+      if (on) light(home[0], home[1] + k * 0.6, k * 5, PAL.gold, 0.9);
+      tag(hit, 'net', home[0] - 5, home[1] + k * 0.6 - 5, home[0] + 5, home[1] + k * 0.6 + 5);
+    }
+  }, 1e5);
+}
+
+// ------------------------------------------------------------------ Processes: the village hearths
+function hearths(add, light, hit, t, night) {
+  const tier = V.tier.procs, p = clamp(V.procs);
+  const homes = S.houses.filter((h) => h.lvl > 0);
+  if (!homes.length) return;
+  // one chimney per share of running programs: a handful when quiet, every one when straining
+  const on = tier === 2 ? homes.length : Math.max(1, Math.round(homes.length * (tier === 0 ? Math.min(0.3, p) : 0.35 + p * 0.5)));
+  const order = homes.slice().sort((a, b) => (a.seed || 0) - (b.seed || 0));
+  order.forEach((h, idx) => {
+    if (idx >= on || !onScreenX(h.x)) return;
+    add(h.x, h.z - 0.01, (ctx) => {
+      const k = cam.ks, puffs = tier === 0 ? 2 : tier === 1 ? 4 : 6, thick = tier === 2;
+      const sc = A.houseSprite(h).meta.chimney, base = Pc(h.x, h.z, 0);
+      const cx = sc ? base[0] + sc[0] * k : Pc(h.x + 0.6, h.z, 0)[0], cy = sc ? base[1] + sc[1] * k : Pc(h.x, h.z, 3.4 + h.lvl * 0.4)[1];
+      for (let i = 0; i < puffs; i++) {
+        const u = (t * (0.07 + p * 0.07) + i / puffs + (h.seed || 0) * 0.13) % 1;
+        const r = mx(thick ? 3.5 : 2.5, k * ((thick ? 0.32 : 0.22) + u * (thick ? 0.7 : 0.45)));
+        ctx.fillStyle = alpha(thick ? mixHex(PAL.stone2, PAL.stoneDark, 0.25) : mixHex(PAL.stone2, PAL.cream, 0.35), (thick ? 0.85 : 0.75) * Math.min(1, u * 5) * (1 - u * 0.85));
+        ell(ctx, cx + u * u * k * 1.4 + Math.sin(t * 0.4 + i + u * 3) * k * 0.15, cy - u * k * (thick ? 3 : 2), r, r * 0.8);
+      }
+      // a busy household keeps a lamp in the window, day or night
+      if (tier > 0 && night < 0.25) { const q = Pc(h.x, h.z, 1); light(q[0], q[1], k * 1.4, PAL.emberHot, 0.6); }
+      tag(hit, 'procs', cx - k * 0.6, cy - k * 2.4, cx + k * 1.6, cy + 2);
+    }, 0.2);
+  });
+}
