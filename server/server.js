@@ -37,7 +37,7 @@ function log(...a) {
 }
 
 // ------------------------------------------------------------------ prefs
-const DEFAULT_PREFS = { edge: 'bottom', size: 230, mode: 'reserve', taskbar: false, hideFullscreen: true, fps: 24, quietHud: true, startup: false };
+const DEFAULT_PREFS = { edge: 'bottom', size: 230, mode: 'reserve', taskbar: false, hideFullscreen: true, fps: 24, performanceMode: 'adaptive', quietHud: true, startup: false };
 let prefs = { ...DEFAULT_PREFS };
 try { prefs = { ...DEFAULT_PREFS, ...JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) }; } catch (_) {}
 function savePrefs() { try { fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2)); } catch (_) {} }
@@ -47,7 +47,8 @@ function sanitize(p) {
   if (Number.isFinite(+p.size)) o.size = Math.max(140, Math.min(480, Math.round(+p.size)));
   if (['reserve', 'float', 'normal'].includes(p.mode)) o.mode = p.mode;
   for (const k of ['taskbar', 'hideFullscreen', 'quietHud', 'startup']) if (typeof p[k] === 'boolean') o[k] = p[k];
-  if ([15, 20, 24, 30, 60].includes(+p.fps)) o.fps = +p.fps;
+  if ([15, 24, 30].includes(+p.fps)) o.fps = +p.fps;
+  if (['consistent', 'adaptive', 'power'].includes(p.performanceMode)) o.performanceMode = p.performanceMode;
   return o;
 }
 

@@ -7,7 +7,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 html[lang="th"] { --serif: "Leelawadee UI", Tahoma, sans-serif; --sans: "Leelawadee UI", Tahoma, sans-serif; }
 #stage { container-type: inline-size; }
 #hud { z-index: 3; top: 8px; align-items: center; }
-#hud .pill { background: var(--glass-strong); gap: 7px; }
+#hud .pill { background: var(--glass-strong); gap: 7px; box-sizing: border-box; }
 #hud .ibtn { width: 30px; height: 30px; background: var(--glass-strong); }
 #hud .grp { flex-wrap: nowrap; }
 #hud #smiteChip.away { display: none; }
@@ -29,7 +29,9 @@ body.quiet.idle #hud:focus-within button, body.quiet.idle.panel-open #hud button
 }
 @container (max-width: 240px) {
   #hud .pill { padding: 0 6px; gap: 5px; font-size: 11px; }
-  #hud .res { gap: 3px; }
+  #hud .res { gap: 3px; min-width: 0; }
+  #hud .res span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #hud .ic { width: 8px; height: 8px; }
 }
 #toasts { z-index: 2; top: 46px; max-width: min(80%, 420px); max-height: 44%; overflow: hidden; }
 body.v #toasts { top: auto; bottom: 46px; max-height: 30%; max-width: calc(100% - 16px); }
@@ -49,6 +51,7 @@ body:not(.v) #wonderRibbon { max-width: 24%; }
 body:not(.v) #wonderRibbon[data-lane="ground"] { left: auto; right: 9px; bottom: auto; top: 52px; }
 body:not(.v) #stage:has(#wonderRibbon:not([hidden])) #toasts { max-width: min(46%, 420px); }
 body.v #wonderRibbon { top: 25%; bottom: auto; left: 50%; transform: translateX(-50%); }
+body.v #wonderRibbon[data-lane="sky"] { top: auto; bottom: 48px; }
 @container (max-width: 465px) {
   body:not(.v) #wonderRibbon { max-width: 45%; }
   body:not(.v) #wonderRibbon[data-lane="ground"] { top: 62px; }
@@ -68,7 +71,7 @@ body.v #wonderRibbon { top: 25%; bottom: auto; left: 50%; transform: translateX(
 #wonderStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #dock.stack { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; }
 #dock.stack .lbl { grid-column: 1 / -1; }
-#tip { white-space: normal; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 8px)); }
+#tip { box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 8px)); }
 #tip small { display: block; margin-inline: 0; }
 .card { z-index: 55; overflow-wrap: anywhere; scrollbar-gutter: stable; }
 .card .x { min-width: 25px; min-height: 25px; }
@@ -96,6 +99,8 @@ body.v #wonderRibbon { top: 25%; bottom: auto; left: 50%; transform: translateX(
 .pane { padding: 13px clamp(10px, 2vw, 21px) 18px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 14px 18px; scrollbar-gutter: stable; overscroll-behavior: contain; overflow-x: hidden; overflow-wrap: anywhere; }
 .pane .sec { font-size: 15px; line-height: 1.28; margin-bottom: 6px; }
 .pane .scen,.pane .note,.pcard .perk { line-height: 1.48; font-size: 12px; }
+.render-settings #performanceHeading { margin-top: 13px; }
+.render-settings #performanceDesc { margin: 5px 0 0; }
 .pane .scen { min-height: 0; }
 .sigs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 .sig { grid-template-columns: 42px minmax(0, 1fr) minmax(45px, auto); }

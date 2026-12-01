@@ -25,7 +25,10 @@ const stage = $('stage');
 const params = new URLSearchParams(location.search);
 const ratio = innerWidth / innerHeight;
 const embedded = params.get('embed') === '1';
-if (localStorage.getItem('coreDefender.fps')) UI.settings.fps = +localStorage.getItem('coreDefender.fps');
+UI.updateRenderSettings({
+  fps: Number(localStorage.getItem('coreDefender.fps')) || UI.settings.fps,
+  performanceMode: localStorage.getItem('coreDefender.performanceMode') || UI.settings.performanceMode,
+});
 let edge = params.get('edge') || (embedded ? (ratio < 1 ? 'left' : 'bottom') : localStorage.getItem('coreDefender.edge') || 'bottom');
 document.body.classList.toggle('embedded', embedded);
 
@@ -38,7 +41,7 @@ if (embedded && location.protocol !== 'file:') {
     if (p && (p.app || params.get('app') === '1')) {
       app.prefs = p;
       edge = p.edge;
-      UI.settings.fps = p.fps || 24;
+      UI.updateRenderSettings(p);
       document.body.classList.add('app');
       document.body.classList.toggle('quiet', !!p.quietHud);
     }
@@ -48,7 +51,7 @@ let pending = null;
 app.set = (patch) => {
   if (!app.prefs) return;
   Object.assign(app.prefs, patch);
-  if (patch.fps) UI.settings.fps = patch.fps;
+  UI.updateRenderSettings(patch);
   if ('quietHud' in patch) document.body.classList.toggle('quiet', !!patch.quietHud);
   if (patch.edge && patch.edge !== edge) setEdge(patch.edge);
   if (patch.size) applyLayout(false);
@@ -65,7 +68,7 @@ addEventListener('cd-prefs', (ev) => {
   const p = ev.detail;
   const sizeChanged = p.size !== app.prefs.size;
   Object.assign(app.prefs, p);
-  UI.settings.fps = p.fps || UI.settings.fps;
+  UI.updateRenderSettings(p);
   document.body.classList.toggle('quiet', !!p.quietHud);
   if (p.edge !== edge) setEdge(p.edge); else if (sizeChanged) applyLayout(false);
 });
@@ -156,7 +159,7 @@ function applyLayout(animate) {
   const vertical = edge === 'left' || edge === 'right';
   document.body.classList.toggle('v', vertical);
   const dpr = Math.min(window.devicePixelRatio || 1, app.prefs ? 1.25 : edge === 'showcase' ? 1.5 : 2);
-  cv.width = Math.round(r.w * dpr); cv.height = Math.round(r.h * dpr);
+  cv.width = Math.max(1, Math.round(r.w * dpr)); cv.height = Math.max(1, Math.round(r.h * dpr));
   configure(vertical ? 'top' : 'side', r.w, r.h, dpr, edge === 'showcase', edge === 'right');
   if (edge === 'showcase') cam.camX = cam.targetX = W.live.focusX;
   clearSprites();
@@ -206,7 +209,7 @@ grip.addEventListener('pointermove', (ev) => {
   const size = Math.round(clamp(gripDrag.size + d, 140, 480));
   if (size !== app.prefs.size) app.set({ size });
 });
-grip.addEventListener('pointerup', () => { gripDrag = null; });
+grip.addEventListener('lostpointercapture', () => { gripDrag = null; });
 
 // quiet HUD: chips fade away while you work, return when the pointer visits
 let idleT = null;
@@ -308,63 +311,70 @@ if (cam.showcase) { cam.camX = 85; cam.targetX = 40; }
 
 // ------------------------------------------------------------------ loop
 let perfN = 0;
-let lastDraw = performance.now(), hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = 0;
+let lastTick = performance.now(), nextTick = lastTick, timer;
+let hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = lastTick;
 function step(dt) {
   const n = UI.settings.speed;
   for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateGuests(dt); }
 }
-// on battery, quietly drop to 15 fps
-let onBattery = false;
-navigator.getBattery?.().then((b) => { const f = () => (onBattery = !b.charging); f(); b.addEventListener('chargingchange', f); }).catch(() => {});
-// Frames are scheduled by timer at the target rate and then aligned to vsync with a
-// single rAF, so the browser's compositor can sleep between frames (an always-pending
-// rAF would keep it ticking at 60 Hz even when we only draw at 12).
 function targetFps() {
-  // full rate while you hover the kingdom (or a panel is open); a calmer rate otherwise
-  const calm = app.prefs && document.body.classList.contains('idle');
-  return Math.min(onBattery ? 15 : 60, calm ? Math.min(10, UI.settings.fps) : UI.settings.fps);
+  if (document.hidden) return 0;
+  const { fps, performanceMode } = UI.settings;
+  const focused = document.hasFocus();
+  if (performanceMode === 'power') return focused ? 10 : 5;
+  if (performanceMode === 'adaptive' && !focused) return 10;
+  return fps;
 }
-function schedule() {
-  const wait = 1000 / targetFps() - (performance.now() - lastDraw);
-  setTimeout(() => requestAnimationFrame(frame), Math.max(0, wait - 4));
-}
-function frame(now) {
-  const dt = Math.min(0.1, Math.max(0.001, (now - lastDraw) / 1000));
-  lastDraw = now;
-  schedule();
+function tick() {
+  const now = performance.now();
+  const rate = targetFps();
+  const interval = rate ? 1000 / rate : 1000;
+  nextTick = Math.max(nextTick + interval, now + interval * 0.5);
+  const dt = clamp((now - lastTick) / 1000, 0.001, rate ? 0.25 : 1);
+  lastTick = now;
   const t0 = performance.now();
   updateTelemetry(dt);
-  step(dt);
-  if (!document.hidden) {
+  if (rate) {
+    // Keep simulation steps stable at low render rates.
+    const slices = Math.ceil(dt / 0.1);
+    for (let i = 0; i < slices; i++) step(dt / slices);
     const wonder = currentWonder();
     updateGlass(dt, !!wonder);
     updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
+    if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
+    updateCam(dt);
+    ctx.setTransform(cv.width / cam.W, 0, 0, cv.height / cam.H, 0, 0);
+    renderFrame(ctx, dt, W.S.t);
+    msAvg = msAvg * 0.92 + (performance.now() - t0) * 0.08;
+    fpsCount++;
+    hudT += dt;
+    if (hudT > 0.2) { hudT = 0; UI.updateHUD(); }
+  } else {
+    step(dt);
   }
-  if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
-  updateCam(dt);
-  ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
-  renderFrame(ctx, dt, W.S.t);
-  msAvg = msAvg * 0.92 + (performance.now() - t0) * 0.08;
-  fpsCount++;
   if (now - fpsT > 1000) {
-    UI.perf.fps = fpsCount; fpsCount = 0; fpsT = now; UI.perf.ms = msAvg;
-    if (app.prefs && (++perfN % 10 === 0 || perfN === 3)) fetch('/api/perf', { method: 'POST', body: JSON.stringify({ fps: UI.perf.fps, ms: +msAvg.toFixed(2), dpr: cam.dpr, w: cv.width, h: cv.height, idle: document.body.classList.contains('idle'), hidden: document.hidden, ow: outerWidth, oh: outerHeight, iw: innerWidth, ih: innerHeight, sx: screenX, sy: screenY, dprRaw: devicePixelRatio }) }).catch(() => {});
+    UI.perf.fps = Math.round(fpsCount * 1000 / (now - fpsT)); fpsCount = 0; fpsT = now; UI.perf.ms = msAvg;
+    if (app.prefs && (++perfN % 10 === 0 || perfN === 2)) fetch('/api/perf', { method: 'POST', body: JSON.stringify({ fps: UI.perf.fps, target: rate, performanceMode: UI.settings.performanceMode, focused: document.hasFocus(), ms: +msAvg.toFixed(2), dpr: cam.dpr, w: cv.width, h: cv.height, idle: document.body.classList.contains('idle'), hidden: document.hidden, ow: outerWidth, oh: outerHeight, iw: innerWidth, ih: innerHeight, sx: screenX, sy: screenY, dprRaw: devicePixelRatio }) }).catch(() => {});
   }
-  hudT += dt;
-  if (hudT > 0.2) { hudT = 0; UI.updateHUD(); }
   saveT += dt;
   if (saveT > 10) { saveT = 0; W.pushToServer(W.save()); }
+  timer = setTimeout(tick, Math.max(0, nextTick - performance.now()));
 }
-requestAnimationFrame(frame);
 
-// keep the kingdom ticking (without drawing) while the page is hidden
-setInterval(() => {
-  // hidden, minimised or throttled (no frames for a while): simulate without drawing
-  if (!document.hidden && performance.now() - lastDraw < 1500) return;
-  updateTelemetry(1);
-  step(1);
-  lastDraw = performance.now();
-}, 1000);
+// The WebView compositor presents the canvas at vsync. A deadline timer keeps
+// the drawing cadence independent of requestAnimationFrame's focus policies.
+function rescheduleRendering() {
+  clearTimeout(timer);
+  nextTick = fpsT = performance.now();
+  fpsCount = 0;
+  perfN = 0;
+  timer = setTimeout(tick, 0);
+}
+addEventListener('focus', rescheduleRendering);
+addEventListener('blur', rescheduleRendering);
+addEventListener('cd-render-settings', rescheduleRendering);
+document.addEventListener('visibilitychange', rescheduleRendering);
+rescheduleRendering();
 addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
 // debugging / testing handle
 window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, guests: guestDebug, wonders: wonderDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };

@@ -1,6 +1,6 @@
 // Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
 // for day/night, additive lights, weather, then readable overlays on top.
-import { cam, P, Pc, depthKey, onScreenX, ZMAX } from './cam.js';
+import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY } from './cam.js';
 export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; }
 import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS } from './world.js';
 import { tele } from './telemetry.js';
@@ -92,9 +92,9 @@ function gradeColor(night, dusk, cloud) {
   const c = [255, 255, 255];
   const mul = (rgb, t) => { for (let i = 0; i < 3; i++) c[i] *= 1 - t + (t * rgb[i]) / 255; };
   const n = theme.night;
-  mul(n, night * n[3]);
-  mul([255, 208, 186], dusk * 0.42);
-  mul([212, 212, 226], Math.max(0, cloud - 0.5) * 1.0);
+  mul(n, night * n[3] * 0.81);
+  mul([255, 205, 176], dusk * 0.36);
+  mul([208, 214, 230], Math.max(0, cloud - 0.5) * 0.72);
   return c;
 }
 
@@ -156,30 +156,71 @@ function drawHills(ctx) {
   const dl = 0.8;
   for (const L of HILLS) {
     const off = cam.showcase ? (cam.camX - 50) * cam.k * L.par : 0;
-    ctx.beginPath(); ctx.moveTo(0, cam.H);
-    for (let x = -10; x <= span + 10; x += 14) {
+    ctx.beginPath(); ctx.moveTo(-14, cam.H);
+    for (let x = -14; x <= span + 14; x += 14) {
       const wx = (x + off) / cam.k;
       const n = noise1(wx * L.f, L.seed) * 0.6 + noise1(wx * L.f * 2.7, L.seed + 9) * 0.3;
       const y = hy + 4 - (L.h + n * L.amp) * Math.min(cam.H * 0.32, hy * 0.75) * 0.6;
       ctx.lineTo(x, y);
     }
-    ctx.lineTo(span + 10, cam.H); ctx.closePath();
+    ctx.lineTo(span + 14, cam.H); ctx.closePath();
     const g = ctx.createLinearGradient(0, hy - cam.H * 0.25, 0, hy + 6);
     g.addColorStop(0, PAL[L.col]); g.addColorStop(1, mixHex(PAL[L.col], PAL.haze, 0.4 * dl));
     ctx.fillStyle = g; ctx.fill();
   }
-  // far tree line
+  // Break the near ridge into copses, with openings where the hills show through.
   const off = cam.showcase ? (cam.camX - 50) * cam.k * 0.8 : 0;
   ctx.fillStyle = PAL.treeline;
-  ctx.beginPath(); ctx.moveTo(0, hy + 8);
-  for (let x = 0; x <= cam.W + 8; x += 6) {
-    const wx = (x + off) * 0.11;
-    ctx.lineTo(x, hy + 4 - Math.abs(Math.sin(wx)) * 5 - noise1(wx * 0.3, 4) * 3);
+  ctx.beginPath(); ctx.moveTo(-10, hy + 8);
+  const unit = clamp(cam.ks * 0.36, 3, 10);
+  for (let x = -unit * 2; x <= cam.W + unit * 2; x += unit) {
+    const wx = (x + off) / unit;
+    const base = hy + 2 + noise1(wx * 0.12, 4) * unit * 0.5;
+    const crown = Math.max(0, noise1(wx * 0.21, 7) + 0.35) * unit * (1.25 + Math.sin(wx * 2.4) * 0.65);
+    ctx.lineTo(x - unit * 0.5, base);
+    ctx.quadraticCurveTo(x - unit * 0.22, base - crown * 0.85, x, base - crown);
+    ctx.quadraticCurveTo(x + unit * 0.28, base - crown * 0.67, x + unit * 0.5, base);
   }
   ctx.lineTo(cam.W + 8, hy + 8); ctx.closePath(); ctx.fill();
 }
 
 // ------------------------------------------------------------------ ground
+function paintVerge(g) {
+  const r = mulberry(91), W = cam.W;
+  const half = clamp(cam.ks * 0.45, 4, 13);
+  const step = Math.max(6, W / 140);
+  g.beginPath();
+  for (let x = -step; x <= W + step; x += step) {
+    g.lineTo(x, foregroundY(x / W) - half * (0.72 + noise1(x * 0.025, 18) * 0.26));
+  }
+  for (let x = W + step; x >= -step; x -= step) {
+    g.lineTo(x, foregroundY(x / W) + half * (0.83 + noise1(x * 0.032, 20) * 0.23));
+  }
+  g.closePath();
+  g.strokeStyle = alpha(PAL.grass3, 0.44); g.lineWidth = 2; g.stroke();
+  g.fillStyle = alpha(mixHex(PAL.road, PAL.grass2, 0.34), 0.67); g.fill();
+  for (let i = 0; i < Math.ceil(W / 3); i++) {
+    const x = r() * W, y = foregroundY(x / W) + (r() - 0.5) * half;
+    g.fillStyle = alpha(r() < 0.57 ? PAL.road2 : PAL.cream, 0.2 + r() * 0.35);
+    g.fillRect(x, y, 0.6 + r() * 2.2, 0.7 + r() * 0.75);
+  }
+  // Broken clumps along the verge give the crossing a readable near edge.
+  for (let i = 0; i < W / 24; i++) {
+    const x = r() * W, side = r() < 0.38 ? -1 : 1;
+    const y = foregroundY(x / W) + side * half * (0.9 + r() * 0.65);
+    const h = half * (0.55 + r() * 1.05), lean = (r() - 0.38) * h;
+    g.fillStyle = i % 3 ? PAL.grass3 : PAL.moss;
+    g.beginPath(); g.moveTo(x - h * 0.22, y); g.quadraticCurveTo(x - h * 0.5, y - h * 0.6, x + lean, y - h);
+    g.quadraticCurveTo(x - h * 0.05, y - h * 0.25, x + h * 0.2, y);
+    g.quadraticCurveTo(x + h * 0.22, y - h * 0.55, x + h * 0.83, y - h * 0.65);
+    g.lineTo(x + h * 0.35, y); g.closePath(); g.fill();
+    if (i % 4 === 0 && y < cam.H - 2) {
+      g.fillStyle = [PAL.cream, PAL.blossom, PAL.wheatHead][i % 3];
+      g.beginPath(); g.arc(x + lean, y - h, Math.max(1, half * 0.17), 0, TAU); g.fill();
+    }
+  }
+}
+
 function buildGroundTex() {
   const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + PAL.grass;
   if (groundKey === key) return;
@@ -187,7 +228,7 @@ function buildGroundTex() {
   groundTex = document.createElement('canvas');
   groundTex.width = Math.round(cam.W * cam.dpr); groundTex.height = Math.round(cam.H * cam.dpr);
   const g = groundTex.getContext('2d');
-  g.scale(cam.dpr, cam.dpr);
+  g.scale(groundTex.width / cam.W, groundTex.height / cam.H);
   const r = mulberry(7);
   if (cam.view === 'side') {
     const hy = horizonY();
@@ -211,6 +252,17 @@ function buildGroundTex() {
     const gr = g.createLinearGradient(0, 0, 0, cam.H);
     gr.addColorStop(0, PAL.topFar); gr.addColorStop(0.25, PAL.topMid); gr.addColorStop(1, PAL.grass);
     g.fillStyle = gr; g.fillRect(0, 0, cam.W, cam.H);
+    const head = cam.baseY - 101 * cam.k;
+    for (let layer = 2; layer >= 0; layer--) {
+      g.beginPath(); g.moveTo(0, 0);
+      for (let n = 0; n <= 24; n++) {
+        const u = n / 24, q = cam.mirror ? 1 - u : u;
+        const y = head * (0.22 + layer * 0.19 + noise1(q * 4.5, layer + 51) * 0.17);
+        g.lineTo(cam.W * u, y);
+      }
+      g.lineTo(cam.W, 0); g.closePath();
+      g.fillStyle = alpha([PAL.pineDark, PAL.forest, PAL.grass3][layer], 0.18); g.fill();
+    }
     for (let i = 0; i < (cam.W * cam.H) / 70; i++) {
       g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.1 + r() * 0.12);
       g.beginPath(); g.ellipse(r() * cam.W, r() * cam.H, 2 + r() * 7, 1 + r() * 3, r() * 3, 0, TAU); g.fill();
@@ -221,6 +273,7 @@ function buildGroundTex() {
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
     }
   }
+  paintVerge(g);
 }
 
 let backdrop = null, backdropKey = '';
@@ -228,7 +281,9 @@ let fore = null, foreKey = '', foreTop = 0, backTop = 0;
 function blitRows(ctx, c, y0) {
   const y = Math.max(0, Math.floor(y0));
   if (y >= cam.H) return;
-  ctx.drawImage(c, 0, y * cam.dpr, c.width, c.height - y * cam.dpr, 0, y, cam.W, cam.H - y);
+  const row = Math.floor(y * c.height / cam.H);
+  const sy = row * cam.H / c.height;
+  ctx.drawImage(c, 0, row, c.width, c.height - row, 0, sy, cam.W, cam.H - sy);
 }
 // lowest screen y any baked sprite can reach upward (sprites extend above their feet)
 function layerTop(layer) {
@@ -251,6 +306,10 @@ function drawDecorStatic(ctx, o) {
   const p = Pc(o.x, o.z, 0);
   if (o.kind === 'tree') {
     const tr = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+    ctx.save();
+    ctx.translate(p[0], p[1]); ctx.scale(1, cam.view === 'top' ? 0.56 : 0.31);
+    A.drawGlow(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
+    ctx.restore();
     A.blit(ctx, tr, p[0], p[1]); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks + 2);
   } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
   else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);
@@ -268,7 +327,7 @@ function drawForeground(ctx) {
     fore = fore || document.createElement('canvas');
     fore.width = Math.round(cam.W * cam.dpr); fore.height = Math.round(cam.H * cam.dpr);
     const f = fore.getContext('2d');
-    f.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+    f.setTransform(fore.width / cam.W, 0, 0, fore.height / cam.H, 0, 0);
     f.clearRect(0, 0, cam.W, cam.H);
     bakeDecor(f, 'fore');
     foreTop = layerTop('fore');
@@ -284,7 +343,7 @@ function drawBackdrop(ctx) {
     backdrop = backdrop || document.createElement('canvas');
     backdrop.width = Math.round(cam.W * cam.dpr); backdrop.height = Math.round(cam.H * cam.dpr);
     const b = backdrop.getContext('2d');
-    b.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+    b.setTransform(backdrop.width / cam.W, 0, 0, backdrop.height / cam.H, 0, 0);
     b.clearRect(0, 0, cam.W, cam.H);
     if (cam.view === 'side') drawHills(b);
     b.drawImage(groundTex, 0, 0, cam.W, cam.H);
@@ -388,6 +447,14 @@ function drawPond(ctx, t) {
   g.addColorStop(0, PAL.waterDeep); g.addColorStop(1, PAL.water);
   ctx.fillStyle = g; ctx.fill();
   ctx.save(); ctx.clip();
+  const depth = cam.view === 'top' ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF;
+  const reflection = ctx.createLinearGradient(c[0], c[1] - depth, c[0], c[1] + depth);
+  reflection.addColorStop(0, alpha(PAL.forest, 0.41));
+  reflection.addColorStop(0.44, alpha(PAL.forest, 0));
+  reflection.addColorStop(1, alpha(skyCols(S.day)[0], 0.38));
+  const width = cam.view === 'top' ? POND.rz * cam.kz : POND.rx * cam.k;
+  ctx.fillStyle = reflection;
+  ctx.fillRect(c[0] - width - 2, c[1] - depth - 2, width * 2 + 4, depth * 2 + 4);
   // drifting shimmer
   ctx.strokeStyle = 'rgba(255,250,240,0.55)'; ctx.lineWidth = 1;
   for (let i = 0; i < 9; i++) {
@@ -435,7 +502,7 @@ let items = [];
 function add(x, z, fn, bias = 0) { items.push({ k: depthKey(x, z) + bias, fn }); }
 function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kind, ref, label }); }
 
-function spriteHit(s, sx, sy, kind, ref, label) { hit(sx - s.ax, sy - s.ay, sx - s.ax + s.w, sy, kind, ref, label); }
+function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
 function isHover(ref) { return hover.item && hover.item.ref === ref; }
 function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
   ctx.save(); ctx.translate(sx, sy); ctx.scale(1, cam.view === 'side' ? 0.3 : 0.55);
@@ -527,35 +594,36 @@ function projectItems(t, night) {
         return;
       }
       const s = A.projectSprite(pj.k, lvl), m = s.meta;
-      A.blit(ctx, s, p[0], p[1]);
-      spriteHit(s, p[0], p[1], 'project', pj.k, label);
-      if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      for (const [lx, ly] of m.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.6, PAL.emberHot, night * 0.85);
+      const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
+      A.blit(ctx, s, p[0], p[1], scale);
+      spriteHit(s, p[0], p[1], 'project', pj.k, label, scale);
+      if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
+      for (const [lx, ly] of m.lights || []) light(p[0] + lx * k, p[1] + ly * k, k * 1.6, PAL.emberHot, night * 0.85);
       if (pj.k === 'fountain') {
         // three arcs of water and a shimmer in the basin
         const [sx, sy] = m.spout;
-        ctx.strokeStyle = alpha(PAL.water, 0.85); ctx.lineWidth = Math.max(1, cam.ks * 0.07);
+        ctx.strokeStyle = alpha(PAL.water, 0.85); ctx.lineWidth = Math.max(1, k * 0.07);
         for (const d of [-1, 0, 1]) {
           const ph = (t * 1.6 + d) % 1;
-          ctx.beginPath(); ctx.moveTo(p[0] + sx * cam.ks, p[1] + sy * cam.ks);
-          ctx.quadraticCurveTo(p[0] + (sx + d * 0.5) * cam.ks, p[1] + (sy - 0.5) * cam.ks, p[0] + (sx + d * 0.95) * cam.ks, p[1] + (m.basin[1] - 0.05) * cam.ks); ctx.stroke();
-          ctx.fillStyle = alpha(PAL.cream, 0.8 * (1 - ph)); ctx.beginPath(); ctx.arc(p[0] + (sx + d * 0.95) * cam.ks, p[1] + m.basin[1] * cam.ks, cam.ks * 0.1 * (1 + ph), 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(p[0] + sx * k, p[1] + sy * k);
+          ctx.quadraticCurveTo(p[0] + (sx + d * 0.5) * k, p[1] + (sy - 0.5) * k, p[0] + (sx + d * 0.95) * k, p[1] + (m.basin[1] - 0.05) * k); ctx.stroke();
+          ctx.fillStyle = alpha(PAL.cream, 0.8 * (1 - ph)); ctx.beginPath(); ctx.arc(p[0] + (sx + d * 0.95) * k, p[1] + m.basin[1] * k, k * 0.1 * (1 + ph), 0, TAU); ctx.fill();
         }
-        if (m.gem) light(p[0] + m.gem[0] * cam.ks, p[1] + m.gem[1] * cam.ks, cam.ks * 1.3, PAL.core, 0.3 + night * 0.5);
+        if (m.gem) light(p[0] + m.gem[0] * k, p[1] + m.gem[1] * k, k * 1.3, PAL.core, 0.3 + night * 0.5);
       } else if (pj.k === 'wards') {
-        light(p[0] + m.glow[0] * cam.ks, p[1] + m.glow[1] * cam.ks, cam.ks * 1.4, PAL.core, 0.25 + night * 0.5 + (live.enemies.some((e) => e.hp > 0 && e.x < GATE_X + 9) ? 0.4 : 0));
+        light(p[0] + m.glow[0] * k, p[1] + m.glow[1] * k, k * 1.4, PAL.core, 0.25 + night * 0.5 + (live.enemies.some((e) => e.hp > 0 && e.x < GATE_X + 9) ? 0.4 : 0));
       } else if (pj.k === 'bell') {
         // the bell swings for a while when a wave is sighted
         const sw = live.bellT > 0 ? Math.sin(t * 9) * 0.5 * Math.min(1, live.bellT) : 0;
         const [bx, by] = m.bell;
-        ctx.save(); ctx.translate(p[0] + bx * cam.ks, p[1] + (by - 0.25) * cam.ks); ctx.rotate(sw);
-        ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.moveTo(-cam.ks * 0.28, cam.ks * 0.55); ctx.quadraticCurveTo(-cam.ks * 0.24, 0, 0, 0); ctx.quadraticCurveTo(cam.ks * 0.24, 0, cam.ks * 0.28, cam.ks * 0.55); ctx.closePath(); ctx.fill();
+        ctx.save(); ctx.translate(p[0] + bx * k, p[1] + (by - 0.25) * k); ctx.rotate(sw);
+        ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.moveTo(-k * 0.28, k * 0.55); ctx.quadraticCurveTo(-k * 0.24, 0, 0, 0); ctx.quadraticCurveTo(k * 0.24, 0, k * 0.28, k * 0.55); ctx.closePath(); ctx.fill();
         ctx.restore();
-        light(p[0] + m.clock[0] * cam.ks, p[1] + m.clock[1] * cam.ks, cam.ks * 1.2, PAL.emberHot, night * 0.6);
+        light(p[0] + m.clock[0] * k, p[1] + m.clock[1] * k, k * 1.2, PAL.emberHot, night * 0.6);
       } else if (pj.k === 'spire' && m.crown) {
-        light(p[0] + m.crown[0] * cam.ks, p[1] + m.crown[1] * cam.ks, cam.ks * (3 + Math.sin(t * 1.5)), PAL.core, 0.5 + night * 0.5);
+        light(p[0] + m.crown[0] * k, p[1] + m.crown[1] * k, k * (3 + Math.sin(t * 1.5)), PAL.core, 0.5 + night * 0.5);
       } else if (pj.k === 'observatory') {
-        light(p[0] + m.slit[0] * cam.ks, p[1] + m.slit[1] * cam.ks, cam.ks * 1.4, PAL.lavender, night * 0.9);
+        light(p[0] + m.slit[0] * k, p[1] + m.slit[1] * k, k * 1.4, PAL.lavender, night * 0.9);
       }
     });
   }
@@ -568,7 +636,9 @@ function collect(t) {
   const night = 1 - daylight();
   const top = cam.view === 'top';
   projectItems(t, night);
-  Life.collectLife({ add, light, hit, hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
+  const visitor = Gs.visitingActor();
+  Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
+    hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
   Gs.collectGuests({ add, light, hit }, t, night);
   collectCommissions({ add }, t, night);
   // decor
@@ -601,8 +671,9 @@ function collect(t) {
   add(CORE_X, 0.6, (ctx) => {
     const p = Pc(CORE_X, 0.6, 0);
     const s = A.castleSprite(1 + projLvl('keep'));
-    A.blit(ctx, s, p[0], p[1]);
-    spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'));
+    const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
+    A.blit(ctx, s, p[0], p[1], scale);
+    spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'), scale);
     const m = s.meta;
     // per-core braziers along the battlement: flame height = that core's load
     const cores = tele.cores.length ? tele.cores : [tele.s.cpu];
@@ -610,35 +681,35 @@ function collect(t) {
     const [bx0, bx1, by] = m.battlement;
     for (let i = 0; i < n; i++) {
       const u = n === 1 ? 0.5 : i / (n - 1);
-      const x = p[0] + (bx0 + (bx1 - bx0) * u) * cam.ks, y = p[1] + by * cam.ks;
+      const x = p[0] + (bx0 + (bx1 - bx0) * u) * k, y = p[1] + by * k;
       const ld = clamp(cores[i] || 0);
-      const fh = cam.ks * (0.15 + ld * 0.65) * (1 + Math.sin(t * 13 + i * 2.1) * 0.12);
-      ctx.fillStyle = PAL.stoneDark; ctx.fillRect(x - cam.ks * 0.12, y - 1, cam.ks * 0.24, cam.ks * 0.14);
+      const fh = k * (0.15 + ld * 0.65) * (1 + Math.sin(t * 13 + i * 2.1) * 0.12);
+      ctx.fillStyle = PAL.stoneDark; ctx.fillRect(x - k * 0.12, y - 1, k * 0.24, k * 0.14);
       ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, ld);
-      ctx.beginPath(); ctx.moveTo(x - cam.ks * 0.1, y - 1); ctx.quadraticCurveTo(x - cam.ks * 0.08, y - fh * 0.6, x, y - fh); ctx.quadraticCurveTo(x + cam.ks * 0.08, y - fh * 0.6, x + cam.ks * 0.1, y - 1); ctx.fill();
-      light(x, y - fh * 0.5, cam.ks * (0.6 + ld * 1.3), PAL.ember, 0.35 + night * 0.5);
+      ctx.beginPath(); ctx.moveTo(x - k * 0.1, y - 1); ctx.quadraticCurveTo(x - k * 0.08, y - fh * 0.6, x, y - fh); ctx.quadraticCurveTo(x + k * 0.08, y - fh * 0.6, x + k * 0.1, y - 1); ctx.fill();
+      light(x, y - fh * 0.5, k * (0.6 + ld * 1.3), PAL.ember, 0.35 + night * 0.5);
     }
     // Core crystal
-    const cy = p[1] + m.coreY * cam.ks;
+    const cy = p[1] + m.coreY * k;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
-    A.drawCore(ctx, p[0], cy, cam.ks, t, S.core.hp / S.core.max, pulse);
-    light(p[0], cy, cam.ks * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
-    for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.6, PAL.emberHot, night * 0.8);
+    A.drawCore(ctx, p[0], cy, k, t, S.core.hp / S.core.max, pulse);
+    light(p[0], cy, k * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
+    for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * k, p[1] + ly * k, k * 1.6, PAL.emberHot, night * 0.8);
     // pennants for each completed relic set fly from the battlement
     const sets = Object.keys(RELIC_SETS).filter(setDone);
-    sets.forEach((k, i) => { const x = p[0] + (m.battlement[0] + 0.6 + i * 0.9) * cam.ks, y = p[1] + m.battlement[2] * cam.ks; A.drawBanner(ctx, x, y, cam.ks * 0.7, t + i * 1.3, { crown: PAL.gold, wild: PAL.sage, deep: PAL.peach, star: PAL.lavender }[k], 0.7); });
+    sets.forEach((set, i) => { const x = p[0] + (m.battlement[0] + 0.6 + i * 0.9) * k, y = p[1] + m.battlement[2] * k; A.drawBanner(ctx, x, y, k * 0.7, t + i * 1.3, { crown: PAL.gold, wild: PAL.sage, deep: PAL.peach, star: PAL.lavender }[set], 0.7); });
     // flags flutter faster with network traffic
     // banners grow in number and colour with the kingdom's rank
     const rank = S.rank || 0;
     const cols = [PAL.sky, PAL.sky, PAL.coral, PAL.mustard, PAL.lavender, PAL.gold, PAL.teal, PAL.rose];
     // the player's heraldry (colour and emblem) when chosen, else the rank's colour
-    const bn = S.banner || {}, bcol = bn.c ? PAL[bn.c] : cols[rank], bs = cam.ks * (1 + rank * 0.08);
+    const bn = S.banner || {}, bcol = bn.c ? PAL[bn.c] : cols[rank], bs = k * (1 + rank * 0.08);
     m.flagTops.forEach(([fx, fy], i) => {
-      const bx = p[0] + fx * cam.ks, by = p[1] + fy * cam.ks, sp = 0.6 + tele.s.net * 1.6;
+      const bx = p[0] + fx * k, by = p[1] + fy * k, sp = 0.6 + tele.s.net * 1.6;
       A.drawBanner(ctx, bx, by, bs, t + i, bcol, sp);
       if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
     });
-    if (live.dimFlash > 0) light(p[0], cy, cam.ks * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
+    if (live.dimFlash > 0) light(p[0], cy, k * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
   }, -0.5);
   // houses
   for (const h of S.houses) {
@@ -833,7 +904,7 @@ function collect(t) {
   });
   // villagers
   for (const v of live.villagers) {
-    if (!v.visible || !onScreenX(v.x, 2)) continue;
+    if (v === visitor || !v.visible || !onScreenX(v.x, 2)) continue;
     add(v.x, v.z, (ctx) => {
       const p = Pc(v.x, v.z, 0);
       const sc = v.emerge > 0 ? 1 - v.emerge : 1;
@@ -1027,7 +1098,7 @@ function drawFog(ctx, t) {
     for (let i = 0; i < 3; i++) {
       const yy = y - cam.ks * (0.2 + i * 0.9);
       const g = ctx.createLinearGradient(0, yy - cam.ks * 1.6, 0, yy + cam.ks * 1.6);
-      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.42 - i * 0.1))); g.addColorStop(1, alpha(PAL.mist, 0));
+      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.29 - i * 0.07))); g.addColorStop(1, alpha(PAL.mist, 0));
       ctx.fillStyle = g;
       ctx.fillRect(0, yy - cam.ks * 1.6, cam.W, cam.ks * 3.2);
     }
@@ -1059,12 +1130,12 @@ function corruption(ctx) {
     const x0 = P(70, 0, 0)[0], x1 = P(101, 0, 0)[0];
     const g = ctx.createLinearGradient(x0, 0, x1, 0);
     g.addColorStop(0, alpha(PAL.gloom, 0)); g.addColorStop(1, alpha(PAL.gloom, a));
-    ctx.fillStyle = g; ctx.fillRect(x0, 0, x1 - x0, cam.H);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, cam.H);
   } else {
     const y0 = P(70, 0, 0)[1], y1 = P(101, 0, 0)[1];
     const g = ctx.createLinearGradient(0, y0, 0, y1);
     g.addColorStop(0, alpha(PAL.gloom, 0)); g.addColorStop(1, alpha(PAL.gloom, a));
-    ctx.fillStyle = g; ctx.fillRect(0, y1, cam.W, y0 - y1);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, cam.H);
   }
 }
 function drawVignette(ctx) {
@@ -1242,9 +1313,12 @@ export function renderFrame(ctx, dt, t) {
   const night = 1 - daylight();
   const top = cam.view === 'top';
   // 1) sky, clouds and the cached ground
-  if (!top) { drawSky(ctx); drawClouds(ctx, dt, t); Life.drawSkyLife(ctx, t, horizonY(), light); }
+  if (!top) drawSky(ctx);
+  drawClouds(ctx, dt, t);
+  if (!top) Life.drawSkyLife(ctx, t, horizonY(), light);
   drawBackdrop(ctx);
   drawHaze(ctx);
+  drawCameo(ctx, 'sky');
   drawCloudShadows(ctx);
   Life.drawGroundShadows(ctx, t);
   drawField(ctx, SITES.field1, t);
@@ -1255,6 +1329,7 @@ export function renderFrame(ctx, dt, t) {
   for (const it of items) it.fn(ctx);
   Life.drawAirLife(ctx, t, light);
   drawForeground(ctx);
+  drawCameo(ctx, 'ground');
   drawParticles(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
@@ -1273,20 +1348,20 @@ export function renderFrame(ctx, dt, t) {
   // 4) additive lights
   drawFireflies(ctx, t, night);
   ctx.globalCompositeOperation = 'lighter';
-  const lightBoost = 0.2 + night * 0.8;
+  const lightBoost = 0.24 + night * 0.76;
   for (const [x, y, r, c, a] of lights) { const v = Math.min(1, a) * lightBoost * 0.5; if (v > 0.035) A.drawGlow(ctx, x, y, r, c, v); }
   ctx.globalCompositeOperation = 'source-over';
   drawRain(ctx, t);
   Life.drawWeatherLife(ctx, t);
   if (!document.body.classList.contains('app')) drawVignette(ctx);
-  drawCameo(ctx);
-  // moments on the glass itself (someone peeks out, a window-washer, a letter)
-  Gs.drawGlass(ctx, t);
+  Gs.captureQueuedPhoto(ctx);
   // 5) readable overlays
   drawTexts(ctx);
   drawBubbles(ctx);
   drawLens(ctx);
   drawWonders(ctx, hover);
+  // Encounters at the glass sit in front of the kingdom and its labels.
+  Gs.drawGlass(ctx, t, hit);
 }
 
 export function hitTest(x, y) {

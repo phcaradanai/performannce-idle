@@ -18,7 +18,28 @@ import { cameoLabel } from './cameos.js';
 
 const $ = (id) => document.getElementById(id);
 export const perf = { ms: 0, fps: 0, frames: 0 };
-export const settings = { speed: 1, fps: 30 };
+const frameRates = [15, 24, 30];
+const performanceModes = ['consistent', 'adaptive', 'power'];
+export const settings = { speed: 1, fps: 30, performanceMode: 'adaptive' };
+export function updateRenderSettings({ fps = settings.fps, performanceMode = settings.performanceMode }) {
+  const rate = frameRates.includes(fps) ? fps : 24;
+  const mode = performanceModes.includes(performanceMode) ? performanceMode : 'adaptive';
+  if (rate === settings.fps && mode === settings.performanceMode) return;
+  settings.fps = rate;
+  settings.performanceMode = mode;
+  refreshRenderSettings();
+  dispatchEvent(new Event('cd-render-settings'));
+}
+
+function refreshRenderSettings() {
+  const description = $('performanceDesc');
+  if (!description) return;
+  $('fpsSeg').querySelectorAll('button').forEach((b) =>
+    b.setAttribute('aria-pressed', b.classList.toggle('on', +b.dataset.fps === settings.fps)));
+  $('performanceSeg').querySelectorAll('button').forEach((b) =>
+    b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.performance === settings.performanceMode)));
+  description.textContent = tr('performance.' + settings.performanceMode + '.d');
+}
 // set by main.js when running as the docked desktop app
 export const app = { prefs: null, set: null, expand: null, op: null };
 
@@ -362,8 +383,14 @@ function buildAlmanac() {
   </section>
   <section class="pane" data-pane="settings">
     <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
-      <div class="sec" style="margin-top:10px">${tr('alm.fps')}</div><div class="seg" id="fpsSeg"><button data-fps="15">15</button><button data-fps="24">24</button><button data-fps="30">30 fps</button></div>
-      <div class="scen">${tr('alm.fpsNote')}</div></div>
+      </div>
+    <div class="render-settings">
+      <h3 class="sec" id="fpsHeading">${tr('alm.fps')}</h3>
+      <div class="seg" id="fpsSeg" role="group" aria-labelledby="fpsHeading">${frameRates.map(fps => `<button data-fps="${fps}">${fps} FPS</button>`).join('')}</div>
+      <h3 class="sec" id="performanceHeading">${tr('alm.performance')}</h3>
+      <div class="seg" id="performanceSeg" role="group" aria-labelledby="performanceHeading" aria-describedby="performanceDesc">${performanceModes.map(mode => `<button data-performance="${mode}">${tr('performance.' + mode)}</button>`).join('')}</div>
+      <p class="scen" id="performanceDesc"></p>
+    </div>
     <div class="wide2"><div class="sec">${tr('alm.palette')}</div><div class="themes">${themes}</div>
       <div class="scen">${tr('alm.paletteNote')}</div></div>
     ${app.prefs ? `<div><div class="sec">${tr('alm.edge')}</div>
@@ -395,12 +422,15 @@ function buildAlmanac() {
   $('lensTog').onclick = () => { setLens(!lens.on); refreshAlmanac(); };
   $('soundBtn').onclick = () => { setSound(!audio.on); refreshAlmanac(); };
   $('speedBtn').onclick = () => { settings.speed = settings.speed === 1 ? 4 : 1; refreshAlmanac(); };
-  el.querySelectorAll('[data-fps]').forEach((b) => (b.onclick = () => {
-    const fps = +b.dataset.fps;
-    settings.fps = fps;
-    if (app.prefs) app.set({ fps }); else localStorage.setItem('coreDefender.fps', fps);
-    refreshAlmanac();
-  }));
+  const setRendering = (patch) => {
+    if (app.prefs) app.set(patch);
+    else {
+      updateRenderSettings(patch);
+      for (const [key, value] of Object.entries(patch)) localStorage.setItem('coreDefender.' + key, value);
+    }
+  };
+  el.querySelectorAll('[data-fps]').forEach((b) => (b.onclick = () => setRendering({ fps: +b.dataset.fps })));
+  el.querySelectorAll('[data-performance]').forEach((b) => (b.onclick = () => setRendering({ performanceMode: b.dataset.performance })));
   if (app.prefs) {
     el.querySelectorAll('[data-edge]').forEach((b) => (b.onclick = () => { app.set({ edge: b.dataset.edge }); refreshAlmanac(); }));
     el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { app.set({ mode: b.dataset.mode }); refreshAlmanac(); }));
@@ -479,7 +509,7 @@ function refreshAlmanac() {
   $('lensTog').classList.toggle('on', lens.on);
   $('soundBtn').classList.toggle('on', audio.on);
   $('speedBtn').classList.toggle('on', settings.speed > 1);
-  el.querySelectorAll('#fpsSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.fps === settings.fps));
+  refreshRenderSettings();
   el.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === themeId));
   if (app.prefs) {
     const P = app.prefs;

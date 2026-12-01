@@ -26,18 +26,26 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false) {
   if (view === 'side') {
     const fit = W / 104;
     cam.k = showcase ? Math.max(fit, H / 25) : fit;
-    cam.ks = cam.k;
+    cam.ks = Math.min(cam.k, H / 16.7);
     // depth band scales with strip height so the diorama fills the strip
-    cam.depthF = showcase ? 0.34 : Math.min(0.42, Math.max(0.22, (H * 0.3) / (13 * cam.k)));
-    cam.groundY = showcase ? H * 0.70 : H * 0.63;
+    cam.depthF = Math.min(showcase ? 0.34 : 0.42, H * 0.32 / (2 * ZMAX * cam.k));
+    cam.groundY = showcase ? H * 0.70 : H * 0.66;
     cam.camX = cam.targetX = 50;
     clampCam();
   } else {
-    cam.k = (H - 22 - 92) / 101;   // leave headroom for the HUD above the Rift
-    cam.kz = (W - 24) / (2 * ZMAX);
+    const head = Math.min(H * 0.28, Math.max(144, W * 0.55));
+    const foot = Math.min(H * 0.14, Math.max(35, W * 0.23));
+    cam.k = (H - foot - head) / LANE.max;
+    cam.kz = Math.max(1, (W - 24) / (2 * ZMAX));
     cam.ks = Math.min(cam.kz * 0.82, cam.k * 1.9);
-    cam.baseY = H - 22;
+    cam.baseY = H - foot;
   }
+}
+
+// The crossing runs in front of the combat lane, past the keep in overhead view.
+export function foregroundY(u) {
+  const verge = cam.view === 'top' ? (cam.H - cam.baseY) * 0.47 : cam.H * 0.11;
+  return cam.H - verge * (1.04 + 0.18 * Math.sin(u * 9 - 0.8) + 0.12 * Math.cos(u * 17));
 }
 
 export function visibleSpan() {

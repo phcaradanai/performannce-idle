@@ -1,4 +1,4 @@
-import { cam, Pc, LANE, ZMAX } from './cam.js';
+import { cam, Pc, ZMAX, foregroundY } from './cam.js';
 import { S, daylight, season, canAfford, pay } from './world.js';
 import { PAL, alpha, clamp, lerp, smooth, rand, TAU } from './util.js';
 import { note } from './insight.js';
@@ -335,24 +335,21 @@ function flyingHero(g, t) {
 
 function cameoSize(flow) {
   const { W, H, ks } = cam;
-  const size = flow.rare ? Math.max(26, ks * 2.35) : Math.max(22, ks * 1.88);
-  return Math.min(size, flow.rare ? 65 : 52, W * .15, H * .15);
+  const size = Math.max(19, ks * (flow.rare ? 2.45 : 2.1));
+  const room = flow.lane === 'ground' ? H * .19 : cam.view === 'top' ? (H - cam.baseY) * .65 : skyBand() * (flow.key === 'skiff' ? .31 : .37);
+  return Math.min(size, flow.rare ? 65 : 56, W * .19, room);
 }
 const entryProgress = size => 2.85 * size / (cam.W + 6 * size);
+const skyBand = () => cam.groundY - ZMAX * cam.k * cam.depthF - 6;
 function position(flow, u, size) {
   const trip = flow.dir === 1 ? u : 1 - u;
-  const ground = flow.lane === 'ground';
-  const { W, H, view, groundY, baseY, k, depthF } = cam;
-  const horizon = groundY - ZMAX * k * depthF - 6;
-  let y;
-  if (view === 'top') {
-    // The overhead view has open space beyond the ends of the north–south road.
-    y = ground ? H - Math.max(8, size * .73) : Math.min(H * .14, baseY - LANE.max * k - size * .64);
-  } else {
-    y = ground ? H - Math.max(10, size * .82, H * .089) : Math.max(size * 1.12 + 2, horizon * .43);
-  }
-  const bob = ground ? 0 : Math.sin(flow.age * 1.8 + flow.seed) * size * .075;
-  return [lerp(-size * 3, W + size * 3, trip), y + bob];
+  const x = lerp(-size * 3, cam.W + size * 3, trip);
+  if (flow.lane === 'ground') return [x, foregroundY(x / cam.W) - size * .59];
+  const drift = Math.sin(u * Math.PI) * Math.sin(flow.seed) * size * .25;
+  const swing = Math.sin(u * 5 + flow.seed) * size * (flow.key === 'wyrm' ? .30 : .12);
+  const dive = flow.key === 'sundiver' || flow.key === 'comet' ? (u - .5) * size * .82 : 0;
+  const baseline = cam.view === 'top' ? Math.min(cam.H * .27, 100 + size * 1.13) : skyBand() * .53;
+  return [x, baseline + drift + swing + dive];
 }
 function wake(g, flow, x, y, size, u) {
   const ground = flow.lane === 'ground';
@@ -360,14 +357,16 @@ function wake(g, flow, x, y, size, u) {
   g.save(); g.translate(x, y); g.scale(size * flow.dir, size);
   g.globalAlpha *= fade;
   if (ground) {
-    for (let i = 0; i < 7; i++) {
-      const drift = (flow.age * 2.3 + i / 7) % 1;
-      oval(g, -1.22 - drift * 2.45, .56 - drift * .16 + Math.sin(i * 7) * .11,
-        .16 + drift * .29, .055 + drift * .10, alpha(PAL.cream, (1 - drift) * .36));
+    const wet = S.weather.rain > .15, winter = season() === 3;
+    const color = wet ? PAL.water : winter ? PAL.cream : PAL.dirt;
+    for (let i = 0; i < 6; i++) {
+      const p = (flow.age * (wet ? 3.2 : 2) + i / 6) % 1;
+      oval(g, -1.10 - p * (flow.rare ? 2.7 : 1.75), .58 - Math.sin(p * Math.PI) * (wet ? .32 : .22) + Math.sin(i * 7) * .11,
+        .07 + p * (wet ? .03 : .24), .035 + p * .073, alpha(color, (1 - p) * (wet ? .62 : .49)), wet ? -.43 : .12);
     }
   }
-  if (flow.rare || !ground) {
-    const strength = flow.rare ? .89 : .39;
+  if (flow.rare || ['skiff', 'biplane', 'whirlybird'].includes(flow.key)) {
+    const strength = flow.rare ? .71 : .24;
     for (let i = 0; i < (flow.rare ? 5 : 2); i++) {
       const y = (i - 1) * .187 + Math.sin(flow.age * 7 + i) * .045;
       const tip = -1.15 - (i % 3) * .33, end = tip - (flow.rare ? 3.15 : 1.65) + (i % 2) * .64;
@@ -399,9 +398,9 @@ function drawShow(g, flow, hover) {
   const u = t / time, vertical = cam.view === 'top';
   if (key === 'glassMoth') {
     const entry = smooth(clamp(u / .28)) * smooth(clamp((1 - u) / .2));
-    const x = clamp(cam.W * (vertical ? .54 : .74) + (1 - entry) * cam.W * .25, 48, cam.W - 44);
-    const y = cam.H - 30 + (1 - entry) * 90;
-    const s = clamp(Math.min(cam.W * .24, cam.H * .31), 31, 85) * (.58 + .42 * entry);
+    const x = clamp(cam.W * (vertical ? .68 : .74) + (1 - entry) * cam.W * .25, 24, cam.W - 24);
+    const y = cam.H - Math.min(27, cam.H * .13) + (1 - entry) * 50;
+    const s = Math.min(cam.W * .18, cam.H * .19, 42) * (.58 + .42 * entry);
     if (entry <= 0) return;
     g.save(); g.translate(x, y); g.scale(s, s);
     g.globalAlpha = entry;
@@ -423,13 +422,21 @@ function drawShow(g, flow, hover) {
     const f = (u - i * stagger) / (1 - (count - 1) * stagger);
     if (f < 0 || f > 1) continue;
     const [x, anchor] = position(flow, f, size);
-    const y = anchor + (key === 'fish' ? Math.sin(i * 2 + t * 1.7) * size * .4 : 0);
+    if (x < -size * 4 || x > cam.W + size * 4) continue;
+    const y = anchor + (key === 'fish' ? Math.sin(i * 2 + t * 1.7) * size * .33 : 0);
     const sc = key === 'fish' ? size * (1.1 - i * .09) : size;
     wake(g, flow, x, y, sc, f);
     g.save();
     g.translate(x, y); g.scale(sc * dir, sc);
     g.lineJoin = 'round'; g.lineCap = 'round';
-    if (ground) oval(g, 0, .57, 1.49, .14, alpha(ink, .28));
+    if (ground) {
+      oval(g, .17, .62, 1.65, .15, alpha(PAL.ink, .19));
+      oval(g, 0, .58, 1.27, .081, alpha(PAL.ink, .36));
+      const slope = Math.atan2(foregroundY((x + dir * 4) / cam.W) - foregroundY((x - dir * 4) / cam.W), 8);
+      g.rotate(clamp(slope, -.13, .13) + Math.sin(t * 12 + flow.seed) * (key === 'redline' ? .047 : .016));
+    } else {
+      g.rotate(Math.sin(f * 7 + flow.seed) * (key === 'skiff' ? .065 : .15));
+    }
     cameoArt[key](g, t + i, f);
     g.restore();
   }
@@ -455,8 +462,8 @@ function drawAmbient(g, flow) {
   }
   g.restore();
 }
-export function drawCameo(ctx) {
-  if (active.show?.lane) drawShow(ctx, active.show);
+export function drawCameo(ctx, lane) {
+  if (active.show?.lane === lane) drawShow(ctx, active.show);
 }
 export function drawWonders(ctx, hover) {
   if (active.ambient && !active.show) drawAmbient(ctx, active.ambient);

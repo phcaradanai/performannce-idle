@@ -5,13 +5,13 @@
 //  * a few moments break the glass: a villager peeks out at you, a window-washer cleans
 //    the screen, a paper plane brings a letter, a tourist takes your picture
 // Nothing here touches the economy and nothing depends on what the computer is doing.
-import { cam, P, Pc, onScreenX } from './cam.js';
+import { cam, P, Pc, onScreenX, foregroundY } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen } from './util.js';
 import { t as tr, tl, nameOf, lang } from './i18n.js';
 import { note } from './insight.js';
-import { lifeDebug } from './moments.js';
+import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 
 // ------------------------------------------------------------------ small drawing helpers
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -734,7 +734,7 @@ export function drawEmblem(ctx, x, y, size, e, col) {
 
 // ------------------------------------------------------------------ the glass: moments that know you are there
 // Driven by real time (not the game clock), drawn in screen space after the grade.
-const G = { m: null, flash: 0, ptr: null, lastPtr: Date.now(), rand: 240,noticeAt: 0, shotReq: null, knockAt: null, pend: null, fog: null, seg: null };
+const G = { m: null, flash: 0, ptr: null, lastPtr: Date.now(), rand: 240, lastActor: null, noticeAt: 0, shotReq: null, knockAt: null, pend: null, seg: null };
 export function setAway(ms) { G.lastPtr = Date.now() - ms; }
 export function pointerAt(x, y) { const now = performance.now(); if (!G.ptr) G.ptr = { since: now }; G.ptr.x = x; G.ptr.y = y; G.ptr.at = now; }
 export function pointerGone() { G.ptr = null; }
@@ -750,23 +750,29 @@ export function touch() {
   else if (away > 25 * 60000 && now - (gl.knock || 0) > 30 * 60000) { gl.knock = now; queue('knock', { away }); }
 }
 function queue(k, o = {}) { G.pend = { k, o, at: performance.now() + 1400 }; }
-const GIANT = { peek: 15, knock: 12, morning: 12, night: 13 };
+const VISITS = { peek: 10, knock: 12, morning: 12, night: 13 };
 function begin(k, o = {}) {
   const m = { k, t: 0, ...o };
   const gl = S.glass;
   (gl.n ||= {})[k] = (gl.n[k] || 0) + 1;
-  if (GIANT[k]) {
-    m.dur = GIANT[k];
-    const folk = live.villagers.filter((p) => p.role === 'townsfolk');
-    const who = folk.length ? pick(folk) : null;
-    m.who = who ? nameOf(who.ni ?? 0) : nameOf(Math.floor(Math.random() * 20));
-    m.look = who ? { skin: who.skin, hair: who.hair, cloth: PAL[who.cloth] || who.cloth } : { skin: PAL.skin, hair: '#6b4a3a', cloth: PAL.teal };
-    m.x = cam.view === 'top' ? 0.5 : rand(0.22, 0.78);
-    if (k === 'knock' && o.away) {
-      const mins = Math.round(o.away / 60000);
-      m.line = tr('gl.knockAway', { t: mins >= 60 ? tr('dur.hm', { h: Math.floor(mins / 60), m: mins % 60 }) : tr('dur.m', { m: mins }) });
-    } else m.line = pick(tl('gl.' + k));
-    m.heart = k === 'peek' || Math.random() < 0.4;
+  if (VISITS[k]) {
+    const villagers = live.villagers.filter(p => p.visible && !p.dead && !p.child &&
+      onScreenX(p.x, 0) && p.role === (k === 'night' ? 'lamplighter' : 'townsfolk'));
+    const cast = k === 'peek' && onScreenX(biscuit.x, 0) ? [...villagers, biscuit] : villagers;
+    const fresh = cast.filter(p => p !== G.lastActor);
+    m.actor = pick(fresh.length ? fresh : cast) || biscuit;
+    G.lastActor = m.actor;
+    m.dur = m.actor === biscuit ? 9 : VISITS[k];
+    m.dir = Math.random() < 0.5 ? 1 : -1;
+    m.gesture = k === 'peek' ? pick(['wave', 'bow']) : k;
+    m.costume = m.actor === biscuit ? null : { ...m.actor, action: null, carry: null };
+    if (m.costume) {
+      m.who = nameOf(m.actor.ni);
+      if (k === 'knock' && o.away) {
+        const mins = Math.round(o.away / 60000);
+        m.line = tr('gl.knockAway', { t: mins >= 60 ? tr('dur.hm', { h: Math.floor(mins / 60), m: mins % 60 }) : tr('dur.m', { m: mins }) });
+      } else if (k !== 'peek') m.line = pick(tl('gl.' + k));
+    }
   } else if (k === 'washer') {
     m.dur = 26; m.who = nameOf(Math.floor(Math.random() * 20));
     m.suds = Array.from({ length: Math.round((cam.view === 'top' ? cam.H : cam.W) / 16) }, () => ({ c: Math.random(), o: Math.random(), r: rand(0.5, 1) }));
@@ -776,8 +782,8 @@ function begin(k, o = {}) {
     const pool = tl('gl.letter');
     m.li = Math.floor(Math.random() * pool.length);
     m.wi = Math.floor(Math.random() * 20); m.who = nameOf(m.wi);
-    m.from = [rand(0.2, 0.8) * cam.W, cam.view === 'top' ? cam.H * 0.25 : cam.H * 0.35];
-    m.to = [cam.W * (cam.view === 'top' ? 0.5 : rand(0.35, 0.65)), cam.H * 0.5];
+    m.from = rand(0.2, 0.8);
+    m.to = rand(0.35, 0.65);
   }
   if (!['knock', 'morning', 'night'].includes(k)) gl.last = Date.now();
   note('glass', k);
@@ -843,84 +849,57 @@ export function wrap(ctx, text, maxW) {
   if (cur.trim()) out.push(cur.trim());
   return out;
 }
-function drawGiant(ctx, m, t) {
-  const W = cam.W, H = cam.H, top = cam.view === 'top';
-  const R = clamp(Math.min(W, H) * (top ? 0.34 : 0.36), 34, 140);
-  const u = m.t, d = m.dur;
-  const rise = u < 1.6 ? easeIO(u / 1.6) : u > d - 1.8 ? easeIO(clamp((d - u) / 1.8)) : 1;
-  const cx = m.x * W, cy = H + R * 0.35 - rise * R * 1.25;
-  const L = m.look, skin = L.skin || PAL.skin, hair = L.hair || '#6b4a3a';
-  ctx.save();
-  // shoulders
-  ctx.fillStyle = L.cloth || PAL.teal; ell(ctx, cx, cy + R * 1.45, R * 1.25, R * 0.75);
-  // hair behind, ears, face
-  ctx.fillStyle = hair; ell(ctx, cx, cy - R * 0.08, R * 1.06, R * 1.04);
-  ctx.fillStyle = skin; circ(ctx, cx - R * 0.98, cy + R * 0.05, R * 0.2); circ(ctx, cx + R * 0.98, cy + R * 0.05, R * 0.2);
-  ctx.fillStyle = skin; ell(ctx, cx, cy + R * 0.08, R * 0.95, R);
-  ctx.fillStyle = hair; ctx.beginPath(); ctx.ellipse(cx, cy - R * 0.55, R * 0.98, R * 0.52, 0, Math.PI, 0); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx - R * 0.35, cy - R * 0.5, R * 0.45, R * 0.28, 0.4, 0, TAU); ctx.fill();
-  // eyes follow your pointer if it is over the strip
+export function visitingActor() { return G.m?.actor; }
+
+function drawVisit(ctx, m, t, hit) {
+  const { W, H, ks } = cam;
+  const u = m.t, from = Pc(m.actor.x, m.actor.z);
+  const approach = smooth(clamp(u / 2.7));
+  const leave = smooth(clamp((m.dur - u) / 2.5));
+  const reach = approach * leave;
+  const atGlass = reach > .98;
+  const endX = clamp(from[0] + m.dir * Math.min(W * .13, 94), W < 220 ? 24 : 32, W - (W < 220 ? 24 : 32));
+  const endY = foregroundY(endX / W) + (m.actor === biscuit ? Math.min(6, H * .035) : 0);
+  const x = lerp(from[0], endX, reach);
+  const y = lerp(from[1], endY, reach) - Math.sin(reach * Math.PI) * Math.min(11, H * .04);
+  const maxSize = Math.min(53, H * .34, W * .25);
   const ptr = G.ptr && performance.now() - G.ptr.at < 4000 ? G.ptr : null;
-  const lx = ptr ? clamp((ptr.x - cx) / (W * 0.4), -1, 1) : Math.sin(t * 0.6) * 0.4, ly = ptr ? clamp((ptr.y - cy) / (H * 0.6), -1, 1) : 0;
-  const blink = (t % 3.7) < 0.14;
-  for (const ex of [-0.36, 0.36]) {
-    const x = cx + ex * R, y = cy - R * 0.02;
-    if (blink) { line(ctx, [[x - R * 0.13, y], [x + R * 0.13, y]], PAL.ink, R * 0.05); continue; }
-    ctx.fillStyle = '#fffaf2'; ell(ctx, x, y, R * 0.16, R * 0.18);
-    ctx.fillStyle = PAL.ink; circ(ctx, x + lx * R * 0.06, y + ly * R * 0.06, R * 0.1);
-    ctx.fillStyle = '#ffffff'; circ(ctx, x + lx * R * 0.06 + R * 0.035, y + ly * R * 0.06 - R * 0.04, R * 0.03);
-  }
-  ctx.fillStyle = alpha(PAL.coral, 0.35); circ(ctx, cx - R * 0.55, cy + R * 0.32, R * 0.13); circ(ctx, cx + R * 0.55, cy + R * 0.32, R * 0.13);
-  // mouth: an "o" while breathing on the glass, a smile otherwise
-  const fogging = m.heart && u > 2.2 && u < 4.2;
-  ctx.fillStyle = shade(skin, 0.45);
-  if (fogging) ell(ctx, cx, cy + R * 0.45, R * 0.09, R * 0.11);
-  else { ctx.strokeStyle = shade(skin, 0.45); ctx.lineWidth = Math.max(1.5, R * 0.05); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy + R * 0.3, R * 0.2, 0.25 * Math.PI, 0.75 * Math.PI); ctx.stroke(); }
-  // breath fog on the glass, with a heart drawn in it by a fingertip
-  if (m.heart) {
-    const fa = clamp((u - 2.4) / 1.2) * clamp((d + 3 - u) / 3);
-    if (fa > 0) {
-      const fr = R * 0.75, fx = cx + R * 0.2, fy = cy + R * 0.55;
-      const n = Math.ceil(fr * 2 * cam.dpr);
-      const fc = (G.fog ||= document.createElement('canvas'));
-      if (fc.width !== n) { fc.width = fc.height = n; }
-      const g = fc.getContext('2d');
-      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, n, n); g.scale(cam.dpr, cam.dpr);
-      const gr = g.createRadialGradient(fr, fr, 0, fr, fr, fr);
-      gr.addColorStop(0, `rgba(255,255,255,${0.6 * fa})`); gr.addColorStop(0.7, `rgba(255,255,255,${0.4 * fa})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, fr * 2, fr * 2);
-      const hp = clamp((u - 4.4) / 2.2);
-      if (hp > 0) {
-        g.globalCompositeOperation = 'destination-out';
-        g.lineWidth = Math.max(2, fr * 0.09); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#000';
-        heartPath(g, fr, fr * 1.0, fr * 0.42);
-        g.setLineDash([hp * fr * 3.6, fr * 9]); g.stroke(); g.setLineDash([]);
-        g.globalCompositeOperation = 'source-over';
-      }
-      ctx.drawImage(fc, fx - fr, fy - fr, fr * 2, fr * 2);
+  const look = ptr ? clamp((ptr.x - x) / Math.max(32, W * .22), -1, 1) : 0;
+  const step = u * 12;
+  const inbound = Math.sign(endX - from[0]) || m.dir;
+  const face = u < m.dur - 2.5 ? inbound : -inbound;
+  ctx.save();
+  if (m.actor === biscuit) {
+    const size = lerp(ks * .62, maxSize * .68, reach);
+    const sniff = atGlass ? Math.sin(u * 7) * .7 * Math.max(0, 1 - Math.abs(u - 4.1)) : 0;
+    drawBiscuit(ctx, t, [x, y + sniff], size, {
+      face, phase: step, state: atGlass ? 'sit' : 'walk', glance: atGlass ? look : null,
+    });
+    hit(x - size * .58, y - size, x + size * .58, y + 2, 'info', 'cat', tr('lbl.cat'));
+  } else {
+    const p = m.costume;
+    const size = lerp(ks, maxSize * .84, reach);
+    p.facing = face;
+    p.moving = !atGlass;
+    p.phase = step;
+    p.glance = atGlass ? look : null;
+    const gesture = smooth(clamp((u - 3.3) * 3)) * smooth(clamp((5.25 - u) * 2.5));
+    p.greeting = ['wave', 'knock'].includes(m.gesture) ? gesture * .74 : 0;
+    const nod = m.gesture === 'bow' ? Math.sin(gesture * Math.PI / 2) : 0;
+    if (nod) {
+      ctx.translate(x, y); ctx.rotate(nod * m.dir * .16); ctx.translate(-x, -y);
     }
-  }
-  // two hands pressed to the glass; one lifts to wave
-  const waving = u > (m.heart ? 6.8 : 2.2) && u < d - 2.2;
-  for (const side of [-1, 1]) {
-    const lift = side > 0 && waving;
-    const hx = cx + side * R * 1.45, hy = cy + R * 0.35 - (lift ? R * 0.35 : 0);
-    ctx.save(); ctx.translate(hx, hy); if (lift) ctx.rotate(Math.sin(t * 8) * 0.35);
-    ctx.fillStyle = lift ? skin : tint(skin, 0.18);
-    rr(ctx, -R * 0.24, -R * 0.2, R * 0.48, R * 0.5, R * 0.18);
-    for (let i = 0; i < 4; i++) rr(ctx, -R * 0.22 + i * R * 0.13, -R * 0.55 + Math.abs(i - 1.5) * R * 0.06, R * 0.1, R * 0.42, R * 0.05);
-    rr(ctx, side * R * 0.16 - R * 0.06, -R * 0.08, R * 0.12, R * 0.3, R * 0.05);
-    if (!lift) { ctx.strokeStyle = alpha(shade(skin, 0.4), 0.25); ctx.lineWidth = 1; ctx.strokeRect(-R * 0.24, -R * 0.2, R * 0.48, R * 0.5); }
+    if (m.gesture === 'night') {
+      A.drawGlow(ctx, x + face * size * .28, y - size * .39, size * (1.3 + Math.sin(t * 7) * .05), PAL.emberHot, reach * .62);
+    }
+    A.drawPerson(ctx, x, y, size, p, t);
     ctx.restore();
+    ctx.save();
+    if (m.gesture === 'knock' && u > 3.6 && u < 4.9) knockRings(ctx, x + face * size * .39, y - size * .8, u - 3.6, size * .54);
+    if (m.line && atGlass && u > 5) bubble(ctx, x, y - size * 1.4 - 6, m.line + '  — ' + m.who, 264, 12);
+    hit(x - size * .4, y - size * 1.35, x + size * .4, y + 2, 'villager', m.actor, m.who);
   }
   ctx.restore();
-  // lantern for the night watch
-  if (m.k === 'night') { const lx2 = cx + R * 1.5, ly2 = cy - R * 0.4; A.drawGlow(ctx, lx2, ly2, R * 1.2, PAL.emberHot, 0.7); ctx.fillStyle = PAL.emberHot; rr(ctx, lx2 - R * 0.12, ly2 - R * 0.15, R * 0.24, R * 0.3, R * 0.05); }
-  // what they say
-  const sayFrom = m.heart ? 7 : 2.6;
-  if (u > sayFrom && u < d - 1.6) bubble(ctx, cx, cy - R * 1.1, m.line + '  — ' + m.who, Math.min(W - 16, top ? W * 0.9 : 300), top ? 12 : clamp(H * 0.055, 11, 13));
-  // knock knock: rings on the glass first
-  if (m.k === 'knock' && u < 2) knockRings(ctx, cx + R * 1.2, cy - R * 0.6, u, R);
 }
 function knockRings(ctx, x, y, u, R) {
   for (let i = 0; i < 3; i++) {
@@ -968,14 +947,16 @@ function drawWasher(ctx, m, t) {
 }
 function drawPlane(ctx, m, t) {
   const top = cam.view === 'top', W = cam.W, H = cam.H, u = m.t;
-  const cw = top ? W * 0.88 : clamp(W * 0.36, 200, 400), fs = top ? 13 : clamp(H * 0.06, 11, 14);
+  const cw = Math.min(W - 14, top ? Math.max(W * 0.88, W - 18) : clamp(W * 0.36, 220, 420));
+  const fs = top ? (W < 175 ? 11 : 13) : clamp(H * 0.06, 11, 14);
+  const tx = top ? W * 0.5 : clamp(m.to * W, cw / 2 + 7, W - cw / 2 - 7);
   ctx.font = `italic 500 ${fs + 1}px Georgia, "Leelawadee UI", serif`;
   const text = tl('gl.letter')[m.li % tl('gl.letter').length].replace('{realm}', S.realm || tr('realm.default'));
   const lines = wrap(ctx, text, cw - 34);
   const ch = Math.min(top ? H * 0.6 : H - 16, lines.length * (fs + 7) + fs * 3.2 + 18);
   if (u < 2.4) {
     // the plane flies toward the glass, growing as it comes
-    const k = easeIO(u / 2.4), x = lerp(m.from[0], m.to[0], k), y = lerp(m.from[1], m.to[1], k) - Math.sin(k * Math.PI) * H * 0.18;
+    const k = easeIO(u / 2.4), x = lerp(m.from * W, tx, k), y = lerp(H * (top ? 0.25 : 0.35), H * (top ? 0.42 : 0.5), k) - Math.sin(k * Math.PI) * H * 0.18;
     const sz = lerp(6, Math.min(W, H) * 0.32, k * k);
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(u * 3) * 0.15 - 0.2);
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(sz, 0); ctx.lineTo(-sz * 0.8, -sz * 0.55); ctx.lineTo(-sz * 0.45, 0); ctx.lineTo(-sz * 0.8, sz * 0.25); ctx.closePath(); ctx.fill();
@@ -992,7 +973,7 @@ function drawPlane(ctx, m, t) {
     S.letters.length = Math.min(S.letters.length, 40);
   }
   const open = clamp((u - 2.5) / 0.6), close = clamp((m.dur - u) / 1.0);
-  const cx = m.to[0], cy = top ? H * 0.42 : H / 2;
+  const cx = tx, cy = top ? H * 0.42 : H / 2;
   const w = lerp(40, cw, easeOut(open)), h = lerp(30, ch, easeOut(open));
   ctx.save(); ctx.globalAlpha = close; ctx.translate(cx, cy + (1 - close) * H * 0.3); ctx.rotate(-0.025 + (1 - close) * 0.2);
   ctx.fillStyle = 'rgba(70,55,79,0.18)'; rr(ctx, -w / 2 + 3, -h / 2 + 4, w, h, 4);
@@ -1009,13 +990,14 @@ function drawPlane(ctx, m, t) {
   }
   ctx.restore();
 }
-export function drawGlass(ctx, t) {
-  // a photo is taken from the clean frame, before anything is drawn on the glass
+export function captureQueuedPhoto(ctx) {
   if (G.shotReq) { const r = G.shotReq; G.shotReq = null; takePhoto(ctx.canvas, r); if (r.flash) G.flash = 1; }
+}
+export function drawGlass(ctx, t, hit) {
   if (G.knockAt) { const q = P(G.knockAt.x, G.knockAt.z, 0); knockRings(ctx, clamp(q[0], 30, cam.W - 30), cam.view === 'top' ? q[1] - 40 : cam.H * 0.35, G.knockAt.t, Math.min(cam.W, cam.H) * 0.3); }
   const m = G.m;
   if (m) {
-    if (GIANT[m.k]) drawGiant(ctx, m, t);
+    if (m.actor) drawVisit(ctx, m, t, hit);
     else if (m.k === 'washer') drawWasher(ctx, m, t);
     else if (m.k === 'plane') drawPlane(ctx, m, t);
   }
@@ -1039,9 +1021,9 @@ function takePhoto(src, r) {
     if (top) { sw = W; sh = Math.min(H, W * 1.25); sx = 0; sy = clamp(q[1] - sh / 2, 0, H - sh); }
     else { sh = H; sw = Math.min(W, H * 1.6); sx = clamp(q[0] - sw / 2, 0, W - sw); sy = 0; }
   }
-  const k = 420 / Math.max(sw, sh), d = src.width / W;
+  const k = 420 / Math.max(sw, sh), dx = src.width / W, dy = src.height / H;
   const c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
-  c.getContext('2d').drawImage(src, sx * d, sy * d, sw * d, sh * d, 0, 0, c.width, c.height);
+  c.getContext('2d').drawImage(src, sx * dx, sy * dy, sw * dx, sh * dy, 0, 0, c.width, c.height);
   const img = c.toDataURL('image/jpeg', 0.82);
   const cap = JSON.stringify({ s: season(), d: seasonDay(), g: V.cur ? V.cur.k : null, n: isNight() ? 1 : 0 });
   fetch('/api/album', { method: 'POST', body: JSON.stringify({ img, cap, by: r.by }) })

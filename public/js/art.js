@@ -1287,7 +1287,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   if (p._cb && H > 16) { ctx.fillStyle = p._cb; ctx.fillRect(-0.2 * H, -0.5 * H, 0.4 * H, 0.06 * H); }
   // arm + tool (idle townsfolk give the odd little wave)
   const act = p.action ? Math.sin(p.actT * 9) : 0;
-  const wave = idle && p.role === 'townsfolk' ? Math.max(0, Math.sin(t * 0.37 + seed * 2.3) - 0.93) * 14 : 0;
+  const wave = p.greeting ?? (idle && p.role === 'townsfolk' ? Math.max(0, Math.sin(t * 0.37 + seed * 2.3) - 0.93) * 14 : 0);
   const armA = p.action ? -1.2 + act * 1.0 : (p.moving ? walk * 0.5 : 0.15 - wave * (2.4 + Math.sin(t * 14) * 0.35));
   ctx.save();
   ctx.translate(f * 0.12 * H, -0.76 * H);
@@ -1305,7 +1305,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(-f * 0.19 * H, -0.6 * H, 0.04 * H, 0, TAU); ctx.fill();
   }
   // head (tilts while idle, as if looking about)
-  const tilt = idle ? Math.sin(t * 0.6 + seed * 1.7) * 0.09 : 0;
+  const tilt = p.glance != null ? p.glance * 0.1 : idle ? Math.sin(t * 0.6 + seed * 1.7) * 0.09 : 0;
   const hy = -1.0 * H;
   ctx.save();
   ctx.translate(0, hy + 0.15 * H); ctx.rotate(tilt); ctx.translate(0, -hy - 0.15 * H);
@@ -1315,7 +1315,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   if (H > 14) {
     // eyes: blink every few seconds, glance about while idle
     const blink = ((t + seed * 1.37) % 4.3) < 0.13;
-    const look = idle ? Math.round(Math.sin(t * 0.45 + seed) * 1.2) * 0.025 * H : 0;
+    const look = p.glance != null ? p.glance * 0.029 * H : idle ? Math.round(Math.sin(t * 0.45 + seed) * 1.2) * 0.025 * H : 0;
     const ew = Math.max(1, 0.03 * H), eh = blink ? Math.max(0.6, 0.012 * H) : Math.max(1, 0.045 * H);
     const ey = hy - 0.01 * H + (blink ? 0.02 * H : 0);
     ctx.fillStyle = PAL.ink;
@@ -1325,7 +1325,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   if (H > 18) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.08 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
   ctx.restore();
   // a little heart or tune now and then
-  if (idle && H > 11 && p.role === 'townsfolk') {
+  if (idle && p.glance == null && H > 11 && p.role === 'townsfolk') {
     const ph = (t * 0.07 + seed * 0.618) % 1;
     if (ph < 0.045) {
       const u = ph / 0.045;

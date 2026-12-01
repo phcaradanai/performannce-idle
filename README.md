@@ -27,7 +27,7 @@ palette, heralds, window), where you can:
 - change its **size** (or drag the strip's inner edge),
 - choose **Reserve space / Float on top / Normal window**,
 - toggle **Hide for fullscreen apps**, **Quiet HUD**, **Taskbar icon**,
-  **Start with Windows**, add a **Desktop shortcut**, set **15/24/30 fps**,
+  **Start with Windows**, add a **Desktop shortcut**, choose **15/24/30 FPS** and a performance mode,
 - **Quit Core Defender**.
 
 ## Reading your machine
@@ -72,8 +72,8 @@ have not met yet are far likelier to come, and each day of the week favours one 
 
 Some moments happen on the glass itself, at most about once every half hour:
 
-- a villager comes right up to the screen, breathes on it, draws a heart in the fog and waves;
-  their eyes follow your pointer if it is over the strip;
+- an adult villager may wander down to the foreground and wave or nod. Biscuit sometimes takes
+  the same path, sits at the edge and watches the pointer;
 - a window-washer on a plank soaps and squeegees the screen;
 - a paper plane flies at the glass and unfolds into a letter, which is kept in the Guestbook;
 - when you come back after a long while someone knocks ("You were gone 2 h 10 min"), there is
@@ -134,8 +134,10 @@ launch it follows the system language.
 - The page reloads itself if the server restarts or the web view hiccups. The
   kingdom autosaves to `server/save.json` every 10 s, and progress continues at
   half rate while it's closed (up to 8 h).
-- It hides while a fullscreen app (game, video) is in front, draws at 10 fps
-  when you're not hovering it (full rate when you are), and 15 fps on battery.
+- It can hide while a fullscreen app is in front. **Consistent** uses your chosen FPS whenever
+  the kingdom is visible. **Adaptive** uses 10 FPS when the window loses focus.
+  **Power Saving** uses 10 FPS while focused and 5 FPS otherwise. The kingdom keeps
+  simulating while hidden, with drawing paused.
 - Measured on this PC with the strip docked: about 30 % of one CPU core in
   total (≈2 % of a 16-thread CPU), about 540 MB private memory (mostly the web
   view). Log: `server/core-defender.log`.

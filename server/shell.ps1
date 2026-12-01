@@ -97,7 +97,8 @@ public static class CDShell {
     // the control initialises itself once its window exists
     CoreWebView2CreationProperties cp = new CoreWebView2CreationProperties();
     cp.UserDataFolder = dataDir;
-    cp.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+    // The game schedules its own frames according to the user's focus and FPS settings.
+    cp.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
     web.CreationProperties = cp;
     web.CoreWebView2InitializationCompleted += delegate (object o, CoreWebView2InitializationCompletedEventArgs e) {
       if (!e.IsSuccess) { Emit("log webview2 unavailable: " + (e.InitializationException != null ? e.InitializationException.Message : "?")); Environment.Exit(3); return; }
@@ -156,7 +157,7 @@ public static class CDShell {
       size = Math.Max(120, Math.Min(900, size)); haveCfg = true; dirty = true;
     } else if (p[0] == "expand" && p.Length >= 2) { int.TryParse(p[1], out expand); expand = Math.Max(0, expand); dirty = true; }
     else if (p[0] == "show" && shown) {
-      fsHidden = false; ShowWindow(hwnd, 4);
+      fsHidden = false; ShowWindow(hwnd, 4); web.Visible = true;
       SetWindowPos(hwnd, TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
       if (mode == "normal") SetWindowPos(hwnd, NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
       SetForegroundWindow(hwnd); dirty = true;
@@ -243,8 +244,8 @@ public static class CDShell {
         }
       }
     }
-    if (fs && !fsHidden) { fsHidden = true; ShowWindow(hwnd, 0); Emit("fullscreen 1"); }
-    else if (!fs && fsHidden) { fsHidden = false; ShowWindow(hwnd, 4); Apply(); Emit("fullscreen 0"); }
+    if (fs && !fsHidden) { fsHidden = true; web.Visible = false; ShowWindow(hwnd, 0); Emit("fullscreen 1"); }
+    else if (!fs && fsHidden) { fsHidden = false; ShowWindow(hwnd, 4); web.Visible = true; Apply(); Emit("fullscreen 0"); }
   }
 }
 "@

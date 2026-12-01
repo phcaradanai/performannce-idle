@@ -34,6 +34,7 @@ const CAT_SPOTS = [
   { x: 23.4, z: 1.4 }, { x: 8.6, z: -0.9 }, { x: SITES.granary.x - 1.4, z: SITES.granary.z - 0.6 }, { x: ELDER.x + 1.2, z: ELDER.z - 1.4 },
 ];
 const cat = { x: CAT_SPOTS[0].x, z: CAT_SPOTS[0].z, tx: 0, tz: 0, state: 'nap', t: 30, face: 1, phase: 0 };
+export const biscuit = cat;
 function updateCat(dt) {
   cat.t -= dt;
   if (cat.state === 'walk') {
@@ -50,8 +51,8 @@ function updateCat(dt) {
     cat.state = 'walk';
   }
 }
-function drawCat(ctx, t) {
-  const p = Pc(cat.x, cat.z, 0), s = cam.ks * 0.62, f = cat.face;
+export function drawBiscuit(ctx, t, p, s, cat) {
+  const f = cat.face;
   const fur = PAL.peach, dark = shade(PAL.peach, 0.35);
   ctx.fillStyle = 'rgba(70,55,79,0.18)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.7, s * 0.16, 0, 0, TAU); ctx.fill();
   if (cat.state === 'nap') {
@@ -88,11 +89,27 @@ function drawCat(ctx, t) {
   else ctx.quadraticCurveTo(p[0] - f * s * 0.75, p[1] - s * 0.1, p[0] - f * s * (0.45 + sw), p[1] - s * 0.05);
   ctx.stroke();
   // head with ears
-  const hx = p[0] + f * s * (sit ? 0.12 : 0.42), hy = p[1] - s * (sit ? 0.82 : 0.6) - bob;
+  const looking = cat.glance != null;
+  const hx = p[0] + s * (looking ? cat.glance * 0.12 : f * (sit ? 0.12 : 0.42));
+  const hy = p[1] - s * (sit ? 0.82 : 0.6) - bob;
   ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(hx, hy, s * 0.2, 0, TAU); ctx.fill();
   ctx.fillStyle = dark;
   for (const e of [-0.12, 0.1]) { ctx.beginPath(); ctx.moveTo(hx + e * s - s * 0.07, hy - s * 0.12); ctx.lineTo(hx + e * s, hy - s * 0.32); ctx.lineTo(hx + e * s + s * 0.07, hy - s * 0.12); ctx.fill(); }
-  if (s > 5) { ctx.fillStyle = PAL.ink; const bl = ((t + 3) % 3.7) < 0.15; ctx.fillRect(hx + f * s * 0.07, hy - s * 0.02, Math.max(1, s * 0.05), bl ? 0.6 : Math.max(1, s * 0.06)); }
+  if (s > 5) {
+    ctx.fillStyle = PAL.ink;
+    const blink = ((t + 3) % 3.7) < 0.19;
+    const eyes = looking ? [-0.084, 0.084] : [f * 0.07];
+    for (const eye of eyes) ctx.fillRect(hx + (eye + (cat.glance ?? 0) * 0.021) * s, hy - s * 0.02, Math.max(1, s * 0.05), blink ? 0.65 : Math.max(1, s * 0.067));
+    if (looking) {
+      ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.ellipse(hx + s * 0.023, hy + s * 0.08, s * 0.037, s * 0.024, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = alpha(dark, 0.78); ctx.lineWidth = Math.max(0.7, s * 0.022); ctx.beginPath();
+      for (const side of [-1, 1]) for (const dy of [-0.035, 0.038]) {
+        ctx.moveTo(hx + side * s * 0.12, hy + s * 0.09);
+        ctx.lineTo(hx + side * s * 0.30, hy + s * (0.09 + dy));
+      }
+      ctx.stroke();
+    }
+  }
 }
 
 // ------------------------------------------------------------------ deer
@@ -241,12 +258,13 @@ export function drawNightLife(ctx, t, night, hy, gc, light) {
   }
   if (cam.view !== 'side') return;
   // two sky isles drift on the Core's hum (their shards glow at night)
-  const W = cam.W, sc = clamp(hy / (cam.ks * 8.5), 0.45, 1.1);
+  const W = cam.W;
   const dark = gc[0] < 252 || gc[1] < 252 || gc[2] < 252;
   for (const [v, fx, fy, sp] of [[1, 0.3, 0.42, 0.011], [2, 0.77, 0.5, 0.008]]) {
     const s = A.skyIsleSprite(v);
     const x = W * fx + Math.sin(t * sp * 2 + v) * W * 0.03, y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.03;
-    const k = sc * (v === 2 ? 0.8 : 1), yy = y + s.ay * 0.2 * k;
+    const k = Math.min(1.1, hy * 0.57 / s.h) * (v === 2 ? 0.8 : 1);
+    const yy = clamp(y + s.ay * 0.36 * k, s.ay * k + 4, hy - 1);
     ctx.drawImage(dark ? gradedSprite(s, gc) : s.c, x - s.ax * k, yy - s.ay * k, s.w * k, s.h * k);
     light(x + s.meta.shard[0] * cam.ks * k, yy + s.meta.shard[1] * cam.ks * k, cam.ks * 1.6 * k, PAL.core, 0.45);
     apiHitBack?.(x - s.ax * k * 0.8, yy - s.ay * k * 0.8, x + s.ax * k * 0.8, yy, 'info', 'isle', tr('lbl.isle'));
@@ -420,8 +438,8 @@ export function collectLife(api, t, night) {
     hit(p[0] - s.ax * 0.6, p[1] - s.ay * 0.9, p[0] + s.ax * 0.6, p[1] - cam.ks * 0.5, 'info', 'elder', tr('lbl.elder'));
   });
   // Biscuit the cat
-  if (onScreenX(cat.x)) add(cat.x, cat.z, (ctx) => {
-    drawCat(ctx, t);
+  if (onScreenX(cat.x) && !api.foregroundCat) add(cat.x, cat.z, (ctx) => {
+    drawBiscuit(ctx, t, Pc(cat.x, cat.z, 0), cam.ks * 0.62, cat);
     const p = P(cat.x, cat.z, 0);
     hit(p[0] - cam.ks * 0.5, p[1] - cam.ks * 0.8, p[0] + cam.ks * 0.5, p[1] + 2, 'info', 'cat', tr('lbl.cat'));
   }, 0.002);
