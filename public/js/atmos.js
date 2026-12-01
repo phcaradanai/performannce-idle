@@ -34,24 +34,31 @@ export function drawMotes(ctx, t, night) {
   const rain = S.weather?.rain || 0;
   if (rain > 0.3) return;
   let n = 0, cols, fall, spin;
-  if (sn === 0) { n = 12; cols = [PAL.blossom, PAL.rose, '#fff4f2']; fall = 0.022; spin = true; }
-  else if (sn === 1) { if (night > 0.5) return; n = 10; cols = [PAL.gold, PAL.emberHot]; fall = -0.004; spin = false; }
-  else if (sn === 2) { n = 13; cols = [PAL.autumn, PAL.coral, PAL.mustard]; fall = 0.03; spin = true; }
-  else { n = 8; cols = ['#ffffff']; fall = 0.018; spin = false; }
-  // drifting, not flying: a petal crosses a wide strip in a minute or two
-  const wind = 0.005 + (S.weather?.wind || 0) * 0.008;
+  if (sn === 0) { n = 12; cols = [PAL.blossom, PAL.rose, '#fff4f2']; fall = 0.0085; spin = true; }
+  else if (sn === 1) { if (night > 0.5) return; n = 10; cols = [PAL.gold, PAL.emberHot]; fall = -0.0022; spin = false; }
+  else if (sn === 2) { n = 13; cols = [PAL.autumn, PAL.coral, PAL.mustard]; fall = 0.011; spin = true; }
+  else { n = 8; cols = ['#ffffff']; fall = 0.0075; spin = false; }
+  // drifting, not flying: a petal crosses a wide strip calmly over a couple of minutes
+  const wind = 0.0022 + (S.weather?.wind || 0) * 0.0035;
   for (let i = 0; i < n; i++) {
     const m = MOTES[i], top = cam.view === 'top';
     const along = (m.x + t * wind * m.s) % 1, drop = ((m.y + t * fall * m.s) % 1 + 1) % 1;
-    const x = top ? W * ((m.x + Math.sin(t * 0.15 + m.p) * 0.04) % 1) : along * (W + 40) - 20 + Math.sin(t * 0.35 + m.p) * 10;
-    const y = top ? along * (H + 40) - 20 : drop * H * 0.95 + Math.sin(t * 0.5 + m.p) * 4;
+    const x = top ? W * ((m.x + Math.sin(t * 0.09 + m.p) * 0.035) % 1) : along * (W + 40) - 20 + Math.sin(t * 0.16 + m.p) * 10;
+    const y = top ? along * (H + 40) - 20 : drop * H * 0.95 + Math.sin(t * 0.22 + m.p) * 4;
     const c = cols[i % cols.length], s = k * m.s;
     // ease in and out at the ends of the loop instead of popping
-    ctx.globalAlpha = top ? Math.min(1, Math.sin(Math.PI * along) * 4) : Math.min(1, Math.sin(Math.PI * drop) * 4, Math.sin(Math.PI * along) * 4);
-    if (sn === 1) { ctx.fillStyle = alpha(c, 0.3 + 0.3 * Math.sin(t * 0.7 + m.p) ** 2); ctx.beginPath(); ctx.arc(x, y, s * 0.55, 0, TAU); ctx.fill(); continue; }
-    ctx.save(); ctx.translate(x, y); if (spin) ctx.rotate(Math.sin(t * 0.4 + m.p) * 1.6 + m.p); if (spin) ctx.scale(1, Math.abs(Math.sin(t * 0.7 + m.p)) * 0.7 + 0.3);
-    ctx.fillStyle = alpha(c, sn === 3 ? 0.8 : 0.85);
-    ctx.beginPath(); sn === 3 ? ctx.arc(0, 0, s * 0.45, 0, TAU) : ctx.ellipse(0, 0, s, s * 0.55, 0, 0, TAU); ctx.fill();
+    const depthFade = 0.55 + ((i * 0.31) % 0.45);
+    ctx.globalAlpha = depthFade * (top ? Math.min(1, Math.sin(Math.PI * along) * 4) : Math.min(1, Math.sin(Math.PI * drop) * 4, Math.sin(Math.PI * along) * 4));
+    if (sn === 1) {
+      const a = 0.24 + 0.26 * Math.sin(t * 0.35 + m.p) ** 2;
+      ctx.fillStyle = alpha(c, a * 0.35); ctx.beginPath(); ctx.arc(x, y, s * 1.1, 0, TAU); ctx.fill();
+      ctx.fillStyle = alpha(c, a); ctx.beginPath(); ctx.arc(x, y, s * 0.48, 0, TAU); ctx.fill();
+      continue;
+    }
+    ctx.save(); ctx.translate(x, y);
+    if (spin) { ctx.rotate(Math.sin(t * 0.22 + m.p) * 1.4 + m.p); ctx.scale(1, Math.abs(Math.sin(t * 0.28 + m.p)) * 0.65 + 0.35); }
+    ctx.fillStyle = alpha(c, sn === 3 ? 0.72 : 0.8);
+    ctx.beginPath(); sn === 3 ? ctx.arc(0, 0, s * 0.42, 0, TAU) : ctx.ellipse(0, 0, s, s * 0.55, 0, 0, TAU); ctx.fill();
     ctx.restore();
   }
   ctx.globalAlpha = 1;

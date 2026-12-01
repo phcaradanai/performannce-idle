@@ -3,8 +3,15 @@
 // or as an angled bird's-eye view (left/right screen edges).
 import { clamp, lerp } from './util.js';
 
-export const LANE = { min: -1, max: 101 };
+export const LANE = { min: -2, max: 101 };
 export const ZMAX = 6.5;
+export const TOP_Z_MIN = -6.2;
+export const TOP_Z_MAX = 7.4;
+export const TOP_Z_CENTER = (TOP_Z_MIN + TOP_Z_MAX) / 2;
+
+export function topShoreZ(x) {
+  return 4.65 + 0.22 * Math.sin(x * 0.085) + 0.12 * Math.cos(x * 0.17);
+}
 
 export const cam = {
   view: 'side',       // 'side' | 'top'
@@ -36,8 +43,8 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false) {
     const head = Math.min(H * 0.28, Math.max(144, W * 0.55));
     const foot = Math.min(H * 0.14, Math.max(35, W * 0.23));
     cam.k = (H - foot - head) / LANE.max;
-    cam.kz = Math.max(1, (W - 24) / (2 * ZMAX));
-    cam.ks = Math.min(cam.kz * 0.82, cam.k * 1.9);
+    cam.kz = Math.max(1, (W - 14) / (TOP_Z_MAX - TOP_Z_MIN));
+    cam.ks = Math.min(cam.kz * 0.76, cam.k * 1.85);
     cam.baseY = H - foot;
   }
 }
@@ -78,7 +85,7 @@ export function P(x, z, y = 0) {
     out[0] = cam.W / 2 + (x - cam.camX) * cam.k + cam.sx;
     out[1] = cam.groundY - z * cam.k * cam.depthF - y * cam.ks + cam.sy;
   } else {
-    const zz = cam.mirror ? -z : z;
+    const zz = (z - TOP_Z_CENTER) * (cam.mirror ? -1 : 1);
     out[0] = cam.W / 2 + zz * cam.kz + cam.sx;
     out[1] = cam.baseY - x * cam.k - y * cam.ks * 0.8 + cam.sy;
   }

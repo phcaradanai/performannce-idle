@@ -16,6 +16,16 @@ export const cameos = {
   sundiver: { lane: 'sky', time: 4.6, color: '#ffe39a', rare: true },
   wyrm: { lane: 'sky', time: 9.1, color: '#cde7ad', rare: true },
   comet: { lane: 'sky', time: 5.6, color: '#a7d8f4', rare: true },
+  steamTrain: { lane: 'ground', time: 9.4, color: '#9ec4a8' },
+  noodleCart: { lane: 'ground', time: 8.4, color: '#e6947e' },
+  pennyFarthing: { lane: 'ground', time: 7.2, color: '#d8b684' },
+  catBus: { lane: 'ground', time: 6.2, color: '#f0b878', rare: true },
+  broomWitch: { lane: 'sky', time: 7.4, color: '#c7a4de' },
+  paperBoat: { lane: 'sky', time: 9.8, color: '#f5dfb8', copies: 3 },
+  kiteDragon: { lane: 'sky', time: 8.8, color: '#eb8d7d' },
+  clockworkOwl: { lane: 'sky', time: 7.6, color: '#e6be7e', rare: true },
+  fireflyWhale: { lane: 'sky', time: 11.2, color: '#9edbe6', rare: true },
+  moonRabbit: { lane: 'sky', time: 8.6, color: '#fff1ba', rare: true },
 };
 
 export function cameoLabel(cameo, tr) {

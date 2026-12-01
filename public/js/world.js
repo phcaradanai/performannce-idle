@@ -8,6 +8,10 @@ import { t as tr, tl } from './i18n.js';
 import { note, culprit, KIND_RES } from './insight.js';
 import { cam } from './cam.js';
 import { PAL, clamp, rand, randi, pick, lerp, mulberry, invLerp, smooth } from './util.js';
+import {
+  bindAdvWorld, ensureAdv, startJourney, tickAdventure, completeJourney,
+  journeyDuration, renownBonusPct, DESTS,
+} from './adventure-rpg.js';
 
 export const GATE_X = 46.5;
 export const CORE_X = 4;
@@ -36,6 +40,38 @@ export const SITES = {
   field1: { x0: 8.5, x1: 14.5, z0: -2.0, z1: -5.6 },
   field2: { x0: 28.0, x1: 34.0, z0: -2.0, z1: -5.6 },
 };
+const TOP_SITES = {
+  granary: { x: 25.5, z: 3.0 },
+  mill: { x: 34.8, z: 3.2 },
+  mine: { x: 44.0, z: 3.2 },
+  stonepile: { x: 41.0, z: 2.5 },
+  elder: { x: 16.2, z: 3.2 },
+};
+const TOP_PROJ = {
+  gardens: { x: 2.2, z: 2.3 },
+  library: { x: 8.4, z: 3.1 },
+  bell: { x: 41.8, z: -3.1 },
+  observatory: { x: 56.5, z: 3.2 },
+  spire: { x: 66.5, z: 3.2 },
+  keep: { x: CORE_X, z: 0.0 },
+};
+export function siteAt(k) {
+  if (cam.view === 'top' && TOP_SITES[k]) return TOP_SITES[k];
+  return k === 'elder' ? ELDER : SITES[k];
+}
+export function projSpot(pj) {
+  if (cam.view === 'top' && TOP_PROJ[pj.k]) return TOP_PROJ[pj.k];
+  return pj;
+}
+export function houseSpot(h) {
+  return cam.view === 'top' && h.z > 2.95 ? { x: h.x, z: 2.95 } : h;
+}
+export function groveSpot(t) {
+  return cam.view === 'top' && t.z > 3.1 ? { x: t.x, z: 3.1 } : t;
+}
+export function coreZ() {
+  return cam.view === 'top' ? 0.0 : 0.6;
+}
 const LAMPS = [9.5, 17.5, 26, 34, 42.5, 49];
 
 // ------------------------------------------------------------------ static decor
@@ -133,8 +169,10 @@ export const S = {
   seen: {},
   showpieces: { owned: {}, recent: [], beacon: false, glassAt: 0, grand: {}, build: null },
   guests: {}, keepOff: {}, statues: [], letters: [], glass: {}, banner: {}, realm: '', // visitors, keepsakes, heraldry
+  cosmetics: { owned: {}, eq: {} },             // atelier cosmetics & equipped selections
   proj: {}, build: null, pin: null,            // kingdom projects (levels), the one under construction, the player's pick
   exp: null, expN: 0, expDest: null, relics: {}, // expeditions and the relic collection
+  adv: null,                                   // living adventure RPG party, discoveries & chronicle
   fest: null, festN: 0, stewardPlus: true,      // festivals; the Steward also funds projects & expeditions
   gate: { lvl: 1, hp: 140, max: 140 },
   core: { hp: 200, max: 200 },
@@ -204,7 +242,7 @@ export const festReady = () => !S.fest || S.t >= S.fest.start + S.dayLen * 3;
 export const FEST_COST = { gold: 4000 };
 // expeditions and festivals spend gold only, so timber and stone go to building
 export function expCost() { return { gold: 600 + Math.min(S.expN || 0, 15) * 80 }; }
-export const expTime = () => 600 / B.expSpeed;
+export const expTime = (dest = S.expDest || 'crown') => journeyDuration(dest, B.expSpeed);
 // seasons: six days each (a day is five minutes), so a year lasts two hours
 export const SEASON_DAYS = 6;
 export const season = () => Math.floor(S.t / (S.dayLen * SEASON_DAYS)) % 4;
@@ -212,7 +250,7 @@ export const seasonDay = () => Math.floor(S.t / S.dayLen) % SEASON_DAYS + 1;
 
 function bonus() {
   const P = S.proj || {}, keep = P.keep || 0, L = (k) => P[k] || 0;
-  const all = 1 + keep * 0.05 + L('spire') * 0.03 + (festActive() ? 0.25 : 0);
+  const all = (1 + keep * 0.05 + L('spire') * 0.03 + (festActive() ? 0.25 : 0)) * (1 + renownBonusPct() / 100);
   return {
     tax: (1 + L('fountain') * 0.15 + (setDone('crown') ? 0.1 : 0)) * all,
     farm: (1 + L('gardens') * 0.1 + (setDone('star') ? 0.15 : 0)) * all,
@@ -270,8 +308,8 @@ export function sendExpedition(dest) {
   const c = expCost();
   if (S.exp || !canAfford(c)) return false;
   pay(c);
-  dest = dest || S.expDest || suggestDest();
-  S.exp = { dest, t: 0, total: expTime() };
+  dest = DESTS[dest] ? dest : (S.expDest && DESTS[S.expDest] ? S.expDest : suggestDest());
+  startJourney(dest);
   S.expN = (S.expN || 0) + 1;
   toast(tr('t.expOut', { place: tr('dest.' + dest) }), 'build');
   return true;
@@ -280,11 +318,13 @@ export function suggestDest() {
   // the set with the most relics still missing
   return Object.keys(RELIC_SETS).sort((a, b) => missing(b) - missing(a))[0];
 }
-const missing = (k) => RELIC_SETS[k].filter((r) => !(S.relics || {})[r]).length;
+const missing = (k) => (RELIC_SETS[k] || []).filter((r) => !(S.relics || {})[r]).length;
 function finishExpedition() {
   const e = S.exp; S.exp = null;
   S.follow = false;   // watching belongs to one journey: the strip returns to the kingdom when they are home
-  const set = RELIC_SETS[e.dest];
+  completeJourney(e);
+  const destKey = RELIC_SETS[e?.dest] ? e.dest : suggestDest();
+  const set = RELIC_SETS[destKey];
   const miss = set.filter((r) => !S.relics[r]);
   // the Library's archivists know what is still missing; otherwise it is a fair draw
   const r = miss.length && (projLvl('library') || Math.random() < 0.5) ? pick(miss) : pick(set);
@@ -295,9 +335,9 @@ function finishExpedition() {
   } else {
     S.relics[r] = 1;
     note('relic', r);
-    const done = setDone(e.dest);
+    const done = setDone(destKey);
     refreshBonus();
-    toast(tr('t.expFound', { relic: tr('relic.' + r) }), 'elite', done ? tr('t.setDone', { set: tr('set.' + e.dest), perk: tr('setperk.' + e.dest) }) : tr('relicd.' + r));
+    toast(tr('t.expFound', { relic: tr('relic.' + r) }), 'elite', done ? tr('t.setDone', { set: tr('set.' + destKey), perk: tr('setperk.' + destKey) }) : tr('relicd.' + r));
     burst(CORE_X + 2, 0, 3, 18, 'spark', PAL.gold);
   }
   sfx('coin');
@@ -323,7 +363,8 @@ export function holdFestival() {
 // realm clocks; also used to catch up after time away
 export function advanceRealm(dt) {
   if (S.build) { S.build.t += dt; if (S.build.t >= S.build.total) finishProject(); }
-  if (S.exp) { S.exp.t += dt; if (S.exp.t >= S.exp.total) finishExpedition(); }
+  if (S.exp) { S.exp.t += dt; if (S.exp.t >= S.exp.total) finishExpedition(); else tickAdventure(dt); }
+  else tickAdventure(dt);
   if (S.fest && S.t >= S.fest.until && S.fest.until > 0) { S.fest.until = -1; refreshBonus(); }
   const sn = season();
   if (S.seasonSeen !== sn) {
@@ -435,7 +476,7 @@ export function burst(x, z, y, n, type, col) {
   if (live.particles.length > 700) live.particles.splice(0, live.particles.length - 700);
 }
 function smoke(x, z, y, col = '#e9e2da', s = 0.3) {
-  live.particles.push({ type: 'smoke', x, z, y, vx: 0.25 + S.weather.wind * 0.6, vz: 0, vy: rand(0.5, 0.8), t: 0, life: rand(3, 4.5), s, col });
+  live.particles.push({ type: 'smoke', x, z, y, vx: 0.12 + S.weather.wind * 0.25, vz: 0, vy: rand(0.22, 0.38), t: 0, life: rand(4.5, 6.5), s, col });
 }
 
 // ------------------------------------------------------------------ villagers
@@ -547,7 +588,7 @@ function updateVillager(v, dt) {
 }
 function nearestHouse(x) {
   let best = null, bd = 1e9;
-  for (const h of S.houses) if (h.lvl > 0 && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = h; }
+  for (const h of S.houses) if (h.lvl > 0 && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = houseSpot(h); }
   return best || { x: CORE_X + 2, z: 0 };
 }
 function farmerAI(v, dt) {
@@ -559,7 +600,7 @@ function farmerAI(v, dt) {
     if (Math.random() < dt * 2) burst(v.x + v.facing * 0.4, v.z, 0.1, 1, 'dust', PAL.dirt);
     if (v.wait <= 0) {
       v.action = null; v.work += 1;
-      if (v.work >= 3) { v.state = 'haul'; v.carry = 'sack'; pathTo(v, SITES.granary.x - 1.2, SITES.granary.z - 1.0); }
+      if (v.work >= 3) { const gr = siteAt('granary'); v.state = 'haul'; v.carry = 'sack'; pathTo(v, gr.x - 1.2, gr.z - 1.0); }
       else { v.state = 'go'; pathTo(v, rand(fi.x0 + 0.5, fi.x1 - 0.5), rand(fi.z1 + 0.6, fi.z0 - 0.4)); }
     }
   } else if (v.state === 'haul') {
@@ -571,28 +612,32 @@ function cutterAI(v, dt) {
     // release claims left behind by woodcutters who ran indoors mid-job
     for (const g of groveTrees) if (g.claimed && !live.villagers.some((o) => o.tree === g && (o.state === 'go' || o.state === 'chop'))) g.claimed = false;
     const t = groveTrees.filter((t) => t.growth >= 1 && !t.claimed).sort((a, b) => Math.abs(a.x - v.x) - Math.abs(b.x - v.x))[0];
-    if (!t) { v.wait = (v.wait || 0) - dt; if (v.wait <= 0) { pathTo(v, SITES.logpile.x + rand(-1, 1), SITES.logpile.z - 0.6); v.state = 'loiter'; v.wait = 3; } return; }
-    t.claimed = true; v.tree = t; v.state = 'go'; pathTo(v, t.x + (t.x > v.x ? -0.9 : 0.9), t.z - 0.3);
+    if (!t) { v.wait = (v.wait || 0) - dt; if (v.wait <= 0) { const lp = siteAt('logpile'); pathTo(v, lp.x + rand(-1, 1), lp.z - 0.6); v.state = 'loiter'; v.wait = 3; } return; }
+    t.claimed = true; v.tree = t; v.state = 'go';
+    const gs = groveSpot(t);
+    pathTo(v, gs.x + (gs.x > v.x ? -0.9 : 0.9), gs.z - 0.3);
   } else if (v.state === 'loiter') { if (followPath(v, dt)) { v.wait -= dt; if (v.wait <= 0) v.state = 'idle'; } }
   else if (v.state === 'go') { if (followPath(v, dt)) { v.state = 'chop'; v.wait = 4.2; v.action = 'chop'; v.facing = v.tree.x > v.x ? 1 : -1; } }
   else if (v.state === 'chop') {
     v.wait -= dt;
-    if (Math.sin(v.actT * 9) > 0.95) { burst(v.tree.x, v.tree.z, 0.8, 1, 'chip', PAL.road); if (Math.random() < 0.3) sfx('chop'); }
+    const gs = groveSpot(v.tree);
+    if (Math.sin(v.actT * 9) > 0.95) { burst(gs.x, gs.z, 0.8, 1, 'chip', PAL.road); if (Math.random() < 0.3) sfx('chop'); }
     if (v.wait <= 0) {
       v.action = null; v.tree.fall = 0.001; v.tree.growth = 0; v.tree.claimed = false; v.tree.fallDir = v.facing;
-      v.state = 'haul'; v.carry = 'log'; pathTo(v, SITES.logpile.x + 0.8, SITES.logpile.z - 0.7);
+      const lp = siteAt('logpile');
+      v.state = 'haul'; v.carry = 'log'; pathTo(v, lp.x + 0.8, lp.z - 0.7);
     }
   } else if (v.state === 'haul') {
     if (followPath(v, dt)) { v.carry = null; earn('wood', 8 * B.wood, v.x, v.z, 1.8); v.state = 'idle'; v.wait = 1; }
   }
 }
 function minerAI(v, dt) {
-  const m = SITES.mine;
+  const m = siteAt('mine'), sp = siteAt('stonepile');
   if (v.state === 'idle') { v.state = 'go'; pathTo(v, m.x, m.z - 0.3); }
   else if (v.state === 'go') { if (followPath(v, dt)) { v.state = 'inside'; v.visible = false; v.wait = rand(6, 8); } }
   else if (v.state === 'inside') {
     v.wait -= dt;
-    if (v.wait <= 0) { v.visible = true; v.carry = 'sack'; v.state = 'haul'; pathTo(v, SITES.stonepile.x - 0.8, SITES.stonepile.z - 0.6); burst(m.x, m.z, 0.5, 3, 'dust'); }
+    if (v.wait <= 0) { v.visible = true; v.carry = 'sack'; v.state = 'haul'; pathTo(v, sp.x - 0.8, sp.z - 0.6); burst(m.x, m.z, 0.5, 3, 'dust'); }
   } else if (v.state === 'haul') {
     if (followPath(v, dt)) { v.carry = null; earn('stone', 6 * B.stone, v.x, v.z, 1.8); v.state = 'idle'; }
   }
@@ -620,10 +665,13 @@ function lampAI(v, dt, night) {
   if (v.state === 'lighting' || v.state === 'lit') { v.state = 'idle'; v.wait = 1; }
   folkAI(v, dt, night);
 }
-const SPOTS = () => [
-  [SITES.well.x + 0.9, SITES.well.z + 0.2], [SITES.well.x - 1.0, SITES.well.z - 0.1], [22.5, -0.9], [14, -1.0], [29, 1.2],
-  [CORE_X + 6, -1.2], [SITES.granary.x - 1.5, SITES.granary.z - 1.2], [37, -1.1], [43.5, -1.5],
-];
+const SPOTS = () => {
+  const gr = siteAt('granary');
+  return [
+    [SITES.well.x + 0.9, SITES.well.z + 0.2], [SITES.well.x - 1.0, SITES.well.z - 0.1], [22.5, -0.9], [14, -1.0], [29, 1.2],
+    [CORE_X + 6, -1.2], [gr.x - 1.5, gr.z - 1.2], [37, -1.1], [43.5, -1.5],
+  ];
+};
 function folkAI(v, dt, night) {
   if (v.state === 'idle') {
     v.wait -= dt;
@@ -908,17 +956,18 @@ function updateAmbient(dt) {
   live.millAngle += dt * (0.25 + s.cpu * 4.5);
   live.riftPulse = Math.max(0, live.riftPulse - dt * 0.5);
   // Disk: ore carts roll out of the mine
+  const minePos = siteAt('mine'), stonePos = siteAt('stonepile');
   live.cartAcc += dt * (s.disk * 0.55 + 0.01);
   if (live.cartAcc > 1 && live.carts.length < 3) {
     live.cartAcc = 0;
-    live.carts.push({ x: SITES.mine.x - 0.4, z: SITES.mine.z - 0.9, dir: -1, speed: 1.4 + s.disk * 2.5, wait: 0, load: true, phase: 0 });
-    burst(SITES.mine.x, SITES.mine.z - 0.6, 0.6, 4, 'dust');
+    live.carts.push({ x: minePos.x - 0.4, z: minePos.z - 0.9, dir: -1, speed: 1.4 + s.disk * 2.5, wait: 0, load: true, phase: 0 });
+    burst(minePos.x, minePos.z - 0.6, 0.6, 4, 'dust');
   }
   for (const c of live.carts) {
     if (c.wait > 0) { c.wait -= dt; if (c.wait <= 0) { c.dir = 1; c.load = false; } continue; }
     c.x += c.dir * c.speed * dt; c.phase += dt * c.speed * 3;
-    if (c.dir < 0 && c.x < SITES.stonepile.x + 1.0) { c.wait = 1.2; burst(c.x - 0.6, c.z, 0.4, 3, 'dust'); }
-    if (c.dir > 0 && c.x > SITES.mine.x - 0.4) c.done = true;
+    if (c.dir < 0 && c.x < stonePos.x + 1.0) { c.wait = 1.2; burst(c.x - 0.6, c.z, 0.4, 3, 'dust'); }
+    if (c.dir > 0 && c.x > minePos.x - 0.4) c.done = true;
   }
   live.carts = live.carts.filter((c) => !c.done);
   // Network: messenger birds cross the sky
@@ -951,12 +1000,7 @@ function updateAmbient(dt) {
       v.state = 'leave'; pathTo(v, h.x - 0.9, h.z - 0.4);
     }
   }
-  // chimney smoke
-  if (Math.random() < dt * 1.6) {
-    const hs = S.houses.filter((h) => h.lvl > 0);
-    if (hs.length) { const h = pick(hs); smoke(h.x + 0.7, h.z + 0.1, (cam_view() === 'top' ? 3.6 : 4.0), '#ece6df', 0.25); }
-  }
-  // grove regrowth
+  // grove regrowth (hearth chimney smoke is handled softly by vitals.js)
   for (const t of groveTrees) {
     if (t.fall > 0 && t.fall < 1) t.fall = Math.min(1, t.fall + dt * 1.2);
     if (t.growth < 1) { t.growth = Math.min(1, t.growth + dt / 40); if (t.growth > 0.05 && t.fall >= 1) t.fall = 0; }
@@ -984,8 +1028,8 @@ function updateWeather(dt) {
   w.rain = lerp(w.rain, w.kind === 'rain' ? 1 : 0, 1 - Math.exp(-dt * 0.3));
   w.cloud = lerp(w.cloud, w.kind === 'clear' ? 0.2 : w.kind === 'breeze' ? 0.35 : 0.8, 1 - Math.exp(-dt * 0.2));
   w.wind = lerp(w.wind, w.kind === 'breeze' ? 1 : w.kind === 'rain' ? 0.6 : 0.3, 1 - Math.exp(-dt * 0.3));
-  if (w.wind > 0.5 && Math.random() < dt * w.wind * 3) {
-    live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 8), vx: rand(1, 2.5) * w.wind, vz: 0, vy: -0.5, t: 0, life: 6, s: 0.15, col: pick([PAL.autumn, PAL.blossom, PAL.mustard, PAL.grass]), ph: rand(0, 6) });
+  if (w.wind > 0.55 && Math.random() < dt * w.wind * 0.65) {
+    live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 8), vx: rand(0.35, 0.85) * w.wind, vz: 0, vy: -0.2, t: 0, life: 7, s: 0.14, col: pick([PAL.autumn, PAL.blossom, PAL.mustard, PAL.grass]), ph: rand(0, 6) });
   }
 }
 
@@ -1117,8 +1161,8 @@ export function update(dt) {
   // particles
   for (const p of live.particles) {
     p.t += dt;
-    if (p.type === 'smoke') { p.x += p.vx * dt; p.y += p.vy * dt; p.s += dt * 0.25; }
-    else if (p.type === 'leaf') { p.ph += dt * 3; p.x += p.vx * dt; p.y += (p.vy + Math.sin(p.ph) * 0.8) * dt; if (p.y < 0.05) { p.y = 0.05; p.vx *= 0.9; } }
+    if (p.type === 'smoke') { p.x += p.vx * dt; p.y += p.vy * dt; p.s += dt * 0.14; }
+    else if (p.type === 'leaf') { p.ph += dt * 1.1; p.x += p.vx * dt; p.y += (p.vy + Math.sin(p.ph) * 0.22) * dt; if (p.y < 0.05) { p.y = 0.05; p.vx *= 0.9; } }
     else if (p.type === 'magic' || p.type === 'ember') { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
     else if (p.type === 'wisp') {
       // rise, then home in on the Core crystal above the keep
@@ -1149,7 +1193,7 @@ export function update(dt) {
   checkRank();
   // camera interest point (used by showcase camera)
   const front = live.enemies.filter((e) => e.hp > 0).sort((a, b) => a.x - b.x)[0];
-  live.focusX = front ? clamp(front.x - 6, 20, 80) : 42 + Math.sin(S.t * 0.05) * 22;
+  live.focusX = front ? clamp(front.x - 6, 17, 80) : 45 + Math.sin(S.t * 0.045) * 28;
 }
 
 export const RANKS = [[0, 'Hamlet'], [12, 'Village'], [20, 'Town'], [29, 'Stronghold'], [38, 'Citadel'], [46, 'Fabled Realm'], [62, 'Storied Kingdom'], [80, 'Evergreen Crown']];
@@ -1195,11 +1239,12 @@ export function save() {
     v: 1, savedAt: Date.now(), t: S.t, day: S.day, res: S.res, total: S.total, wave: S.wave,
     houses: S.houses.map((h) => h.lvl), towers: S.towers.map((t) => [t.type, t.lvl]), econ: S.econ,
     gate: S.gate.lvl, guards: S.guards, steward: S.steward, stats: S.stats, rank: S.rank, seen: S.seen,
-    proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, fest: S.fest, festN: S.festN,
+    proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, adv: S.adv, fest: S.fest, festN: S.festN,
     stewardPlus: S.stewardPlus, seasonSeen: S.seasonSeen,
     rifts: S.rifts, loc: S.loc, locs: S.locs, bestiary: S.bestiary, follow: S.follow,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
     showpieces: S.showpieces,
+    cosmetics: S.cosmetics,
   };
   const json = JSON.stringify(data);
   try { localStorage.setItem(KEY, json); } catch (_) {}
@@ -1239,9 +1284,12 @@ export function load() {
     grand: d.showpieces?.grand && typeof d.showpieces.grand === 'object' ? d.showpieces.grand : {}, build: typeof d.showpieces?.build === 'string' ? d.showpieces.build : null };
   S.proj = d.proj || {}; S.build = d.build || null; S.pin = d.pin || null;
   S.exp = d.exp || null; S.expN = d.expN || 0; S.expDest = d.expDest || null; S.relics = d.relics || {};
+  S.adv = d.adv || null;
   S.fest = d.fest || null; S.festN = d.festN || 0; S.stewardPlus = d.stewardPlus ?? true; S.seasonSeen = d.seasonSeen ?? null;
   S.rifts = d.rifts || null; S.loc = d.loc || 'vale'; S.locs = d.locs || {}; S.bestiary = d.bestiary || {}; S.follow = d.follow ?? false;
   S.guests = d.guests || {}; S.keepOff = d.keepOff || {}; S.statues = d.statues || []; S.letters = d.letters || []; S.glass = d.glass || {}; S.banner = d.banner || {}; S.realm = d.realm || '';
+  S.cosmetics = { owned: { ...d.cosmetics?.owned }, eq: { ...d.cosmetics?.eq } };
+  bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   refreshBonus();
   S.gate.hp = S.gate.max; S.core.hp = S.core.max;
   // gentle offline progress: half rate, capped at 8 hours; construction and expeditions keep going
@@ -1259,6 +1307,7 @@ export function load() {
 export function resetSave() { noSave = true; try { localStorage.removeItem(KEY); } catch (_) {} try { fetch('/api/save', { method: 'DELETE' }); } catch (_) {} }
 
 export function init() {
+  bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   buildDecor();
   clearPond();
   clearSites();

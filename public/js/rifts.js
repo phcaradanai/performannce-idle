@@ -5,8 +5,8 @@
 //    brings its own home rift (coast: the Tide, desert: the Dune, tundra: the Frost)
 // Bounties stay a fixed pool per wave, so no pack or place pays more than another.
 import { S, live, toast, canAfford, pay, season, burst, RIFT_X, roadZ, decor } from './world.js';
-import { cam } from './cam.js';
-import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU } from './util.js';
+import { cam, topShoreZ } from './cam.js';
+import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
 
@@ -111,10 +111,11 @@ export function applyLook() {
   // hardy trees, the north keeps its pines; the village's own trees are never touched
   const loc = location(), top = cam.view === 'top';
   for (const o of decor) {
-    if (o.kind !== 'tree' || o.grove) { o.hide = false; continue; }
+    if (o.grove || o.kind === 'lamp' || o.kind === 'prop') { o.hide = false; continue; }
+    // from above, keep all natural decor (trees, bushes, rocks, flowers) strictly on dry land
+    if (top && loc !== 'vale' && o.z > topShoreZ(o.x) - (loc === 'coast' ? 0.55 : 0.25)) { o.hide = true; continue; }
+    if (o.kind !== 'tree') { o.hide = false; continue; }
     const r = ((o.seed || 0) * 9301 + 49297) % 233280 / 233280;
-    // from above, the far margin belongs to the province (sea, dunes, snow): no trees standing in it
-    if (top && loc !== 'vale' && o.z > 5.2) { o.hide = true; continue; }
     o.hide = loc === 'coast' ? (o.x > 70 && o.z > 0) || (o.z > 5 && r < 0.45)
       : loc === 'dune' ? r < 0.72 || (o.x > 70 && o.z > 0)
       : loc === 'tundra' ? o.type !== 'pine' && r < 0.5
@@ -161,9 +162,9 @@ export function riftColors() {
 export function riftWeather(ctx, x, y, s, t, top) {
   const p = riftColors(), n = 10;
   for (let i = 0; i < n; i++) {
-    const u = (t * 0.25 + i / n) % 1, a = i * 2.4 + t * 0.3;
+    const u = (t * 0.15 + i / n) % 1, a = i * 2.4 + t * 0.18;
     const px = x + Math.cos(a) * s * (1.4 + u * 2.2), py = y - (top ? 0 : s * 1.8) + Math.sin(a) * s * (top ? 0.9 : 1.4) * (1 + u) - u * s * 1.6;
-    const al = 0.7 * Math.sin(u * Math.PI);
+    const al = 0.65 * Math.sin(u * Math.PI);
     ctx.fillStyle = alpha(i % 2 ? p.a : p.core, al);
     if (p.fx === 'bubble') { ctx.strokeStyle = alpha(p.core, al); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px, py, s * 0.12, 0, TAU); ctx.stroke(); }
     else if (p.fx === 'flake') { ctx.fillRect(px - 1, py - s * 0.1, 2, s * 0.2); ctx.fillRect(px - s * 0.1, py - 1, s * 0.2, 2); }
@@ -180,17 +181,29 @@ export function drawProvince(ctx, W, hy, side) {
   const loc = location();
   if (loc === 'vale' || !side) return;
   if (loc === 'coast') {
-    const y0 = hy - 6, g = ctx.createLinearGradient(0, y0 - 12, 0, y0 + 16);
-    g.addColorStop(0, alpha(PAL.water, 0)); g.addColorStop(0.35, alpha(PAL.water, 0.95)); g.addColorStop(1, alpha(PAL.waterDeep, 0.95));
-    ctx.fillStyle = g; ctx.fillRect(0, y0 - 12, W, 28);
+    const y0 = hy - 6, g = ctx.createLinearGradient(0, y0 - 12, 0, y0 + 18);
+    g.addColorStop(0, alpha(PAL.water, 0)); g.addColorStop(0.32, alpha(PAL.water, 0.94)); g.addColorStop(1, alpha(PAL.waterDeep, 0.96));
+    ctx.fillStyle = g; ctx.fillRect(0, y0 - 12, W, 30);
+    // distant coastal headland behind the lighthouse
+    ctx.fillStyle = alpha(PAL.hill2, 0.55);
+    ctx.beginPath(); ctx.moveTo(W * 0.74, y0); ctx.quadraticCurveTo(W * 0.85, y0 - 16, W * 0.96, y0 - 4); ctx.lineTo(W, y0); ctx.closePath(); ctx.fill();
     const lx = W * 0.9;   // the lighthouse on its rock
-    ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.ellipse(lx, y0 + 2, 16, 6, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(lx - 5, y0); ctx.lineTo(lx - 3.5, y0 - 30); ctx.lineTo(lx + 3.5, y0 - 30); ctx.lineTo(lx + 5, y0); ctx.fill();
-    ctx.fillStyle = PAL.coral; ctx.fillRect(lx - 4.6, y0 - 20, 9.2, 4); ctx.fillRect(lx - 4.2, y0 - 10, 8.4, 4);
-    ctx.fillStyle = PAL.ink; ctx.fillRect(lx - 4.5, y0 - 36, 9, 6); ctx.fillStyle = PAL.glassLit; ctx.fillRect(lx - 3, y0 - 35, 6, 4);
+    ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.ellipse(lx, y0 + 2, 18, 6.5, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = tint(PAL.stone, 0.15); ctx.beginPath(); ctx.ellipse(lx - 4, y0 + 1, 10, 4, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(lx - 5.2, y0); ctx.lineTo(lx - 3.6, y0 - 30); ctx.lineTo(lx + 3.6, y0 - 30); ctx.lineTo(lx + 5.2, y0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.coral; ctx.fillRect(lx - 4.7, y0 - 20, 9.4, 4); ctx.fillRect(lx - 4.3, y0 - 10, 8.6, 4);
+    ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(lx - 5.2, y0); ctx.lineTo(lx - 3.6, y0 - 30); ctx.lineTo(lx + 3.6, y0 - 30); ctx.lineTo(lx + 5.2, y0); ctx.stroke();
+    ctx.fillStyle = PAL.ink; ctx.fillRect(lx - 5.5, y0 - 31.5, 11, 2); ctx.fillRect(lx - 4.2, y0 - 36.5, 8.4, 5);
+    ctx.beginPath(); ctx.moveTo(lx - 5, y0 - 36.5); ctx.lineTo(lx, y0 - 41); ctx.lineTo(lx + 5, y0 - 36.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.glassLit; ctx.fillRect(lx - 2.6, y0 - 35.5, 5.2, 3.5);
   } else if (loc === 'dune') {
-    ctx.fillStyle = alpha(PAL.hill1, 0.95);
-    for (const [fx, w, h] of [[0.16, 0.09, 26], [0.7, 0.12, 34]]) { const x = W * fx; ctx.beginPath(); ctx.moveTo(x - W * w, hy); ctx.lineTo(x - W * w * 0.6, hy - h); ctx.lineTo(x + W * w * 0.6, hy - h); ctx.lineTo(x + W * w, hy); ctx.fill(); }
+    for (const [fx, w, h] of [[0.16, 0.09, 26], [0.7, 0.12, 34]]) {
+      const x = W * fx;
+      ctx.fillStyle = alpha(PAL.hill1, 0.92);
+      ctx.beginPath(); ctx.moveTo(x - W * w, hy); ctx.lineTo(x - W * w * 0.6, hy - h); ctx.lineTo(x + W * w * 0.6, hy - h); ctx.lineTo(x + W * w, hy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = alpha(shade(PAL.hill1, 0.14), 0.55);
+      ctx.beginPath(); ctx.moveTo(x + W * w * 0.1, hy - h); ctx.lineTo(x + W * w * 0.6, hy - h); ctx.lineTo(x + W * w, hy); ctx.lineTo(x + W * w * 0.2, hy); ctx.closePath(); ctx.fill();
+    }
     // a great stepped tomb far off, half lost in the heat haze
     const tx = W * 0.44; ctx.fillStyle = alpha(PAL.hill2, 0.85);
     for (let i = 0; i < 5; i++) ctx.fillRect(tx - 34 + i * 7, hy - 8 - i * 8, 68 - i * 14, 9);
@@ -198,8 +211,11 @@ export function drawProvince(ctx, W, hy, side) {
     ctx.beginPath(); ctx.moveTo(0, hy); for (let x = 0; x <= W; x += 20) ctx.lineTo(x, hy - 8 - Math.sin(x * 0.012) * 7 - Math.sin(x * 0.031) * 4); ctx.lineTo(W, hy); ctx.fill();
   } else if (loc === 'tundra') {
     for (const [fx, h, w] of [[0.1, 46, 60], [0.31, 62, 84], [0.58, 54, 72], [0.86, 42, 58]]) {
-      const x = W * fx; ctx.fillStyle = alpha(PAL.hill1, 0.95);
-      ctx.beginPath(); ctx.moveTo(x - w, hy); ctx.lineTo(x, hy - h); ctx.lineTo(x + w, hy); ctx.fill();
+      const x = W * fx;
+      ctx.fillStyle = alpha(PAL.hill1, 0.95);
+      ctx.beginPath(); ctx.moveTo(x - w, hy); ctx.lineTo(x, hy - h); ctx.lineTo(x + w, hy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = alpha(shade(PAL.hill1, 0.14), 0.45);
+      ctx.beginPath(); ctx.moveTo(x, hy - h); ctx.lineTo(x + w, hy); ctx.lineTo(x + w * 0.1, hy); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#fbfbfd'; ctx.beginPath(); ctx.moveTo(x - w * 0.3, hy - h * 0.7); ctx.lineTo(x, hy - h); ctx.lineTo(x + w * 0.3, hy - h * 0.7); ctx.lineTo(x + w * 0.1, hy - h * 0.76); ctx.lineTo(x - w * 0.08, hy - h * 0.7); ctx.fill();
     }
   }
@@ -209,8 +225,8 @@ export function drawProvinceLive(ctx, W, hy, t, night) {
   const loc = location();
   if (loc === 'coast') {
     const y0 = hy - 6;
-    ctx.strokeStyle = alpha('#ffffff', 0.55); ctx.lineWidth = 1;
-    for (let i = 0; i < W; i += 41) { const x = (i + t * 6) % (W + 40) - 20; ctx.beginPath(); ctx.moveTo(x, y0 + 4 + (i % 4)); ctx.lineTo(x + 10, y0 + 4 + (i % 4)); ctx.stroke(); }
+    ctx.strokeStyle = alpha('#ffffff', 0.48); ctx.lineWidth = 1;
+    for (let i = 0; i < W; i += 41) { const x = (i + t * 2.2) % (W + 40) - 20; ctx.beginPath(); ctx.moveTo(x, y0 + 4 + (i % 4)); ctx.lineTo(x + 10, y0 + 4 + (i % 4)); ctx.stroke(); }
     // merchant sails crossing, and the raiders' dark sails while raiders are ashore
     const raid = live.enemies.some((e) => e.hp > 0 && e.kind === 'raider');
     const ships = [[0.012, 1, 0, PAL.cream], [0.008, 0.7, 0.45, PAL.cream]];
@@ -278,10 +294,11 @@ export function drawProvinceNight(ctx, W, hy, t, night) {
   ctx.globalCompositeOperation = 'source-over';
 }
 // ground props: what lives in each province (depth-sorted with the diorama)
+// Each entry: [kind, x, sideZ, topZ?]
 const PROPS = {
-  coast: [['dock', 82, 5.9], ['ship', 84.5, 7.3], ['nets', 28.2, 6.6], ['barrels', 31.6, 6.2], ['boatUp', 11.2, -6.4], ['buoy', 92, -6.4], ['shell', 40.5, 6.6], ['gull', 60, 5.9], ['gull', 20, 5.8], ['crabpot', 46.2, -5.6]],
-  dune: [['column', 76, 4.6], ['column', 79, 5.2], ['head', 85.5, 4.8], ['obelisk', 90.5, -4.4], ['arch', 72.5, -5.0], ['cactus', 63.5, 5.8], ['cactus', 8.4, -6.4], ['palm', 2.2, -5.2], ['palm', 1.2, -3.0], ['tent', 29.6, 6.6], ['skull', 72.8, 4.0], ['lizard', 58.5, -4.9]],
-  tundra: [['igloo', 76.5, 4.8], ['igloo', 81, 5.6], ['fishhole', 85.5, -4.4], ['snowman', 13.4, -6.3], ['ice', 90, 4.2], ['ice', 70.5, 5.2], ['sled', 29.2, 6.6], ['totem', 64.5, 5.6], ['seal', 88.5, -5.6]],
+  coast: [['dock', 82, 5.9, 5.05], ['ship', 84.5, 7.3, 6.45], ['lighthouse', 89.5, null, 4.95], ['nets', 28.2, 6.6, 4.15], ['barrels', 31.6, 6.2, 4.1], ['boatUp', 11.2, -6.4, 4.15], ['buoy', 92, -6.4, 5.95], ['shell', 40.5, 6.6, 4.25], ['gull', 60, 5.9, 5.8], ['gull', 20, 5.8, 5.7], ['crabpot', 46.2, -5.6, 4.15]],
+  dune: [['column', 76, 4.6, 3.8], ['column', 79, 5.2, 4.35], ['head', 85.5, 4.8, 4.2], ['obelisk', 90.5, -4.4, -4.4], ['arch', 72.5, -5.0, -4.8], ['cactus', 63.5, 5.8, 3.9], ['cactus', 8.4, -6.4, -5.6], ['palm', 2.2, -5.2, -5.0], ['palm', 1.2, -3.0, -2.9], ['tent', 29.6, 6.6, 4.1], ['skull', 72.8, 4.0, 3.6], ['lizard', 58.5, -4.9, -4.8]],
+  tundra: [['igloo', 76.5, 4.8, 3.9], ['igloo', 81, 5.6, 4.35], ['fishhole', 85.5, -4.4, -4.4], ['snowman', 13.4, -6.3, -5.6], ['ice', 90, 4.2, 5.5], ['ice', 70.5, 5.2, 5.4], ['sled', 29.2, 6.6, 4.1], ['totem', 64.5, 5.6, 3.9], ['seal', 88.5, -5.6, 5.6]],
 };
 const DRESS = {
   coast: { hats: ['kerchief', 'cap', 'kerchief'], cloth: ['sky', 'teal', 'cream'], cloth2: 'sky', capc: 'coral' },
@@ -311,49 +328,53 @@ export function collectProvince({ add, light }, P, t, night) {
   // in the bird's-eye view the province's edge shows: sea, dunes or ice along the far side
   if (cam.view === 'top') { add(-100, 9, (ctx) => edgeBand(ctx, loc, t, P), -1e6); add(50, 6.7, (ctx) => edgeTraffic(ctx, loc, t, P), 0); }
   // landmarks are drawn a little larger than life so the place reads from across the room
-  const BIG = { column: 1.4, head: 1.5, obelisk: 1.4, arch: 1.4, igloo: 1.35, totem: 1.3, ship: 1.15, palm: 1.2, tent: 1.25 };
+  const BIG = { column: 1.4, head: 1.5, obelisk: 1.4, arch: 1.4, igloo: 1.35, totem: 1.3, ship: 1.15, palm: 1.2, tent: 1.25, lighthouse: 1.1 };
   const top = cam.view === 'top';
-  for (const [kind, x, z0] of list) {
-    // from above, things out on the far margin are drawn a touch smaller and kept inside the strip
-    const z = top && z0 > 5.6 ? 6.1 : z0, k = (BIG[kind] || 1) * (top && z0 > 5.6 ? 0.8 : 1);
+  for (const [kind, x, zSide, zTop] of list) {
+    if (!top && zSide == null) continue;
+    const z = top ? (zTop ?? zSide) : zSide;
+    const k = (BIG[kind] || 1) * (top && z > 4.8 ? 0.84 : 1);
     add(x, z, (ctx) => prop(ctx, kind, P(x, z, 0), cam.ks * k, t, night, light), kind === 'dock' ? -0.5 : 0);
   }
 }
 function edgeBand(ctx, loc, t, P) {
   if (loc !== 'coast') return;
-  // the waterline: a slow foam edge breathing on the sand
-  const line = (z0, a, wob) => { ctx.beginPath(); for (let x = -2; x <= 104; x += 3) { const q = P(x, z0 + Math.sin(x * 0.35 + t * 0.5) * wob, 0); x === -2 ? ctx.moveTo(q[0], q[1]) : ctx.lineTo(q[0], q[1]); } return a; };
-  ctx.fillStyle = alpha(PAL.water, 0.92); line(5.75, 1, 0.1);
-  for (let x = 104; x >= -2; x -= 4) { const q = P(x, 12, 0); ctx.lineTo(q[0], q[1]); }
-  ctx.fill();
-  ctx.strokeStyle = alpha('#ffffff', 0.75); ctx.lineWidth = 1.5; line(5.75, 1, 0.1); ctx.stroke();
-  ctx.strokeStyle = alpha('#ffffff', 0.3); ctx.lineWidth = 1; line(6.4, 1, 0.18); ctx.stroke();
+  // the waterline: a slow foam edge breathing on the sand along topShoreZ
+  const trace = (dz, amp) => {
+    ctx.beginPath();
+    for (let x = -2; x <= 104; x += 3) {
+      const q = P(x, topShoreZ(x) + dz + Math.sin(x * 0.35 + t * 0.26) * amp, 0);
+      x === -2 ? ctx.moveTo(q[0], q[1]) : ctx.lineTo(q[0], q[1]);
+    }
+  };
+  ctx.strokeStyle = alpha('#ffffff', 0.65); ctx.lineWidth = 1.6; trace(0.0, 0.08); ctx.stroke();
+  ctx.strokeStyle = alpha('#ffffff', 0.28); ctx.lineWidth = 1; trace(0.55, 0.13); ctx.stroke();
 }
 // bird's-eye: the province's traffic travels along that far edge (boats, camels, a sled)
 function edgeTraffic(ctx, loc, t, P) {
-  const s = cam.ks * 0.75;
+  const s = cam.ks * 0.72;
   if (loc === 'coast') {
     const raid = live.enemies.some((e) => e.hp > 0 && e.kind === 'raider');
-    const boats = [[(t * 1.6) % 112 - 6, PAL.cream, 1]];
-    if (raid) boats.push([104 - (t * 2.6) % 112, PAL.gloom2, 1.3]);
+    const boats = [[(t * 0.45) % 112 - 6, PAL.cream, 1]];
+    if (raid) boats.push([104 - (t * 0.75) % 112, PAL.gloom2, 1.3]);
     for (const [x, sail, k] of boats) {
-      const q = P(x, 6.75, 0), X = q[0], Y = q[1] + Math.sin(t * 2 + x) * 1.5;
+      const q = P(x, 6.5, 0), X = q[0], Y = q[1] + Math.sin(t * 1.1 + x) * 1.2;
       ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.moveTo(X - s * 0.9 * k, Y - s * 0.35 * k); ctx.lineTo(X + s * 0.9 * k, Y - s * 0.35 * k); ctx.lineTo(X + s * 0.6 * k, Y); ctx.lineTo(X - s * 0.6 * k, Y); ctx.fill();
       ctx.fillStyle = sail; ctx.fillRect(X - s * 0.45 * k, Y - s * 1.4 * k, s * 0.4 * k, s * 1.0 * k); ctx.fillRect(X + s * 0.05 * k, Y - s * 1.7 * k, s * 0.5 * k, s * 1.3 * k);
       if (sail !== PAL.cream) { ctx.fillStyle = PAL.coral; ctx.fillRect(X + s * 0.05 * k, Y - s * 1.95 * k, s * 0.5 * k, s * 0.2 * k); }
     }
   } else if (loc === 'dune') {
-    const x0 = (t * 0.9) % 120 - 10;
+    const x0 = (t * 0.35) % 120 - 10;
     for (let i = 0; i < 4; i++) {
-      const q = P(x0 - i * 1.8, 6.7, 0), X = q[0], Y = q[1], b = Math.sin(t * 3 + i) * s * 0.05;
+      const q = P(x0 - i * 1.8, 6.45, 0), X = q[0], Y = q[1], b = Math.sin(t * 2 + i) * s * 0.04;
       ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.ellipse(X, Y - s * 0.75 + b, s * 0.55, s * 0.3, 0, 0, TAU); ctx.fill();
       ctx.beginPath(); ctx.arc(X - s * 0.1, Y - s * 1.0 + b, s * 0.25, Math.PI, 0); ctx.fill();
       ctx.strokeStyle = PAL.wood; ctx.lineWidth = Math.max(1.5, s * 0.14); ctx.beginPath(); ctx.moveTo(X + s * 0.45, Y - s * 0.8 + b); ctx.lineTo(X + s * 0.7, Y - s * 1.3 + b); ctx.stroke();
-      ctx.lineWidth = Math.max(1, s * 0.09); for (const k of [-0.35, -0.15, 0.2, 0.4]) { ctx.beginPath(); ctx.moveTo(X + k * s, Y - s * 0.5 + b); ctx.lineTo(X + k * s + Math.sin(t * 3 + i + k * 9) * s * 0.1, Y); ctx.stroke(); }
+      ctx.lineWidth = Math.max(1, s * 0.09); for (const k of [-0.35, -0.15, 0.2, 0.4]) { ctx.beginPath(); ctx.moveTo(X + k * s, Y - s * 0.5 + b); ctx.lineTo(X + k * s + Math.sin(t * 2 + i + k * 9) * s * 0.1, Y); ctx.stroke(); }
       if (i % 2 === 0) { ctx.fillStyle = [PAL.coral, PAL.teal][(i / 2) % 2]; ctx.fillRect(X - s * 0.35, Y - s * 1.3 + b, s * 0.5, s * 0.22); }
     }
   } else if (loc === 'tundra') {
-    const x = 104 - (t * 1.3) % 120, q = P(x, 6.7, 0), X = q[0], Y = q[1];
+    const x = 104 - (t * 0.45) % 120, q = P(x, 6.45, 0), X = q[0], Y = q[1];
     ctx.fillStyle = PAL.coral; ctx.fillRect(X + s * 0.6, Y - s * 0.55, s * 0.9, s * 0.35);
     ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(X + s * 0.5, Y - s * 0.1); ctx.lineTo(X + s * 1.6, Y - s * 0.1); ctx.stroke();
     for (const dx of [0, -0.8]) { ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.ellipse(X + dx * s, Y - s * 0.45, s * 0.35, s * 0.2, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(X + dx * s - s * 0.35, Y - s * 0.7, s * 0.13, 0, TAU); ctx.fill(); }
@@ -364,53 +385,73 @@ function prop(ctx, kind, q, s, t, night, light) {
   const fill = (c) => (ctx.fillStyle = c);
   const rect = (x, y, w, h, r = 0) => { ctx.beginPath(); ctx.roundRect(X + x * s, Y + y * s, w * s, h * s, r * s); ctx.fill(); };
   const disc = (x, y, r) => { ctx.beginPath(); ctx.arc(X + x * s, Y + y * s, r * s, 0, TAU); ctx.fill(); };
+  const sh = (rx, ry = rx * 0.26) => { fill('rgba(70,55,79,0.16)'); ctx.beginPath(); ctx.ellipse(X, Y, rx * s, ry * s, 0, 0, TAU); ctx.fill(); };
+  const rim = alpha(PAL.ink, 0.34);
   switch (kind) {
     case 'dock': {
-      fill(PAL.woodDark); for (let i = 0; i < 6; i++) rect(-3.2 + i * 1.3, -0.9, 0.14, 1.0);
-      fill(PAL.wood); rect(-3.4, -1.0, 7.0, 0.3, 0.05);
-      ctx.strokeStyle = alpha(PAL.wood2, 0.7); ctx.lineWidth = 1; for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.moveTo(X + (-3.4 + i * 0.5) * s, Y - 1.0 * s); ctx.lineTo(X + (-3.4 + i * 0.5) * s, Y - 0.7 * s); ctx.stroke(); }
-      fill(PAL.wood2); rect(-2.6, -1.5, 0.6, 0.5, 0.06); rect(-1.9, -1.4, 0.5, 0.4, 0.06); fill(PAL.coral); rect(1.6, -1.35, 0.45, 0.35, 0.15);
+      const dir = cam.view === 'top' && cam.mirror ? -1 : 1;
+      ctx.save();
+      if (dir < 0) { ctx.translate(X, Y); ctx.scale(-1, 1); ctx.translate(-X, -Y); }
+      fill('rgba(70,55,79,0.15)'); ctx.fillRect(X - 2.2 * s, Y - 0.12 * s, 4.6 * s, 0.28 * s);
+      fill(PAL.woodDark); for (let i = 0; i < 5; i++) rect(-2.0 + i * 1.0, -0.85, 0.14, 0.95);
+      fill(PAL.wood); rect(-2.2, -0.95, 4.6, 0.28, 0.05);
+      ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 2.2 * s, Y - 0.95 * s, 4.6 * s, 0.28 * s);
+      ctx.strokeStyle = alpha(PAL.wood2, 0.7); for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(X + (-2.2 + i * 0.46) * s, Y - 0.95 * s); ctx.lineTo(X + (-2.2 + i * 0.46) * s, Y - 0.67 * s); ctx.stroke(); }
+      fill(PAL.wood2); rect(-1.7, -1.42, 0.55, 0.46, 0.06); rect(-1.05, -1.32, 0.45, 0.36, 0.06); fill(PAL.coral); rect(1.2, -1.28, 0.4, 0.32, 0.12);
+      ctx.restore();
+      break;
+    }
+    case 'lighthouse': {
+      fill(PAL.stone2); ctx.beginPath(); ctx.ellipse(X, Y + 0.1 * s, 1.05 * s, 0.42 * s, 0, Math.PI, 0); ctx.fill();
+      fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 0.38 * s, Y); ctx.lineTo(X - 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.38 * s, Y); ctx.closePath(); ctx.fill();
+      fill(PAL.coral); ctx.fillRect(X - 0.34 * s, Y - 1.5 * s, 0.68 * s, 0.3 * s); ctx.fillRect(X - 0.31 * s, Y - 0.75 * s, 0.62 * s, 0.3 * s);
+      ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X - 0.38 * s, Y); ctx.lineTo(X - 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.38 * s, Y); ctx.stroke();
+      fill(PAL.ink); rect(-0.34, -2.75, 0.68, 0.45, 0.06);
+      fill(PAL.glassLit); rect(-0.2, -2.65, 0.4, 0.28, 0.04);
+      if (night > 0.25) light(X, Y - 2.5 * s, s * 3.5, PAL.glassLit, night * 0.7);
       break;
     }
     case 'ship': {
-      const bob = Math.sin(t * 0.9) * 0.08 * s;
+      const bob = Math.sin(t * 0.65) * 0.07 * s;
       ctx.save(); ctx.translate(0, bob);
-      fill(PAL.woodDark); ctx.beginPath(); ctx.moveTo(X - 3.4 * s, Y - 1.6 * s); ctx.lineTo(X + 3.6 * s, Y - 1.8 * s); ctx.lineTo(X + 2.6 * s, Y - 0.2 * s); ctx.lineTo(X - 2.8 * s, Y - 0.2 * s); ctx.fill();
-      fill(PAL.wood); ctx.fillRect(X - 3.2 * s, Y - 1.45 * s, 6.5 * s, 0.25 * s);
-      fill(PAL.cream); for (let i = 0; i < 4; i++) disc(-2 + i * 1.3, -1.0, 0.13);
-      fill(PAL.woodDark); ctx.fillRect(X - 1.05 * s, Y - 6.2 * s, 0.14 * s, 4.6 * s); ctx.fillRect(X + 1.15 * s, Y - 5.2 * s, 0.12 * s, 3.6 * s);
-      for (const [mx, top, h, w] of [[-0.98, -6.0, 2.0, 1.4], [-0.98, -3.8, 1.8, 1.6], [1.21, -5.0, 1.6, 1.2], [1.21, -3.2, 1.3, 1.3]]) {
-        fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X + (mx - w) * s, Y + top * s); ctx.quadraticCurveTo(X + mx * s, Y + (top + h * 0.4) * s, X + (mx + w) * s, Y + top * s); ctx.lineTo(X + (mx + w * 0.9) * s, Y + (top + h) * s); ctx.lineTo(X + (mx - w * 0.9) * s, Y + (top + h) * s); ctx.fill();
-        fill(alpha(PAL.coral, 0.6)); ctx.fillRect(X + (mx - w * 0.9) * s, Y + (top + h * 0.45) * s, w * 1.8 * s, 0.18 * s);
+      fill(alpha(PAL.waterDeep, 0.38)); ctx.beginPath(); ctx.ellipse(X, Y, 3.0 * s, 0.38 * s, 0, 0, TAU); ctx.fill();
+      fill(PAL.woodDark); ctx.beginPath(); ctx.moveTo(X - 3.0 * s, Y - 1.45 * s); ctx.lineTo(X + 3.1 * s, Y - 1.65 * s); ctx.lineTo(X + 2.2 * s, Y - 0.15 * s); ctx.lineTo(X - 2.4 * s, Y - 0.15 * s); ctx.closePath(); ctx.fill();
+      fill(PAL.wood); ctx.fillRect(X - 2.8 * s, Y - 1.32 * s, 5.7 * s, 0.24 * s);
+      fill(PAL.cream); for (let i = 0; i < 4; i++) disc(-1.7 + i * 1.1, -0.9, 0.12);
+      fill(PAL.woodDark); ctx.fillRect(X - 0.9 * s, Y - 5.5 * s, 0.13 * s, 4.1 * s); ctx.fillRect(X + 1.0 * s, Y - 4.6 * s, 0.11 * s, 3.2 * s);
+      for (const [mx, top, h, w] of [[-0.84, -5.3, 1.8, 1.25], [-0.84, -3.3, 1.6, 1.4], [1.05, -4.4, 1.4, 1.05], [1.05, -2.8, 1.15, 1.15]]) {
+        fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X + (mx - w) * s, Y + top * s); ctx.quadraticCurveTo(X + mx * s, Y + (top + h * 0.4) * s, X + (mx + w) * s, Y + top * s); ctx.lineTo(X + (mx + w * 0.9) * s, Y + (top + h) * s); ctx.lineTo(X + (mx - w * 0.9) * s, Y + (top + h) * s); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke();
+        fill(alpha(PAL.coral, 0.6)); ctx.fillRect(X + (mx - w * 0.9) * s, Y + (top + h * 0.45) * s, w * 1.8 * s, 0.16 * s);
       }
-      A_banner(ctx, X - 0.98 * s, Y - 6.2 * s, s * 0.6, t, PAL.teal);
+      A_banner(ctx, X - 0.84 * s, Y - 5.5 * s, s * 0.55, t, PAL.teal);
       ctx.restore();
-      if (night > 0.3) light(X + 2.8 * s, Y - 2 * s, s * 1.4, PAL.emberHot, night * 0.8);
+      if (night > 0.3) light(X + 2.4 * s, Y - 1.8 * s, s * 1.4, PAL.emberHot, night * 0.8);
       break;
     }
-    case 'nets': fill(PAL.wood2); rect(-1, -1.3, 0.1, 1.3); rect(0.9, -1.3, 0.1, 1.3); ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(X + (-1 + i * 0.3) * s, Y - 1.25 * s); ctx.lineTo(X + (-0.8 + i * 0.27) * s, Y - 0.4 * s); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(X - s, Y - 1.25 * s); ctx.quadraticCurveTo(X, Y - 0.9 * s, X + s, Y - 1.25 * s); ctx.stroke(); fill(PAL.sky); rect(-0.6, -0.35, 0.5, 0.35, 0.1); break;
-    case 'barrels': for (const [dx, c] of [[-0.45, PAL.wood], [0.1, PAL.wood2], [-0.15, PAL.wood]]) { fill(c); rect(dx, dx === -0.15 ? -1.2 : -0.62, 0.5, 0.6, 0.12); } fill(PAL.sky); for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(X + (0.3 + i * 0.15) * s, Y - 0.1 * s, 0.18 * s, 0.07 * s, 0.3, 0, TAU); ctx.fill(); } break;
-    case 'boatUp': fill(PAL.teal); ctx.beginPath(); ctx.ellipse(X, Y - 0.35 * s, 1.3 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); fill(PAL.cream); ctx.fillRect(X - 1.25 * s, Y - 0.42 * s, 2.5 * s, 0.1 * s); fill(PAL.wood); ctx.fillRect(X + 0.4 * s, Y - 1.1 * s, 0.1 * s, 0.75 * s); break;
-    case 'buoy': { const b = Math.sin(t * 2) * 0.05 * s; fill(PAL.coral); ctx.beginPath(); ctx.arc(X, Y - 0.35 * s + b, 0.3 * s, 0, TAU); ctx.fill(); fill(PAL.cream); ctx.fillRect(X - 0.3 * s, Y - 0.4 * s + b, 0.6 * s, 0.1 * s); break; }
-    case 'crabpot': fill(PAL.wood2); rect(-0.4, -0.5, 0.8, 0.5, 0.1); ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(X + (-0.4 + i * 0.2) * s, Y - 0.5 * s); ctx.lineTo(X + (-0.4 + i * 0.2) * s, Y); ctx.stroke(); } break;
+    case 'nets': sh(1.1); fill(PAL.wood2); rect(-1, -1.3, 0.1, 1.3); rect(0.9, -1.3, 0.1, 1.3); ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(X + (-1 + i * 0.3) * s, Y - 1.25 * s); ctx.lineTo(X + (-0.8 + i * 0.27) * s, Y - 0.4 * s); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(X - s, Y - 1.25 * s); ctx.quadraticCurveTo(X, Y - 0.9 * s, X + s, Y - 1.25 * s); ctx.stroke(); fill(PAL.sky); rect(-0.6, -0.35, 0.5, 0.35, 0.1); break;
+    case 'barrels': sh(0.8); for (const [dx, c] of [[-0.45, PAL.wood], [0.1, PAL.wood2], [-0.15, PAL.wood]]) { fill(c); rect(dx, dx === -0.15 ? -1.2 : -0.62, 0.5, 0.6, 0.12); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); } fill(PAL.sky); for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(X + (0.3 + i * 0.15) * s, Y - 0.1 * s, 0.18 * s, 0.07 * s, 0.3, 0, TAU); ctx.fill(); } break;
+    case 'boatUp': sh(1.3); fill(PAL.teal); ctx.beginPath(); ctx.ellipse(X, Y - 0.35 * s, 1.3 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.cream); ctx.fillRect(X - 1.25 * s, Y - 0.42 * s, 2.5 * s, 0.1 * s); fill(PAL.wood); ctx.fillRect(X + 0.4 * s, Y - 1.1 * s, 0.1 * s, 0.75 * s); break;
+    case 'buoy': { const b = Math.sin(t * 1.4) * 0.05 * s; fill(PAL.coral); ctx.beginPath(); ctx.arc(X, Y - 0.35 * s + b, 0.3 * s, 0, TAU); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.cream); ctx.fillRect(X - 0.3 * s, Y - 0.4 * s + b, 0.6 * s, 0.1 * s); break; }
+    case 'crabpot': sh(0.5); fill(PAL.wood2); rect(-0.4, -0.5, 0.8, 0.5, 0.1); ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(X + (-0.4 + i * 0.2) * s, Y - 0.5 * s); ctx.lineTo(X + (-0.4 + i * 0.2) * s, Y); ctx.stroke(); } break;
     case 'shell': fill(PAL.peach); ctx.beginPath(); ctx.arc(X, Y - 0.05 * s, 0.25 * s, Math.PI, 0); ctx.fill(); break;
-    case 'gull': { const fy = Math.sin(t * 3 + X) * 0.15 * s, gx = X + Math.sin(t * 0.4 + X) * 2 * s; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(gx - 0.4 * s, Y - 3.4 * s + fy); ctx.quadraticCurveTo(gx - 0.2 * s, Y - 3.6 * s, gx, Y - 3.4 * s); ctx.quadraticCurveTo(gx + 0.2 * s, Y - 3.6 * s, gx + 0.4 * s, Y - 3.4 * s + fy); ctx.stroke(); break; }
-    case 'column': fill(PAL.stone); rect(-0.3, -2.4, 0.6, 2.4); ctx.strokeStyle = alpha(PAL.stone2, 0.8); ctx.lineWidth = 1; for (const k of [-0.15, 0, 0.15]) { ctx.beginPath(); ctx.moveTo(X + k * s, Y - 2.3 * s); ctx.lineTo(X + k * s, Y); ctx.stroke(); } fill(PAL.stone2); rect(-0.42, -2.55, 0.84, 0.2); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y, 0.8 * s, 0.22 * s, 0, Math.PI, 0); ctx.fill(); break;
-    case 'head': fill(PAL.stone); ctx.beginPath(); ctx.ellipse(X, Y - 1.1 * s, 1.0 * s, 1.2 * s, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(X - s, Y - 1.1 * s, 2 * s, 0.9 * s); fill(PAL.stone2); rect(-0.55, -1.3, 0.35, 0.12); rect(0.2, -1.3, 0.35, 0.12); rect(-0.1, -1.1, 0.2, 0.45, 0.05); rect(-0.3, -0.55, 0.6, 0.08); fill(PAL.mustard); rect(-1.1, -2.0, 2.2, 0.35, 0.1); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y - 0.1 * s, 1.5 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); break;
-    case 'obelisk': fill(PAL.stone2); ctx.beginPath(); ctx.moveTo(X - 0.4 * s, Y); ctx.lineTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.lineTo(X + 0.4 * s, Y); ctx.fill(); fill(PAL.gold); ctx.beginPath(); ctx.moveTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.fill(); fill(alpha(PAL.ink, 0.3)); for (let i = 0; i < 4; i++) rect(-0.1, -2.8 + i * 0.6, 0.2, 0.25); break;
-    case 'arch': fill(PAL.stone); rect(-1.3, -2.4, 0.5, 2.4); rect(0.8, -1.6, 0.5, 1.6); fill(PAL.stone2); rect(-1.4, -2.7, 1.6, 0.35); break;
-    case 'palm': { ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.22 * s; ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(X + 0.6 * s, Y - 1.8 * s, X + 0.3 * s, Y - 3.4 * s); ctx.stroke(); const sw = Math.sin(t * 1.2) * 0.1; fill(PAL.moss); for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i - 2.5) * 0.55 + sw; ctx.beginPath(); ctx.ellipse(X + 0.3 * s + Math.cos(a) * 0.8 * s, Y - 3.4 * s + Math.sin(a) * 0.5 * s + 0.3 * s, 0.9 * s, 0.2 * s, a, 0, TAU); ctx.fill(); } fill(PAL.wood2); disc(0.3, -3.2, 0.15); break; }
-    case 'tent': fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.fill(); fill(PAL.coral); for (let i = 0; i < 4; i++) ctx.fillRect(X + (-0.9 + i * 0.5) * s, Y - 1.4 * s, 0.22 * s, 1.4 * s); fill(alpha(PAL.ink, 0.3)); rect(-0.25, -0.8, 0.5, 0.8); break;
-    case 'cactus': fill('#8fa478'); rect(-0.18, -1.6, 0.36, 1.6, 0.18); rect(-0.6, -1.2, 0.22, 0.6, 0.11); rect(0.38, -1.4, 0.22, 0.7, 0.11); ctx.fillRect(X - 0.6 * s, Y - 0.75 * s, 0.45 * s, 0.16 * s); ctx.fillRect(X + 0.15 * s, Y - 0.85 * s, 0.45 * s, 0.16 * s); fill(PAL.rose); disc(0, -1.62, 0.1); break;
+    case 'gull': { const fy = Math.sin(t * 2.2 + X) * 0.13 * s, gx = X + Math.sin(t * 0.25 + X) * 1.6 * s; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(gx - 0.4 * s, Y - 3.4 * s + fy); ctx.quadraticCurveTo(gx - 0.2 * s, Y - 3.6 * s, gx, Y - 3.4 * s); ctx.quadraticCurveTo(gx + 0.2 * s, Y - 3.6 * s, gx + 0.4 * s, Y - 3.4 * s + fy); ctx.stroke(); break; }
+    case 'column': sh(0.7); fill(PAL.stone); rect(-0.3, -2.4, 0.6, 2.4); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.3 * s, Y - 2.4 * s, 0.6 * s, 2.4 * s); ctx.strokeStyle = alpha(PAL.stone2, 0.8); for (const k of [-0.15, 0, 0.15]) { ctx.beginPath(); ctx.moveTo(X + k * s, Y - 2.3 * s); ctx.lineTo(X + k * s, Y); ctx.stroke(); } fill(PAL.stone2); rect(-0.42, -2.55, 0.84, 0.2); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y, 0.8 * s, 0.22 * s, 0, Math.PI, 0); ctx.fill(); break;
+    case 'head': sh(1.3); fill(PAL.stone); ctx.beginPath(); ctx.ellipse(X, Y - 1.1 * s, 1.0 * s, 1.2 * s, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(X - s, Y - 1.1 * s, 2 * s, 0.9 * s); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - s, Y - 1.1 * s, 2 * s, 0.9 * s); fill(PAL.stone2); rect(-0.55, -1.3, 0.35, 0.12); rect(0.2, -1.3, 0.35, 0.12); rect(-0.1, -1.1, 0.2, 0.45, 0.05); rect(-0.3, -0.55, 0.6, 0.08); fill(PAL.mustard); rect(-1.1, -2.0, 2.2, 0.35, 0.1); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y - 0.1 * s, 1.5 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); break;
+    case 'obelisk': sh(0.6); fill(PAL.stone2); ctx.beginPath(); ctx.moveTo(X - 0.4 * s, Y); ctx.lineTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.lineTo(X + 0.4 * s, Y); ctx.closePath(); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.gold); ctx.beginPath(); ctx.moveTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.fill(); fill(alpha(PAL.ink, 0.3)); for (let i = 0; i < 4; i++) rect(-0.1, -2.8 + i * 0.6, 0.2, 0.25); break;
+    case 'arch': sh(1.2); fill(PAL.stone); rect(-1.3, -2.4, 0.5, 2.4); rect(0.8, -1.6, 0.5, 1.6); fill(PAL.stone2); rect(-1.4, -2.7, 1.6, 0.35); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 1.4 * s, Y - 2.7 * s, 1.6 * s, 0.35 * s); break;
+    case 'palm': { sh(0.7); ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.22 * s; ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(X + 0.6 * s, Y - 1.8 * s, X + 0.3 * s, Y - 3.4 * s); ctx.stroke(); const sw = Math.sin(t * 0.7) * 0.08; fill(PAL.moss); for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i - 2.5) * 0.55 + sw; ctx.beginPath(); ctx.ellipse(X + 0.3 * s + Math.cos(a) * 0.8 * s, Y - 3.4 * s + Math.sin(a) * 0.5 * s + 0.3 * s, 0.9 * s, 0.2 * s, a, 0, TAU); ctx.fill(); } fill(PAL.wood2); disc(0.3, -3.2, 0.15); break; }
+    case 'tent': sh(1.35); fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.closePath(); ctx.fill(); fill(PAL.coral); for (let i = 0; i < 4; i++) ctx.fillRect(X + (-0.9 + i * 0.5) * s, Y - 1.4 * s, 0.22 * s, 1.4 * s); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.stroke(); fill(alpha(PAL.ink, 0.3)); rect(-0.25, -0.8, 0.5, 0.8); break;
+    case 'cactus': sh(0.5); fill('#8fa478'); rect(-0.18, -1.6, 0.36, 1.6, 0.18); rect(-0.6, -1.2, 0.22, 0.6, 0.11); rect(0.38, -1.4, 0.22, 0.7, 0.11); ctx.fillRect(X - 0.6 * s, Y - 0.75 * s, 0.45 * s, 0.16 * s); ctx.fillRect(X + 0.15 * s, Y - 0.85 * s, 0.45 * s, 0.16 * s); fill(PAL.rose); disc(0, -1.62, 0.1); break;
     case 'skull': fill(PAL.cream); ctx.beginPath(); ctx.ellipse(X, Y - 0.2 * s, 0.35 * s, 0.2 * s, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 0.08 * s; ctx.beginPath(); ctx.moveTo(X - 0.3 * s, Y - 0.25 * s); ctx.quadraticCurveTo(X - 0.6 * s, Y - 0.6 * s, X - 0.45 * s, Y - 0.75 * s); ctx.moveTo(X + 0.3 * s, Y - 0.25 * s); ctx.quadraticCurveTo(X + 0.6 * s, Y - 0.6 * s, X + 0.45 * s, Y - 0.75 * s); ctx.stroke(); break;
-    case 'lizard': { const lx = X + Math.sin(t * 0.7) * 0.6 * s; fill(PAL.sage); ctx.beginPath(); ctx.ellipse(lx, Y - 0.1 * s, 0.35 * s, 0.09 * s, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.sage; ctx.lineWidth = 0.06 * s; ctx.beginPath(); ctx.moveTo(lx - 0.3 * s, Y - 0.1 * s); ctx.quadraticCurveTo(lx - 0.6 * s, Y - 0.1 * s, lx - 0.7 * s, Y - 0.25 * s); ctx.stroke(); break; }
-    case 'igloo': fill('#f4f7fa'); ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s, 1.2 * s, 0, Math.PI, 0); ctx.fill(); ctx.strokeStyle = alpha(PAL.stone2, 0.6); ctx.lineWidth = 1; for (const h of [0.4, 0.8]) { ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), 0.01, 0, 0, Math.PI); ctx.moveTo(X - 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.lineTo(X + 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.stroke(); } fill(night > 0.3 ? PAL.glassLit : alpha(PAL.ink, 0.35)); ctx.beginPath(); ctx.ellipse(X + 0.6 * s, Y, 0.4 * s, 0.5 * s, 0, Math.PI, 0); ctx.fill(); if (night > 0.3) light(X + 0.6 * s, Y - 0.3 * s, s * 1.5, PAL.emberHot, night * 0.7); break;
+    case 'lizard': { const lx = X + Math.sin(t * 0.5) * 0.5 * s; fill(PAL.sage); ctx.beginPath(); ctx.ellipse(lx, Y - 0.1 * s, 0.35 * s, 0.09 * s, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.sage; ctx.lineWidth = 0.06 * s; ctx.beginPath(); ctx.moveTo(lx - 0.3 * s, Y - 0.1 * s); ctx.quadraticCurveTo(lx - 0.6 * s, Y - 0.1 * s, lx - 0.7 * s, Y - 0.25 * s); ctx.stroke(); break; }
+    case 'igloo': sh(1.4); fill('#f4f7fa'); ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s, 1.2 * s, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); ctx.strokeStyle = alpha(PAL.stone2, 0.6); for (const h of [0.4, 0.8]) { ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), 0.01, 0, 0, Math.PI); ctx.moveTo(X - 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.lineTo(X + 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.stroke(); } fill(night > 0.3 ? PAL.glassLit : alpha(PAL.ink, 0.35)); ctx.beginPath(); ctx.ellipse(X + 0.6 * s, Y, 0.4 * s, 0.5 * s, 0, Math.PI, 0); ctx.fill(); if (night > 0.3) light(X + 0.6 * s, Y - 0.3 * s, s * 1.5, PAL.emberHot, night * 0.7); break;
     case 'fishhole': { fill(alpha(PAL.waterDeep, 0.9)); ctx.beginPath(); ctx.ellipse(X, Y, 0.45 * s, 0.14 * s, 0, 0, TAU); ctx.fill(); fill(PAL.coral); rect(-1.3, -0.95, 0.45, 0.55, 0.15); fill(PAL.skin); disc(-1.08, -1.1, 0.16); fill(PAL.cream); ctx.beginPath(); ctx.arc(X - 1.08 * s, Y - 1.16 * s, 0.17 * s, Math.PI, 0); ctx.fill(); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; const tug = Math.max(0, Math.sin(t * 0.9)) * 0.15 * s; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.8 * s); ctx.lineTo(X - 0.1 * s, Y - 1.4 * s + tug); ctx.lineTo(X, Y); ctx.stroke(); break; }
-    case 'snowman': fill('#fbfbfd'); disc(0, -0.45, 0.45); disc(0, -1.15, 0.3); fill(PAL.coral); ctx.beginPath(); ctx.moveTo(X + 0.2 * s, Y - 1.15 * s); ctx.lineTo(X + 0.5 * s, Y - 1.1 * s); ctx.lineTo(X + 0.2 * s, Y - 1.05 * s); ctx.fill(); fill(PAL.rose); ctx.fillRect(X - 0.3 * s, Y - 0.9 * s, 0.6 * s, 0.1 * s); break;
-    case 'ice': fill(alpha('#d8ecf6', 0.9)); for (const [dx, h] of [[-0.3, 1.2], [0, 1.8], [0.35, 1.0]]) { ctx.beginPath(); ctx.moveTo(X + dx * s - 0.18 * s, Y); ctx.lineTo(X + dx * s, Y - h * s); ctx.lineTo(X + dx * s + 0.18 * s, Y); ctx.fill(); } break;
-    case 'sled': fill(PAL.coral); rect(-0.8, -0.6, 1.6, 0.35, 0.08); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.1 * s); ctx.lineTo(X + 0.9 * s, Y - 0.1 * s); ctx.quadraticCurveTo(X + 1.2 * s, Y - 0.1 * s, X + 1.1 * s, Y - 0.5 * s); ctx.stroke(); fill(PAL.wood2); rect(-0.5, -1.0, 0.5, 0.4, 0.06); break;
-    case 'totem': fill(PAL.wood); rect(-0.3, -2.6, 0.6, 2.6, 0.05); for (const [y, c] of [[-2.5, PAL.teal], [-1.7, PAL.coral], [-0.9, PAL.mustard]]) { fill(c); rect(-0.35, y, 0.7, 0.18); fill(PAL.ink); disc(-0.12, y + 0.45, 0.06); disc(0.12, y + 0.45, 0.06); } fill(PAL.wood2); rect(-0.8, -2.2, 0.5, 0.2); rect(0.3, -2.2, 0.5, 0.2); break;
-    case 'seal': { const b = Math.sin(t * 1.5) * 0.05 * s; fill(PAL.stone2); ctx.beginPath(); ctx.ellipse(X, Y - 0.25 * s, 0.6 * s, 0.25 * s, -0.15, 0, TAU); ctx.fill(); disc(0.55, -0.55 + b / s, 0.2); fill(PAL.ink); disc(0.62, -0.6 + b / s, 0.035); break; }
+    case 'snowman': sh(0.5); fill('#fbfbfd'); disc(0, -0.45, 0.45); disc(0, -1.15, 0.3); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(X, Y - 0.45 * s, 0.45 * s, 0, TAU); ctx.stroke(); fill(PAL.coral); ctx.beginPath(); ctx.moveTo(X + 0.2 * s, Y - 1.15 * s); ctx.lineTo(X + 0.5 * s, Y - 1.1 * s); ctx.lineTo(X + 0.2 * s, Y - 1.05 * s); ctx.fill(); fill(PAL.rose); ctx.fillRect(X - 0.3 * s, Y - 0.9 * s, 0.6 * s, 0.1 * s); break;
+    case 'ice': sh(0.75); fill(alpha('#d8ecf6', 0.92)); for (const [dx, h] of [[-0.3, 1.2], [0, 1.8], [0.35, 1.0]]) { ctx.beginPath(); ctx.moveTo(X + dx * s - 0.18 * s, Y); ctx.lineTo(X + dx * s, Y - h * s); ctx.lineTo(X + dx * s + 0.18 * s, Y); ctx.closePath(); ctx.fill(); ctx.strokeStyle = alpha('#9db6ca', 0.5); ctx.lineWidth = 1; ctx.stroke(); } break;
+    case 'sled': sh(1.0); fill(PAL.coral); rect(-0.8, -0.6, 1.6, 0.35, 0.08); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.8 * s, Y - 0.6 * s, 1.6 * s, 0.35 * s); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.1 * s); ctx.lineTo(X + 0.9 * s, Y - 0.1 * s); ctx.quadraticCurveTo(X + 1.2 * s, Y - 0.1 * s, X + 1.1 * s, Y - 0.5 * s); ctx.stroke(); fill(PAL.wood2); rect(-0.5, -1.0, 0.5, 0.4, 0.06); break;
+    case 'totem': sh(0.6); fill(PAL.wood); rect(-0.3, -2.6, 0.6, 2.6, 0.05); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.3 * s, Y - 2.6 * s, 0.6 * s, 2.6 * s); for (const [y, c] of [[-2.5, PAL.teal], [-1.7, PAL.coral], [-0.9, PAL.mustard]]) { fill(c); rect(-0.35, y, 0.7, 0.18); fill(PAL.ink); disc(-0.12, y + 0.45, 0.06); disc(0.12, y + 0.45, 0.06); } fill(PAL.wood2); rect(-0.8, -2.2, 0.5, 0.2); rect(0.3, -2.2, 0.5, 0.2); break;
+    case 'seal': { const b = Math.sin(t * 1.1) * 0.04 * s; sh(0.65); fill(PAL.stone2); ctx.beginPath(); ctx.ellipse(X, Y - 0.25 * s, 0.6 * s, 0.25 * s, -0.15, 0, TAU); ctx.fill(); disc(0.55, -0.55 + b / s, 0.2); fill(PAL.ink); disc(0.62, -0.6 + b / s, 0.035); break; }
   }
 }
 function A_banner(ctx, x, y, s, t, col) {

@@ -6,7 +6,7 @@
 //    the screen, a paper plane brings a letter, a tourist takes your picture
 // Nothing here touches the economy and nothing depends on what the computer is doing.
 import { cam, P, Pc, onScreenX, foregroundY } from './cam.js';
-import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER } from './world.js';
+import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen } from './util.js';
 import { t as tr, tl, nameOf, lang } from './i18n.js';
@@ -341,6 +341,136 @@ function drawTinPupAt(ctx, x, y, s, t, f, moving, sitting) {
   ctx.beginPath(); ctx.ellipse(kx - 0.12 * s * c, ky - 0.24 * s, 0.11 * s * Math.abs(c) + 0.5, 0.07 * s, 0, 0, TAU); ctx.ellipse(kx + 0.12 * s * c, ky - 0.24 * s, 0.11 * s * Math.abs(c) + 0.5, 0.07 * s, 0, 0, TAU); ctx.stroke();
 }
 
+// ---- 10 new original visitors ----
+function drawPainter(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 3;
+  A.drawPerson(ctx, x - f * 0.45 * s, y, s, p, t);
+  if (!v.moving) {
+    const ex = x + f * 0.45 * s;
+    line(ctx, [[ex, y - 1.3 * s], [ex - 0.28 * s, y]], PAL.wood2, 0.07 * s);
+    line(ctx, [[ex, y - 1.3 * s], [ex + 0.28 * s, y]], PAL.wood2, 0.07 * s);
+    ctx.fillStyle = PAL.cream; rr(ctx, ex - 0.34 * s, y - 1.15 * s, 0.68 * s, 0.55 * s, 0.04 * s);
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, 0.05 * s); ctx.stroke();
+    ctx.fillStyle = PAL.teal; circ(ctx, ex - 0.1 * s, y - 0.85 * s, 0.12 * s);
+    ctx.fillStyle = PAL.rose; circ(ctx, ex + 0.12 * s, y - 0.92 * s, 0.09 * s);
+  }
+}
+function drawBotanist(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 3;
+  A.drawPerson(ctx, x, y, s, p, t);
+  const tx = x + f * 0.55 * s, ty = y - (1.05 + Math.sin(t * 2) * 0.07) * s;
+  ctx.fillStyle = alpha(PAL.sky, 0.35); circ(ctx, tx, ty, 0.26 * s);
+  ctx.strokeStyle = alpha(PAL.cream, 0.85); ctx.lineWidth = Math.max(1, 0.04 * s); ctx.stroke();
+  ctx.fillStyle = PAL.moss; circ(ctx, tx, ty + 0.08 * s, 0.12 * s);
+  ctx.fillStyle = PAL.blossom; circ(ctx, tx + 0.06 * s, ty - 0.04 * s, 0.06 * s);
+}
+function drawHorologist(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 2.8;
+  A.drawPerson(ctx, x - f * 0.4 * s, y, s, p, t);
+  const wx = x + f * 0.45 * s, wy = y - 0.72 * s;
+  wheel(ctx, wx - 0.22 * s, y - 0.22 * s, 0.22 * s, v.x * 2);
+  wheel(ctx, wx + 0.22 * s, y - 0.22 * s, 0.22 * s, v.x * 2);
+  ctx.fillStyle = PAL.gold; circ(ctx, wx, wy, 0.34 * s);
+  ctx.fillStyle = PAL.cream; circ(ctx, wx, wy, 0.26 * s);
+  const a = t * 1.8;
+  line(ctx, [[wx, wy], [wx + Math.cos(a) * 0.19 * s, wy + Math.sin(a) * 0.19 * s]], PAL.ink, 0.04 * s);
+}
+function drawTeaMonk(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 2.5;
+  A.drawPerson(ctx, x, y, s, p, t);
+  // conical woven bamboo hat + dangling kettle
+  const hy = y - 1.24 * s;
+  ctx.fillStyle = PAL.wheat; ctx.beginPath(); ctx.moveTo(x - 0.42 * s, hy + 0.08 * s); ctx.lineTo(x, hy - 0.26 * s); ctx.lineTo(x + 0.42 * s, hy + 0.08 * s); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PAL.coral; circ(ctx, x + f * 0.35 * s, y - 0.62 * s, 0.14 * s);
+  for (let i = 0; i < 2; i++) {
+    const u = (t * 0.6 + i * 0.5) % 1;
+    ctx.fillStyle = alpha(PAL.cream, (1 - u) * 0.6); circ(ctx, x + f * 0.35 * s, y - (0.8 + u * 0.5) * s, (0.05 + u * 0.06) * s);
+  }
+}
+function drawVinylFox(ctx, x, y, s, t, v) {
+  const f = v.face, bob = Math.sin(t * 5) * 0.04 * s;
+  shadow(ctx, x, y, s * 0.65);
+  // bushy fox tail
+  ctx.fillStyle = PAL.coral; ell(ctx, x - f * 0.35 * s, y - 0.42 * s + bob, 0.32 * s, 0.14 * s, f * 0.5);
+  ctx.fillStyle = PAL.cream; circ(ctx, x - f * 0.58 * s, y - 0.52 * s + bob, 0.09 * s);
+  // hoodie body
+  ctx.fillStyle = PAL.teal; rr(ctx, x - 0.22 * s, y - 0.85 * s + bob, 0.44 * s, 0.55 * s, 0.12 * s);
+  line(ctx, [[x - 0.1 * s, y - 0.3 * s], [x - 0.12 * s, y]], PAL.ink, 0.1 * s);
+  line(ctx, [[x + 0.1 * s, y - 0.3 * s], [x + 0.12 * s, y]], PAL.ink, 0.1 * s);
+  // fox head + headphones
+  const hx = x, hy = y - 1.05 * s + bob;
+  ctx.fillStyle = PAL.coral; circ(ctx, hx, hy, 0.22 * s);
+  ctx.beginPath(); ctx.moveTo(hx - 0.18 * s, hy - 0.1 * s); ctx.lineTo(hx - 0.24 * s, hy - 0.36 * s); ctx.lineTo(hx - 0.04 * s, hy - 0.2 * s); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx + 0.18 * s, hy - 0.1 * s); ctx.lineTo(hx + 0.24 * s, hy - 0.36 * s); ctx.lineTo(hx + 0.04 * s, hy - 0.2 * s); ctx.fill();
+  ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1.4, 0.07 * s); ctx.beginPath(); ctx.arc(hx, hy, 0.24 * s, Math.PI, 0); ctx.stroke();
+  ctx.fillStyle = PAL.gold; circ(ctx, hx - 0.22 * s, hy, 0.08 * s); circ(ctx, hx + 0.22 * s, hy, 0.08 * s);
+  // music note floating up
+  const u = (t * 0.55) % 1;
+  musicNote(ctx, x + 0.35 * s, y - (1.2 + u * 0.8) * s, 0.14 * s, alpha(PAL.lavender, 1 - u));
+}
+function drawStargazer(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 2.5;
+  A.drawPerson(ctx, x, y, s, p, t);
+  const ox = x + f * 0.55 * s, oy = y - (1.15 + Math.sin(t * 2.2) * 0.08) * s;
+  ctx.fillStyle = PAL.lavender; circ(ctx, ox, oy, 0.13 * s);
+  ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(1, 0.04 * s);
+  ctx.beginPath(); ctx.ellipse(ox, oy, 0.28 * s, 0.09 * s, -0.35, 0, TAU); ctx.stroke();
+}
+function drawBaker(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 3;
+  A.drawPerson(ctx, x - f * 0.4 * s, y, s, p, t);
+  // tall chef toque
+  ctx.fillStyle = PAL.cream; rr(ctx, x - f * 0.4 * s - 0.18 * s, y - 1.48 * s, 0.36 * s, 0.26 * s, 0.1 * s);
+  // bread basket cart
+  const cx = x + f * 0.45 * s;
+  ctx.fillStyle = PAL.wood; rr(ctx, cx - 0.36 * s, y - 0.68 * s, 0.72 * s, 0.42 * s, 0.06 * s);
+  wheel(ctx, cx - 0.2 * s, y - 0.2 * s, 0.2 * s, v.x * 2); wheel(ctx, cx + 0.2 * s, y - 0.2 * s, 0.2 * s, v.x * 2);
+  ctx.fillStyle = PAL.wheatHead; ell(ctx, cx - 0.1 * s, y - 0.72 * s, 0.18 * s, 0.1 * s); ell(ctx, cx + 0.14 * s, y - 0.72 * s, 0.16 * s, 0.09 * s);
+}
+function drawOrigamiCrane(ctx, x, y, s, t, v) {
+  const f = v.face, p = v.st.p;
+  p.facing = f; p.moving = v.moving; p.phase = v.x * 2.5;
+  A.drawPerson(ctx, x, y, s, p, t);
+  for (let i = 0; i < 3; i++) {
+    const a = t * 1.4 + i * (TAU / 3), cx = x + Math.cos(a) * 0.75 * s, cy = y - (1.2 + Math.sin(a) * 0.22) * s;
+    ctx.fillStyle = i === 0 ? PAL.cream : i === 1 ? PAL.blossom : PAL.sky;
+    ctx.beginPath(); ctx.moveTo(cx - 0.16 * s, cy); ctx.lineTo(cx, cy - 0.16 * s); ctx.lineTo(cx + 0.16 * s, cy); ctx.lineTo(cx, cy + 0.08 * s); ctx.closePath(); ctx.fill();
+  }
+}
+function drawDiver(ctx, x, y, s, t, v) {
+  const f = v.face, bob = v.moving ? Math.abs(Math.sin(t * 5)) * 0.04 * s : 0;
+  shadow(ctx, x, y, s * 0.55);
+  ctx.fillStyle = PAL.sage; rr(ctx, x - 0.24 * s, y - 0.88 * s + bob, 0.48 * s, 0.56 * s, 0.14 * s);
+  line(ctx, [[x - 0.1 * s, y - 0.32 * s], [x - 0.12 * s, y]], PAL.woodDark, 0.13 * s);
+  line(ctx, [[x + 0.1 * s, y - 0.32 * s], [x + 0.12 * s, y]], PAL.woodDark, 0.13 * s);
+  // copper diving bell helmet
+  const hx = x, hy = y - 1.08 * s + bob;
+  ctx.fillStyle = mixHex(PAL.ember, PAL.gold, 0.45); circ(ctx, hx, hy, 0.26 * s);
+  ctx.fillStyle = PAL.glassLit || PAL.sky; circ(ctx, hx + f * 0.08 * s, hy, 0.13 * s);
+  for (let i = 0; i < 2; i++) {
+    const u = (t * 0.5 + i * 0.5) % 1;
+    ctx.strokeStyle = alpha(PAL.cream, 1 - u); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(hx + Math.sin(t * 3 + i) * 0.1 * s, hy - (0.3 + u * 0.7) * s, (0.04 + u * 0.05) * s, 0, TAU); ctx.stroke();
+  }
+}
+function drawDroidCat(ctx, x, y, s, t, v) {
+  const hover = Math.sin(t * 3.5) * 0.08 * s;
+  shadow(ctx, x, y, s * 0.45, 0.14);
+  const cy = y - 0.72 * s + hover;
+  ctx.fillStyle = PAL.mint || PAL.sage; rr(ctx, x - 0.28 * s, cy - 0.28 * s, 0.56 * s, 0.48 * s, 0.18 * s);
+  ctx.beginPath(); ctx.moveTo(x - 0.22 * s, cy - 0.24 * s); ctx.lineTo(x - 0.28 * s, cy - 0.46 * s); ctx.lineTo(x - 0.06 * s, cy - 0.28 * s); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 0.22 * s, cy - 0.24 * s); ctx.lineTo(x + 0.28 * s, cy - 0.46 * s); ctx.lineTo(x + 0.06 * s, cy - 0.28 * s); ctx.fill();
+  ctx.fillStyle = PAL.ink; rr(ctx, x - 0.18 * s, cy - 0.16 * s, 0.36 * s, 0.2 * s, 0.06 * s);
+  ctx.fillStyle = PAL.core; circ(ctx, x - 0.08 * s, cy - 0.06 * s, 0.035 * s); circ(ctx, x + 0.08 * s, cy - 0.06 * s, 0.035 * s);
+  if (v.st.greeted) { ctx.fillStyle = PAL.rose; heartPath(ctx, x, cy - 0.55 * s, 0.12 * s); ctx.fill(); }
+}
+
 // walk in from beyond the gate, linger, and walk back out
 function roadTrip(v, a, b, c, i = 0.28, o = 0.74, dz = -0.25) {
   const u = v.u;
@@ -411,11 +541,43 @@ export const GUESTS = [
     init: (v) => { const c = lifeDebug.cat; v.st.stop = clamp(c.x + 0.9, 6, 60); },
     path: (v) => roadTrip(v, -4, v.st.stop, -4, 0.35, 0.8, -0.35),
     draw: (ctx, x, y, s, t, v) => drawTinPupAt(ctx, x, y, s * 0.95, t, v.face, v.moving, !v.moving) },
+  { k: 'painter', era: 'modern', dur: 160, road: true, box: [1.1, 1.8], when: dayTime,
+    init: (v) => { v.st.p = person({ cloth: 'peach', cloth2: 'cream', hat: 'kerchief', capc: 'coral', seed: 101, skin: PAL.skin }); },
+    path: (v) => roadTrip(v, -5, 19.5, -5, 0.26, 0.74, -0.35), draw: drawPainter },
+  { k: 'botanist', era: 'fantasy', dur: 165, road: true, box: [1.0, 1.8], when: () => S.weather.rain < 0.4,
+    init: (v) => { v.st.p = person({ cloth: 'sage', cloth2: 'cream', hat: 'hood', seed: 102, skin: PAL.skin2 }); },
+    path: (v) => roadTrip(v, -4, 15.2, -4, 0.28, 0.72, 0.25), draw: drawBotanist },
+  { k: 'horologist', era: 'retro', dur: 155, road: true, box: [1.1, 1.8], when: () => true,
+    init: (v) => { v.st.p = person({ cloth: 'plum', cloth2: 'gold', hat: 'cap', capc: 'stone2', seed: 103, hair: '#b8aa9f', skin: PAL.skin }); },
+    path: (v) => roadTrip(v, -5, 29.4, -5, 0.27, 0.73, 0.15), draw: drawHorologist },
+  { k: 'teaMonk', era: 'fantasy', dur: 160, road: true, box: [0.9, 1.9], when: () => daylight() > 0.35,
+    init: (v) => { v.st.p = person({ cloth: 'cream', cloth2: 'wood2', hat: 'none', seed: 104, skin: PAL.skin3 }); },
+    path: (v) => roadTrip(v, -4, 24.5, -4, 0.28, 0.72, -0.3), draw: drawTeaMonk },
+  { k: 'vinylFox', era: 'retro', dur: 155, road: true, box: [0.9, 1.7], when: () => true,
+    path: (v) => roadTrip(v, -4, 33.2, -4, 0.25, 0.75, 0.2), draw: drawVinylFox },
+  { k: 'stargazer', era: 'scifi', dur: 165, road: true, box: [1.0, 1.8], when: () => isNight() || S.day > 0.65,
+    init: (v) => { v.st.p = person({ cloth: 'lavender', cloth2: 'gold', hat: 'hood', seed: 106, skin: PAL.skin }); },
+    path: (v) => roadTrip(v, -5, 21.8, -5, 0.28, 0.74, -0.35), draw: drawStargazer, glow: PAL.lavender },
+  { k: 'baker', era: 'modern', dur: 160, road: true, box: [1.1, 1.9], when: dayTime,
+    init: (v) => { v.st.p = person({ cloth: 'cream', cloth2: 'rose', hat: 'none', seed: 107, skin: PAL.skin2 }); },
+    path: (v) => roadTrip(v, -5, 26.8, -5, 0.26, 0.74, 0.22), draw: drawBaker },
+  { k: 'origamiCrane', era: 'fantasy', dur: 165, road: true, box: [1.2, 1.8], when: () => true,
+    init: (v) => { v.st.p = person({ cloth: 'rose', cloth2: 'cream', hat: 'kerchief', capc: 'teal', seed: 108, skin: PAL.skin }); },
+    path: (v) => roadTrip(v, -4, 17.8, -4, 0.28, 0.72, -0.3), draw: drawOrigamiCrane },
+  { k: 'diver', era: 'retro', dur: 150, road: true, box: [0.9, 1.7], when: () => true,
+    path: (v) => roadTrip(v, -4, 11.2, -4, 0.26, 0.74, -0.45), draw: drawDiver },
+  { k: 'droidCat', era: 'scifi', dur: 150, road: true, box: [0.8, 1.6], when: () => true,
+    path: (v) => roadTrip(v, -4, 35.4, -4, 0.24, 0.76, -0.2), draw: drawDroidCat, glow: PAL.core },
 ];
 export const GUEST_KEYS = GUESTS.map((g) => g.k);
 const E = Object.fromEntries(GUESTS.map((g) => [g.k, g]));
 // each visitor leaves one keepsake (shown in the kingdom from then on)
-export const KEEPS = { pixelKnight: 'pixelFlag', icecream: 'parasol', tuktuk: 'garland', saucer: 'cropCircle', astronaut: 'astroFlag', mecha: 'mechaTree', bard: 'bandstand', mimic: 'mimic', teapot: 'teacup', scooter: 'snowglobe', serpent: 'lilyLamps', tinPup: 'tinPup' };
+export const KEEPS = {
+  pixelKnight: 'pixelFlag', icecream: 'parasol', tuktuk: 'garland', saucer: 'cropCircle', astronaut: 'astroFlag', mecha: 'mechaTree',
+  bard: 'bandstand', mimic: 'mimic', teapot: 'teacup', scooter: 'snowglobe', serpent: 'lilyLamps', tinPup: 'tinPup',
+  painter: 'easel', botanist: 'terrarium', horologist: 'clockpost', teaMonk: 'teaPavilion', vinylFox: 'jukebox',
+  stargazer: 'orrery', baker: 'breadOven', origamiCrane: 'craneTree', diver: 'anchorBell', droidCat: 'chargePad',
+};
 export const eraOfDay = () => ERAS[Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000) % 4];
 
 // ------------------------------------------------------------------ guest records (saved)
@@ -479,6 +641,8 @@ export function greet(k) {
   if (V.cur && V.cur.k === k) {
     V.cur.st.greeted = 1;
     if (k === 'mimic') V.cur.st.happy = 3;
+    // gentle celebratory shimmer around the greeted friend
+    burst(V.cur.x, V.cur.z, 1.2 + (V.cur.y || 0), 7, 'magic', PAL.gold);
     // a greeted visitor lingers a little longer
     if (!V.cur.st.stay) { V.cur.st.stay = 1; V.cur.dur *= 1.15; V.cur.u /= 1.15; }
   }
@@ -488,10 +652,12 @@ export function greet(k) {
 }
 
 // ------------------------------------------------------------------ keepsakes in the kingdom
-// fixed homes, cleared of scenery at start-up so nothing overlaps them
+// fixed homes, cleared of scenery at start-up so nothing overlaps them (kept safely on dry land <= 3.1)
 const SPOT = {
-  pixelFlag: [80.4, 4.3], parasol: [32.2, 1.55], astroFlag: [85.6, -1.9], mechaTree: [8.2, 4.4], bandstand: [12.6, -1.25],
+  pixelFlag: [80.4, 2.9], parasol: [32.2, 1.55], astroFlag: [85.6, -1.9], mechaTree: [8.2, 3.0], bandstand: [12.6, -1.25],
   mimic: [19.7, 1.45], teacup: [54.2, 1.4], snowglobe: [9.4, 1.7], tinPup: [27.5, -0.95],
+  easel: [16.2, 1.5], terrarium: [13.8, 2.6], clockpost: [29.8, 1.4], teaPavilion: [24.2, -1.7], jukebox: [33.8, 1.4],
+  orrery: [22.2, 2.7], breadOven: [26.0, 1.7], craneTree: [17.8, -1.9], anchorBell: [10.8, -2.5], chargePad: [35.6, -1.3],
 };
 export const STATUE_SPOTS = [[17.6, -6.0], [20.0, -6.0], [22.4, -6.0], [24.8, -6.0], [27.2, -6.0], [29.6, -6.0]];
 export function initGuests() {
@@ -559,6 +725,57 @@ function drawKeepsake(id, ctx, x, y, s, t, night, light) {
     ctx.restore();
     ctx.strokeStyle = alpha('#ffffff', 0.8); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
     ctx.fillStyle = alpha('#ffffff', 0.55); ell(ctx, cx - r * 0.4, cy - r * 0.45, r * 0.18, r * 0.1, -0.6);
+  } else if (id === 'easel') {
+    line(ctx, [[x, y - 1.3 * s], [x - 0.3 * s, y]], PAL.wood2, 0.08 * s);
+    line(ctx, [[x, y - 1.3 * s], [x + 0.3 * s, y]], PAL.wood2, 0.08 * s);
+    ctx.fillStyle = PAL.cream; rr(ctx, x - 0.35 * s, y - 1.15 * s, 0.7 * s, 0.55 * s, 0.04 * s);
+    ctx.fillStyle = PAL.sky; rr(ctx, x - 0.28 * s, y - 1.08 * s, 0.56 * s, 0.3 * s, 0.02 * s);
+    ctx.fillStyle = PAL.sage; rr(ctx, x - 0.28 * s, y - 0.82 * s, 0.56 * s, 0.15 * s, 0.02 * s);
+  } else if (id === 'terrarium') {
+    ctx.fillStyle = PAL.wood; rr(ctx, x - 0.32 * s, y - 0.25 * s, 0.64 * s, 0.25 * s, 0.06 * s);
+    ctx.fillStyle = alpha(PAL.sky, 0.45); circ(ctx, x, y - 0.7 * s, 0.45 * s);
+    ctx.fillStyle = PAL.moss; ell(ctx, x, y - 0.46 * s, 0.36 * s, 0.12 * s);
+    ctx.fillStyle = PAL.blossom; circ(ctx, x - 0.1 * s, y - 0.7 * s, 0.09 * s); circ(ctx, x + 0.12 * s, y - 0.65 * s, 0.07 * s);
+    if (night > 0.3) light(x, y - 0.7 * s, s * 1.4, PAL.sage, night * 0.4);
+  } else if (id === 'clockpost') {
+    ctx.fillStyle = PAL.ink; ctx.fillRect(x - 0.06 * s, y - 1.4 * s, 0.12 * s, 1.4 * s);
+    ctx.fillStyle = PAL.gold; circ(ctx, x, y - 1.65 * s, 0.36 * s);
+    ctx.fillStyle = PAL.cream; circ(ctx, x, y - 1.65 * s, 0.27 * s);
+    const a = t * 0.8; line(ctx, [[x, y - 1.65 * s], [x + Math.cos(a) * 0.18 * s, y - 1.65 * s + Math.sin(a) * 0.18 * s]], PAL.ink, 0.04 * s);
+  } else if (id === 'teaPavilion') {
+    ctx.fillStyle = PAL.wood; ctx.fillRect(x - 0.45 * s, y - 0.4 * s, 0.9 * s, 0.4 * s);
+    ctx.fillStyle = PAL.coral; circ(ctx, x, y - 0.54 * s, 0.16 * s);
+    for (let i = 0; i < 2; i++) { const u = (t * 0.45 + i * 0.5) % 1; ctx.fillStyle = alpha(PAL.cream, (1 - u) * 0.5); circ(ctx, x, y - (0.75 + u * 0.5) * s, 0.07 * s); }
+  } else if (id === 'jukebox') {
+    ctx.fillStyle = PAL.teal; rr(ctx, x - 0.36 * s, y - 1.15 * s, 0.72 * s, 1.15 * s, [0.36 * s, 0.36 * s, 0.06 * s, 0.06 * s]);
+    ctx.fillStyle = PAL.gold; rr(ctx, x - 0.22 * s, y - 0.95 * s, 0.44 * s, 0.42 * s, 0.2 * s);
+    const u = (t * 0.5) % 1; musicNote(ctx, x + 0.3 * s, y - (1.0 + u * 0.7) * s, 0.12 * s, alpha(PAL.lavender, 1 - u));
+  } else if (id === 'orrery') {
+    ctx.fillStyle = PAL.stone2; ctx.fillRect(x - 0.1 * s, y - 0.75 * s, 0.2 * s, 0.75 * s);
+    ctx.fillStyle = PAL.gold; circ(ctx, x, y - 0.95 * s, 0.14 * s);
+    const px = x + Math.cos(t * 1.1) * 0.42 * s, py = y - 0.95 * s + Math.sin(t * 1.1) * 0.14 * s;
+    ctx.strokeStyle = alpha(PAL.gold, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, y - 0.95 * s, 0.42 * s, 0.14 * s, 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = PAL.sky; circ(ctx, px, py, 0.08 * s);
+  } else if (id === 'breadOven') {
+    ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.arc(x, y - 0.1 * s, 0.55 * s, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.arc(x, y - 0.1 * s, 0.25 * s, Math.PI, 0); ctx.fill();
+    if (night > 0.2) light(x, y - 0.25 * s, s * 1.4, PAL.emberHot, 0.45);
+  } else if (id === 'craneTree') {
+    line(ctx, [[x, y], [x, y - 1.35 * s]], PAL.wood2, 0.09 * s);
+    line(ctx, [[x - 0.45 * s, y - 1.1 * s], [x + 0.45 * s, y - 1.1 * s]], PAL.wood2, 0.06 * s);
+    for (const [dx, c] of [[-0.4, PAL.cream], [0, PAL.blossom], [0.4, PAL.sky]]) {
+      const yy = y - 0.85 * s + Math.sin(t * 1.6 + dx * 4) * 0.05 * s;
+      ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x + dx * s - 0.12 * s, yy); ctx.lineTo(x + dx * s, yy - 0.14 * s); ctx.lineTo(x + dx * s + 0.12 * s, yy); ctx.closePath(); ctx.fill();
+    }
+  } else if (id === 'anchorBell') {
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, 0.08 * s);
+    ctx.beginPath(); ctx.moveTo(x - 0.35 * s, y); ctx.lineTo(x - 0.35 * s, y - 1.3 * s); ctx.lineTo(x + 0.35 * s, y - 1.3 * s); ctx.lineTo(x + 0.35 * s, y); ctx.stroke();
+    ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.arc(x, y - 0.9 * s, 0.22 * s, Math.PI, 0); ctx.lineTo(x + 0.26 * s, y - 0.65 * s); ctx.lineTo(x - 0.26 * s, y - 0.65 * s); ctx.closePath(); ctx.fill();
+  } else if (id === 'chargePad') {
+    ctx.fillStyle = PAL.stone2; ell(ctx, x, y - 0.08 * s, 0.55 * s, 0.16 * s);
+    ctx.strokeStyle = alpha(PAL.core, 0.5 + 0.4 * Math.sin(t * 2.5)); ctx.lineWidth = Math.max(1.5, 0.08 * s);
+    ctx.beginPath(); ctx.ellipse(x, y - 0.12 * s, 0.38 * s, 0.1 * s, 0, 0, TAU); ctx.stroke();
+    if (night > 0.2) light(x, y - 0.15 * s, s * 1.2, PAL.core, 0.45);
   }
 }
 const STILL = { u: 0.5, face: 1, moving: false, st: {} };
@@ -621,7 +838,8 @@ export function collectGuests({ add, light, hit }, t, night) {
       if (onScreenX(x)) add(x, z, (ctx) => { const q = Pc(x, z, 0); drawTinPupAt(ctx, q[0], q[1], cam.ks * 0.85, t, -1, false, true); hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id)); });
       continue;
     }
-    const [x, z] = SPOT[id];
+    const [sx0, sz0] = SPOT[id];
+    const x = sx0, z = cam.view === 'top' && sz0 > 3.8 ? 3.5 : sz0;
     if (!onScreenX(x)) continue;
     add(x, z, (ctx) => {
       const q = Pc(x, z, 0);
@@ -671,7 +889,12 @@ function drawSerpentPortrait(ctx, s, t) {
   ctx.fillStyle = PAL.ink; circ(ctx, -1.85 * s, -0.95 * s, 0.04 * s);
 }
 // portrait/statue canvas: hU units tall, drawn at 20 px per unit
-const FIG = { pixelKnight: [2.2, 2.6], icecream: [4.4, 3.6], tuktuk: [3.4, 2.8], saucer: [3.4, 2.0, 1.4], astronaut: [3.2, 2.6], mecha: [8.4, 9.4], bard: [1.8, 2.6], mimic: [1.8, 1.5], teapot: [3.4, 3.0, 0.2], scooter: [2.6, 2.2], serpent: [4.4, 1.6], tinPup: [1.6, 1.3] };
+const FIG = {
+  pixelKnight: [2.2, 2.6], icecream: [4.4, 3.6], tuktuk: [3.4, 2.8], saucer: [3.4, 2.0, 1.4], astronaut: [3.2, 2.6], mecha: [8.4, 9.4],
+  bard: [1.8, 2.6], mimic: [1.8, 1.5], teapot: [3.4, 3.0, 0.2], scooter: [2.6, 2.2], serpent: [4.4, 1.6], tinPup: [1.6, 1.3],
+  painter: [2.4, 2.2], botanist: [2.2, 2.2], horologist: [2.4, 2.2], teaMonk: [2.0, 2.2], vinylFox: [2.0, 2.2],
+  stargazer: [2.2, 2.2], baker: [2.4, 2.3], origamiCrane: [2.4, 2.2], diver: [1.8, 2.0], droidCat: [1.6, 1.8],
+};
 export function portrait(k, mode = 'color') {
   const key = k + mode + themeGen;
   if (statueCache.has(key)) return statueCache.get(key);

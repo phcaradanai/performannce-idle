@@ -10,7 +10,12 @@ import { updateLife, lifeDebug } from './moments.js';
 import './realms-text.js';
 import './living-text.js';
 import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
+import { setArtModeHook } from './watercolor.js';
+import './cosmetics-text.js';
+import { setCosmeticsHook } from './cosmetics.js';
 import { splitFor, setPane, drawPane } from './adventure.js';
+import { applyQaAdventure } from './adventure-rpg.js';
+import { updateSkyEvents, skyEventDebug } from './sky-events.js';
 import { updateRifts, applyLook, setTravelHook, summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS } from './rifts.js';
 import './guests-text.js';
 import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest } from './guests.js';
@@ -149,12 +154,14 @@ const STAGE = { w: 0, h: 0, dpr: 1, vertical: false };
 let splitKey = '', split = null;
 function fitKingdom(force) {
   if (!STAGE.w) return;
-  split = edge === 'showcase' ? null : splitFor(STAGE.w, STAGE.h, STAGE.vertical);
+  split = splitFor(STAGE.w, STAGE.h, STAGE.vertical, edge === 'showcase');
   const kw = split ? split.kw : STAGE.w, kh = split ? split.kh : STAGE.h;
   const key = [edge, kw, kh, STAGE.dpr].join('|');
   setPane(split && split.pane);
   const pr = split && !split.pane.v ? split.pane.w + 'px' : '0px';
+  const pb = split && split.pane.v ? split.pane.h + 'px' : '0px';
   if (pr !== STAGE.pr) { STAGE.pr = pr; stage.style.setProperty('--pane-r', pr); }
+  if (pb !== STAGE.pb) { STAGE.pb = pb; stage.style.setProperty('--pane-b', pb); }
   if (!force && key === splitKey) return;
   splitKey = key;
   configure(STAGE.vertical ? 'top' : 'side', kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right');
@@ -321,6 +328,8 @@ W.setSeasonHook((sn) => { applyLook(); clearSprites(); invalidateStatic(); });
 setTravelHook(() => { clearSprites(); invalidateStatic(); });
 // a grand work finished, restyled or put away: the road lives in the cached ground
 setWorksHook(() => { invalidateStatic(); UI.refreshAlmanac?.(); });
+setArtModeHook(() => { clearSprites(); invalidateStatic(); });
+setCosmeticsHook(() => { clearSprites(); invalidateStatic(); });
 applyLook(); clearSprites(); invalidateStatic();
 connectLive();
 applyLayout(false);
@@ -338,6 +347,28 @@ if (!back) {
 }
 setTimeout(() => intro.isConnected && intro.remove(), 5000);
 if (cam.showcase) { cam.camX = 85; cam.targetX = 40; }
+const qaParam = params.get('qa');
+if (qaParam) {
+  setTimeout(() => {
+    const entries = qaParam.split(',').map((p) => { const i = p.indexOf(':'); return i >= 0 ? [p.slice(0, i), p.slice(i + 1)] : [p, '']; });
+    let qaDest = null, qaStage = null, qaTab = null;
+    for (const [k, v] of entries) {
+      if (k === 'lang' && v) setLang(v);
+      if (k === 'loc' && LOC_KEYS.includes(v)) { (W.S.locs ||= {})[v] = 1; travel(v, true); }
+      if (k === 'day' && Number.isFinite(+v)) W.S.day = clamp(+v, 0, 1);
+    }
+    for (const [k, v] of entries) {
+      if (k === 'guest' && v) guestDebug.start(v);
+      if (k === 'cameo' && v) wonderDebug.start(v);
+      if (k === 'event' && v) skyEventDebug.start(v);
+      if (k === 'exp' && v) qaDest = v;
+      if (k === 'stage' && v) qaStage = v;
+      if (k === 'tab' && v) qaTab = v;
+    }
+    if (qaDest || qaStage) { applyQaAdventure(qaDest || 'ocean', qaStage); fitKingdom(true); }
+    if (qaTab) { UI.showTab(qaTab); UI.toggleAlmanac(true); }
+  }, 450);
+}
 
 // ------------------------------------------------------------------ loop
 let perfN = 0;
@@ -345,7 +376,7 @@ let lastTick = performance.now(), nextTick = lastTick, timer;
 let hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = lastTick;
 function step(dt) {
   const n = UI.settings.speed;
-  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateGuests(dt); updateRifts(dt); }
+  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt); }
   updateWorks(dt);
 }
 function targetFps() {

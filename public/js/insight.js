@@ -314,6 +314,10 @@ function evEffect([, kind, a, b]) {
 
 // ------------------------------------------------------------------ the Warden's Lens (readings pinned to the scenery)
 export const lens = { on: (() => { try { return localStorage.getItem('coreDefender.lens') === '1'; } catch (_) { return false; } })(), peekUntil: 0, hover: false };
-export function setLens(on) { lens.on = on; try { localStorage.setItem('coreDefender.lens', on ? '1' : '0'); } catch (_) {} }
+export function setLens(on) {
+  lens.on = on;
+  if (!on) { lens.peekUntil = 0; lens.hover = false; }
+  try { localStorage.setItem('coreDefender.lens', on ? '1' : '0'); } catch (_) {}
+}
 export const lensWanted = () => lens.on || lens.hover || performance.now() < lens.peekUntil;
 export function peekLens(sec = 10) { lens.peekUntil = performance.now() + sec * 1000; }

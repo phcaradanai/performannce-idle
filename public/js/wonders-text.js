@@ -19,7 +19,17 @@ const worlds = {
   boltRunner: ['The Emberbolt', 'A runner in scarlet and copper flashed across the grass with lightning at their heels.', 'นักวิ่งสายฟ้าเพลิง', 'นักวิ่งชุดแดงทองแดงพุ่งข้ามทุ่ง มีสายฟ้าแลบตามส้นเท้า'],
   whirlybird: ['The Sky Gazette', 'A news helicopter skimmed above the rooftops, its little beacon blinking.', 'เฮลิคอปเตอร์ข่าวฟ้า', 'เฮลิคอปเตอร์ข่าวบินผ่านเหนือหลังคาบ้านพร้อมไฟดวงเล็กกะพริบ'],
   saucer: ['The Mint Moon Saucer', 'A silver saucer glided overhead and cast a brief mint-green beam.', 'จานบินจันทร์สีมินต์', 'จานบินสีเงินลอยข้ามฟ้าและฉายลำแสงเขียวมินต์ชั่วครู่'],
-  sundiver: ['The Sundiver', 'A caped flier streaked across the sky, trailing a wash of amber light.', 'นักเหินฟ้าสุริยัน', 'นักเหินฟ้าสวมผ้าคลุมพุ่งข้ามฟ้า ทิ้งริ้วแสงสีอำพัน'],
+  sundiver: ['The Sundiver', 'A caped flier streaked across the sky, trailing a wash of amber light.', 'นักเหินฟ้าสุริยัน', 'นักเหินฟ้าคลุมผ้าลู่ลมพุ่งข้ามขอบฟ้า ทิ้งริ้วแสงสีอำพันตามหลัง'],
+  steamTrain: ['The Meadow Steamliner', 'A sage-green locomotive chuffed across the clover belt, trailing soft puffs of steam.', 'รถไฟไอน้ำชมทุ่ง', 'หัวรถจักรสีเขียวเซจพ่นไอน้ำขาวฟุ้งแล่นฉึกฉักเลียบทุ่งหญ้า'],
+  noodleCart: ['The Midnight Broth Cart', 'Warm lantern light and fragrant noodle steam drifted along the quiet lane.', 'รถเข็นบะหมี่โคมอุ่น', 'แสงตะเกียงอบอุ่นและกลิ่นน้ำซุปหอมกรุ่นลอยอวลไปตามทางเดินริมทุ่ง'],
+  pennyFarthing: ['The High-Wheel Gent', 'A top-hatted cyclist coasted by on an absurdly tall brass-spoked wheel.', 'คุณชายจักรยานล้อโต', 'สุภาพบุรุษหมวกทรงสูงปั่นจักรยานล้อใหญ่ซี่ทองเหลืองผ่านเมืองไปอย่างสง่า'],
+  catBus: ['The Tabby Express', 'A twelve-pawed marmalade cat-carriage bounded past with warm golden windows.', 'รถด่วนลายเสือส้ม', 'รถแมวส้มสิบสองขาหน้าต่างส่องแสงอุ่นกระโจนผ่านชายทุ่งไปอย่างร่าเริง'],
+  broomWitch: ['The Herb Witch’s Errand', 'A lavender-caped broom rider skimmed the clouds with a swaying lantern.', 'แม่มดสมุนไพรยามเย็น', 'แม่มดผ้าคลุมลาเวนเดอร์ขี่ไม้กวาดห้อยตะเกียงโฉบผ่านแนวเมฆไปอย่างคล่องแคล่ว'],
+  paperBoat: ['The Cloud Armada', 'Three folded paper boats sailed effortlessly across the high breeze.', 'ขบวนเรือกระดาษลอยฟ้า', 'เรือพับกระดาษสามลำแล่นใบลอยล่องตามสายลมบนท้องฟ้าได้อย่างน่าอัศจรรย์'],
+  kiteDragon: ['The Silk Kite Dragon', 'A crimson-and-gold silk dragon danced down wind ribbons above the roofs.', 'ว่าวมังกรผ้าไหม', 'มังกรผ้าไหมสีแดงทองเริงระบำไปกับสายลมเหนือหลังคาหมู่บ้าน'],
+  clockworkOwl: ['The Brass Nightwatch', 'A ticking clockwork owl beat golden wings overhead to wind the dusk stars.', 'นกฮูกกลไกทองเหลือง', 'นกฮูกไขลานปีกทองเหลืองกระพือปีกดังกิ๊กกั๊กข้ามฟ้าในยามสนธยา'],
+  fireflyWhale: ['The Sky-Lantern Whale', 'A gentle cerulean whale drifted through high mist carrying four warm lanterns.', 'วาฬโคมหิ่งห้อย', 'วาฬสีฟ้าครามแหวกว่ายม่านเมฆอย่างเชื่องช้าพร้อมดวงไฟหิ่งห้อยสี่ดวง'],
+  moonRabbit: ['The Mooncake Voyager', 'A snow-white rabbit rode a crescent skiff across the quiet sky.', 'กระต่ายน้อยเรือเสี้ยวจันทร์', 'กระต่ายขาวตัวจิ๋วพายเรือเสี้ยวจันทร์สีทองลอยเอื่อยผ่านนภาอันเงียบสงบ'],
   glassMoth: ['The Glass Moth', 'A moon moth leaned against the glass and followed your movement.', 'ผีเสื้อจันทร์ที่กระจก', 'ผีเสื้อจันทร์เกาะกระจกและมองตามการเคลื่อนไหวของคุณ'],
 };
 const collection = {

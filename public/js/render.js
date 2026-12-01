@@ -1,8 +1,8 @@
 // Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
 // for day/night, additive lights, weather, then readable overlays on top.
-import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY } from './cam.js';
+import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY, topShoreZ, TOP_Z_MIN, TOP_Z_MAX } from './cam.js';
 export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; }
-import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS } from './world.js';
+import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, groveSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { t as tr, nameOf } from './i18n.js';
@@ -13,10 +13,13 @@ import { collectWorks, cobbleRoad, castleDress } from './works.js';
 import { drawShafts, drawMotes } from './atmos.js';
 import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
+import { drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
 import { collectCommissions, drawCameo, drawWonders } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
+import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes } from './watercolor.js';
+import { equipped } from './cosmetics.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -43,16 +46,18 @@ function skyCols(d) {
 function horizonY() { return cam.groundY - ZMAX * cam.k * cam.depthF - 6; }
 Life.setHorizon(horizonY);
 
-function drawSky(ctx) {
+function drawSky(ctx, t = 0) {
   const [top, bot] = skyCols(S.day);
   const hy = horizonY();
   const g = ctx.createLinearGradient(0, 0, 0, hy + 10);
   g.addColorStop(0, top); g.addColorStop(1, bot);
   ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, hy + 12);
+  wcSkyWashes(ctx, cam.W, cam.H, hy, top, mixHex(top, bot, 0.5), bot, t);
   const sunU = (S.day - 0.22) / 0.62;
   if (sunU > -0.05 && sunU < 1.05) {
     const sx = cam.W * (0.08 + sunU * 0.84), sy = hy - Math.sin(clamp(sunU) * Math.PI) * hy * 0.75 + hy * 0.12;
-    A.drawGlow(ctx, sx, sy, hy * 0.55, PAL.peach, 0.45);
+    A.drawGlow(ctx, sx, sy, hy * 0.85, PAL.peach, isWatercolor() ? 0.30 : 0.26);
+    A.drawGlow(ctx, sx, sy, hy * 0.42, PAL.emberHot, isWatercolor() ? 0.34 : 0.38);
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(sx, sy, Math.max(6, hy * 0.07), 0, TAU); ctx.fill();
   }
 }
@@ -61,7 +66,7 @@ function drawNightSky(ctx, t, night) {
   if (night < 0.05) return;
   const hy = horizonY();
   for (const [x, y, ph, s] of stars) {
-    const a = night * (0.5 + 0.5 * Math.sin(t * 1.5 + ph)) * 0.75;
+    const a = night * (0.5 + 0.5 * Math.sin(t * 0.8 + ph)) * 0.72;
     ctx.fillStyle = alpha(PAL.cream, a);
     ctx.fillRect(x * cam.W, y * hy * 0.8, s * 1.4, s * 1.4);
   }
@@ -71,10 +76,10 @@ function drawNightSky(ctx, t, night) {
       ctx.beginPath();
       const yb = hy * (0.14 + b * 0.07);
       for (let x = 0; x <= cam.W; x += 24) {
-        const y = yb + Math.sin(x * 0.006 + t * 0.4 + b) * hy * 0.05 + noise1(x * 0.01 + t * 0.2, b) * hy * 0.035;
+        const y = yb + Math.sin(x * 0.006 + t * 0.25 + b) * hy * 0.05 + noise1(x * 0.01 + t * 0.12, b) * hy * 0.035;
         x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
       }
-      ctx.strokeStyle = alpha([PAL.core, PAL.lavender, PAL.sage][b], aur * 0.28);
+      ctx.strokeStyle = alpha([PAL.core, PAL.lavender, PAL.sage][b], aur * 0.25);
       ctx.lineWidth = hy * 0.06; ctx.stroke();
     }
   }
@@ -83,7 +88,8 @@ function drawNightSky(ctx, t, night) {
   const mu = ((S.day + 1 - 0.84) % 1) / 0.38;
   const mx = cam.W * (0.1 + mu * 0.8), my = hy * 0.22 + Math.abs(mu - 0.5) * hy * 0.4;
   const r = Math.max(5, hy * 0.055);
-  A.drawGlow(ctx, mx, my, hy * 0.35, PAL.mist, 0.3 * night);
+  A.drawGlow(ctx, mx, my, hy * 0.45, PAL.mist, 0.22 * night);
+  A.drawGlow(ctx, mx, my, r * 3.2, PAL.cream, 0.18 * night);
   // crescent: outer half-disc plus an inner half-ellipse on the same side
   ctx.fillStyle = PAL.cream;
   ctx.beginPath();
@@ -103,13 +109,16 @@ function gradeColor(night, dusk, cloud) {
   return c;
 }
 
-function cloudSprite(seed) {
-  return A.sprite('cloud:' + (seed % 5), 7, 2.4, (g) => {
+function cloudSprite(seed, tintCol) {
+  const bucket = tintCol ? tintCol : PAL.haze;
+  return A.sprite('cloud:' + (seed % 5) + ':' + bucket, 7, 2.4, (g) => {
     const r = mulberry(seed);
+    const core = mixHex(PAL.cream, bucket, 0.24);
+    const edge = mixHex(PAL.haze, bucket, 0.38);
     for (let i = 0; i < 7; i++) {
-      const x = (i - 3) * 0.85 + (r() - 0.5) * 0.4, y = -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, rad = 0.7 + r() * 0.5;
+      const x = (i - 3) * 0.85 + (r() - 0.5) * 0.4, y = -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, rad = 0.72 + r() * 0.5;
       const gr = g.createRadialGradient(x - 0.2, y - 0.3, 0.1, x, y, rad);
-      gr.addColorStop(0, alpha(PAL.cream, 0.95)); gr.addColorStop(1, alpha(PAL.haze, 0));
+      gr.addColorStop(0, alpha(core, 0.88)); gr.addColorStop(1, alpha(edge, 0));
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, TAU); g.fill();
     }
   });
@@ -117,17 +126,20 @@ function cloudSprite(seed) {
 function drawClouds(ctx, dt, t) {
   const hy = horizonY();
   const w = S.weather;
+  const [, bot] = skyCols(S.day);
+  // bucket sky horizon tint slightly so cloud sprites stay cached across minutes
+  const skyTint = mixHex(PAL.haze, bot, 0.55).slice(0, 5) + '00';
   for (const c of clouds) {
-    c.x += dt * c.sp * (0.1 + w.wind * 0.22);
+    c.x += dt * c.sp * (0.042 + w.wind * 0.085);
     if (c.x > 125) c.x = -25;
     const show = c.seed % 10 < 3 + w.cloud * 7;
     if (!show) continue;
     if (cam.view === 'side') {
       const par = cam.showcase ? (c.x - cam.camX * 0.3) : c.x;
       const sx = ((par + 20) / 140) * (cam.W + 300) - 150;
-      const sy = c.y * hy;
-      const s = cloudSprite(c.seed);
-      ctx.globalAlpha = 0.55 + w.cloud * 0.35;
+      const sy = c.y * hy + Math.sin(t * 0.08 + c.seed) * 1.5;
+      const s = cloudSprite(c.seed, skyTint);
+      ctx.globalAlpha = 0.42 + w.cloud * 0.28;
       A.blit(ctx, s, sx, sy + s.ay * 0.4, c.s * clamp(hy / (cam.ks * 6), 0.6, 1.6));
       ctx.globalAlpha = 1;
     }
@@ -143,7 +155,7 @@ function drawCloudShadows(ctx) {
     const r = cam.W * 0.35 * c.s;
     ctx.save(); ctx.translate(sx, sy); ctx.scale(1, 0.6);
     const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    gr.addColorStop(0, 'rgba(59,46,69,0.13)'); gr.addColorStop(1, 'rgba(59,46,69,0)');
+    gr.addColorStop(0, 'rgba(59,46,69,0.09)'); gr.addColorStop(1, 'rgba(59,46,69,0)');
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
     ctx.restore();
   }
@@ -159,7 +171,7 @@ function drawHills(ctx) {
   const hy = horizonY();
   const span = cam.W;
   const dl = 0.8;
-  for (const L of HILLS) {
+  HILLS.forEach((L, idx) => {
     const off = cam.showcase ? (cam.camX - 50) * cam.k * L.par : 0;
     ctx.beginPath(); ctx.moveTo(-14, cam.H);
     for (let x = -14; x <= span + 14; x += 14) {
@@ -170,9 +182,17 @@ function drawHills(ctx) {
     }
     ctx.lineTo(span + 14, cam.H); ctx.closePath();
     const g = ctx.createLinearGradient(0, hy - cam.H * 0.25, 0, hy + 6);
-    g.addColorStop(0, PAL[L.col]); g.addColorStop(1, mixHex(PAL[L.col], PAL.haze, 0.4 * dl));
+    const ridge = mixHex(PAL[L.col], PAL.haze, idx === 0 ? 0.22 : idx === 1 ? 0.1 : 0);
+    g.addColorStop(0, ridge); g.addColorStop(1, mixHex(ridge, PAL.haze, 0.45 * dl));
     ctx.fillStyle = g; ctx.fill();
-  }
+    if (isWatercolor()) {
+      ctx.save();
+      ctx.strokeStyle = alpha(shade(PAL[L.col], 0.35), 0.16);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
   // Break the near ridge into copses, with openings where the hills show through.
   const off = cam.showcase ? (cam.camX - 50) * cam.k * 0.8 : 0;
   ctx.fillStyle = PAL.treeline;
@@ -192,27 +212,41 @@ function drawHills(ctx) {
 
 // ------------------------------------------------------------------ ground
 function paintVerge(g) {
-  const r = mulberry(91), W = cam.W;
+  const r = mulberry(91), W = cam.W, top = cam.view === 'top', loc = Rf.location();
   const half = clamp(cam.ks * 0.45, 4, 13);
   const step = Math.max(6, W / 140);
+  // in top view, keep the grassy verge path and foreground clumps on dry land, clear of coast water
+  let xMin = 0, xMax = W;
+  if (top && loc !== 'vale') {
+    const shoreX = P(0, topShoreZ(0) - (loc === 'coast' ? 0.5 : 0.15), 0)[0];
+    if (cam.mirror) xMin = clamp(shoreX, 0, W);
+    else xMax = clamp(shoreX, 0, W);
+  }
+  if (xMax - xMin < 12) return;
+  g.save();
+  if (top && loc !== 'vale') {
+    g.beginPath();
+    g.rect(xMin, 0, xMax - xMin, cam.H);
+    g.clip();
+  }
   g.beginPath();
-  for (let x = -step; x <= W + step; x += step) {
+  for (let x = xMin - step; x <= xMax + step; x += step) {
     g.lineTo(x, foregroundY(x / W) - half * (0.72 + noise1(x * 0.025, 18) * 0.26));
   }
-  for (let x = W + step; x >= -step; x -= step) {
+  for (let x = xMax + step; x >= xMin - step; x -= step) {
     g.lineTo(x, foregroundY(x / W) + half * (0.83 + noise1(x * 0.032, 20) * 0.23));
   }
   g.closePath();
   g.strokeStyle = alpha(PAL.grass3, 0.44); g.lineWidth = 2; g.stroke();
   g.fillStyle = alpha(mixHex(PAL.road, PAL.grass2, 0.34), 0.67); g.fill();
-  for (let i = 0; i < Math.ceil(W / 3); i++) {
-    const x = r() * W, y = foregroundY(x / W) + (r() - 0.5) * half;
+  for (let i = 0; i < Math.ceil((xMax - xMin) / 3); i++) {
+    const x = xMin + r() * (xMax - xMin), y = foregroundY(x / W) + (r() - 0.5) * half;
     g.fillStyle = alpha(r() < 0.57 ? PAL.road2 : PAL.cream, 0.2 + r() * 0.35);
     g.fillRect(x, y, 0.6 + r() * 2.2, 0.7 + r() * 0.75);
   }
   // Broken clumps along the verge give the crossing a readable near edge.
-  for (let i = 0; i < W / 24; i++) {
-    const x = r() * W, side = r() < 0.38 ? -1 : 1;
+  for (let i = 0; i < (xMax - xMin) / 24; i++) {
+    const x = xMin + r() * (xMax - xMin), side = r() < 0.38 ? -1 : 1;
     const y = foregroundY(x / W) + side * half * (0.9 + r() * 0.65);
     const h = half * (0.55 + r() * 1.05), lean = (r() - 0.38) * h;
     g.fillStyle = i % 3 ? PAL.grass3 : PAL.moss;
@@ -225,10 +259,11 @@ function paintVerge(g) {
       g.beginPath(); g.arc(x + lean, y - h, Math.max(1, half * 0.17), 0, TAU); g.fill();
     }
   }
+  g.restore();
 }
 
 function buildGroundTex() {
-  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + (cam.mirror ? 'm' : '') + PAL.grass + Rf.location();
+  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + (cam.mirror ? 'm' : '') + (isWatercolor() ? 'wc' : 'cl') + PAL.grass + Rf.location();
   if (groundKey === key) return;
   groundKey = key;
   groundTex = document.createElement('canvas');
@@ -241,6 +276,7 @@ function buildGroundTex() {
     const gr = g.createLinearGradient(0, hy, 0, cam.H);
     gr.addColorStop(0, PAL.groundFar); gr.addColorStop(0.35, PAL.grass); gr.addColorStop(1, PAL.groundNear);
     g.fillStyle = gr; g.fillRect(0, hy, cam.W, cam.H - hy);
+    wcGroundWashes(g, r, cam.W, cam.H, hy, PAL.grass, PAL.grassLight, Math.max(14, Math.round(cam.W / 55)));
     const n = (cam.W * (cam.H - hy)) / 90;
     for (let i = 0; i < n; i++) {
       const y = hy + Math.pow(r(), 0.8) * (cam.H - hy);
@@ -256,7 +292,7 @@ function buildGroundTex() {
     }
   } else {
     // the bird's-eye strip is drawn as its own map: a warm village below the wall, cooler
-    // wilds above it, the land beyond the Rift at the head, and the province along the far side
+    // wilds above it, the land beyond the Rift at the head, and the province margin along the far side
     const W = cam.W, H = cam.H, head = cam.baseY - 101 * cam.k, yGate = P(GATE_X, 0, 0)[1];
     const warm = mixHex(PAL.grass, PAL.wheat, 0.2), cool = mixHex(PAL.grass, PAL.grass3, 0.42), far = mixHex(PAL.topFar, PAL.pineDark, 0.28);
     const gr = g.createLinearGradient(0, 0, 0, H);
@@ -273,25 +309,74 @@ function buildGroundTex() {
       g.lineTo(W, 0); g.closePath();
       g.fillStyle = alpha([PAL.hill1, PAL.treeline, PAL.pineDark][layer], [0.45, 0.38, 0.32][layer]); g.fill();
     }
-    // the province margin along the far side: shore and sea, dunes, snowfield, or forest floor
-    const loc = Rf.location(), zx = (z) => W / 2 + (cam.mirror ? -z : z) * cam.kz, x0 = zx(5.3), x1 = cam.mirror ? 0 : W;
-    const mg = g.createLinearGradient(x0, 0, x1, 0);
-    const mc = { coast: [PAL.road, PAL.water, PAL.waterDeep], dune: [mixHex(PAL.wheat, PAL.road, 0.5), mixHex(PAL.hill2, PAL.wheat, 0.4), PAL.hill2], tundra: ['#e1eaf1', '#cbd8e4', '#b3c5d6'] }[loc]
-      || [alpha(PAL.forest, 0), alpha(PAL.forest, 0.22), alpha(PAL.pineDark, 0.35)];
-    mg.addColorStop(0, mc[0]); mg.addColorStop(0.22, mc[1]); mg.addColorStop(1, mc[2]);
-    g.fillStyle = mg; g.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), H);
-    if (loc === 'dune' || loc === 'tundra') {
-      g.strokeStyle = alpha(loc === 'dune' ? PAL.wood : '#a9bccb', 0.25); g.lineWidth = 1;
-      for (let y = 6; y < H; y += 9) { g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo((x0 + x1) / 2, y + 5 * Math.sin(y * 0.07), x1, y + 2); g.stroke(); }
-    }
-    for (let i = 0; i < (cam.W * cam.H) / 70; i++) {
+    const loc = Rf.location(), farEdge = cam.mirror ? 0 : W;
+    // grass speckles & tufts live on the land side only
+    const shoreAtScreenY = (sy) => {
+      const wx = clamp((cam.baseY - sy) / cam.k, -4, 108);
+      return P(wx, topShoreZ(wx) - (loc === 'coast' ? 0.55 : loc === 'vale' ? -4 : 0.15), 0)[0];
+    };
+    const onLand = (sx, sy) => loc === 'vale' || (cam.mirror ? sx > shoreAtScreenY(sy) : sx < shoreAtScreenY(sy));
+    wcGroundWashes(g, r, W, H, 0, warm, cool, Math.max(18, Math.round((W * H) / 14000)), onLand);
+    for (let i = 0; i < (W * H) / 70; i++) {
+      const sx = r() * W, sy = r() * H;
+      if (!onLand(sx, sy)) continue;
       g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.1 + r() * 0.12);
-      g.beginPath(); g.ellipse(r() * cam.W, r() * cam.H, 2 + r() * 7, 1 + r() * 3, r() * 3, 0, TAU); g.fill();
+      g.beginPath(); g.ellipse(sx, sy, 2 + r() * 7, 1 + r() * 3, r() * 3, 0, TAU); g.fill();
     }
     g.strokeStyle = alpha(PAL.grass3, 0.45); g.lineWidth = 1;
-    for (let i = 0; i < (cam.W * cam.H) / 400; i++) {
-      const x = r() * cam.W, y = r() * cam.H, h = 2 + r() * 3;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
+    for (let i = 0; i < (W * H) / 400; i++) {
+      const sx = r() * W, sy = r() * H, h = 2 + r() * 3;
+      if (!onLand(sx, sy)) continue;
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx - 1, sy - h); g.moveTo(sx, sy); g.lineTo(sx + 1.5, sy - h * 0.8); g.stroke();
+    }
+    // organic biome band along topShoreZ(x)
+    const traceBand = (dz) => {
+      g.beginPath();
+      for (let wx = -8; wx <= 112; wx += 3) {
+        const q = P(wx, topShoreZ(wx) + dz, 0);
+        wx === -8 ? g.moveTo(q[0], q[1]) : g.lineTo(q[0], q[1]);
+      }
+      g.lineTo(farEdge, 0); g.lineTo(farEdge, H); g.closePath();
+    };
+    if (loc === 'coast') {
+      // sandy beach bank -> damp sand -> shallow aqua -> deeper coastal sea
+      traceBand(-0.7); g.fillStyle = mixHex(PAL.road, PAL.wheat, 0.28); g.fill();
+      traceBand(-0.12); g.fillStyle = mixHex(PAL.road2, PAL.dirt, 0.35); g.fill();
+      const s0 = P(50, topShoreZ(50), 0)[0];
+      const wg = g.createLinearGradient(s0, 0, farEdge, 0);
+      wg.addColorStop(0, PAL.water); wg.addColorStop(0.55, mixHex(PAL.water, PAL.waterDeep, 0.65)); wg.addColorStop(1, PAL.waterDeep);
+      traceBand(0.0); g.fillStyle = wg; g.fill();
+    } else if (loc === 'dune') {
+      traceBand(-0.5); g.fillStyle = mixHex(PAL.wheat, PAL.road, 0.45); g.fill();
+      const s0 = P(50, topShoreZ(50), 0)[0];
+      const dg = g.createLinearGradient(s0, 0, farEdge, 0);
+      dg.addColorStop(0, mixHex(PAL.hill2, PAL.wheat, 0.42)); dg.addColorStop(1, PAL.hill2);
+      traceBand(0.2); g.fillStyle = dg; g.fill();
+      g.save(); traceBand(-0.2); g.clip();
+      g.strokeStyle = alpha(PAL.wood, 0.22); g.lineWidth = 1.2;
+      for (let y = 6; y < H; y += 11) {
+        const sx = P(50, topShoreZ(50) - 0.1, 0)[0];
+        g.beginPath(); g.moveTo(sx, y); g.quadraticCurveTo((sx + farEdge) / 2, y + 5 * Math.sin(y * 0.06), farEdge, y + 2); g.stroke();
+      }
+      g.restore();
+    } else if (loc === 'tundra') {
+      traceBand(-0.45); g.fillStyle = '#e5edf3'; g.fill();
+      const s0 = P(50, topShoreZ(50), 0)[0];
+      const tg = g.createLinearGradient(s0, 0, farEdge, 0);
+      tg.addColorStop(0, '#d2e1ec'); tg.addColorStop(1, '#aec4d7');
+      traceBand(0.15); g.fillStyle = tg; g.fill();
+      g.save(); traceBand(0.15); g.clip();
+      g.strokeStyle = alpha('#ffffff', 0.42); g.lineWidth = 1;
+      for (let y = 10; y < H; y += 16) {
+        const sx = P(50, topShoreZ(50) + 0.2, 0)[0];
+        g.beginPath(); g.moveTo(sx, y); g.lineTo(lerp(sx, farEdge, 0.65), y + 4 * Math.sin(y * 0.09)); g.lineTo(farEdge, y + 1); g.stroke();
+      }
+      g.restore();
+    } else {
+      const s0 = P(50, 5.1, 0)[0];
+      const vg = g.createLinearGradient(s0, 0, farEdge, 0);
+      vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.18)); vg.addColorStop(1, alpha(PAL.pineDark, 0.34));
+      g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
     }
   }
   paintVerge(g);
@@ -323,10 +408,17 @@ function staticLayer(o) {
   if (cam.view === 'side') return o.z <= -6 ? 'fore' : (o.z >= 1.2 || o.kind !== 'tree') ? 'back' : null;
   return Math.abs(o.z) >= 1.2 || o.kind !== 'tree' ? 'back' : null;
 }
+function mapTreeType(t) {
+  const c = equipped('tree');
+  if (c === 'default' || t === 'pine') return t;
+  if (c === 'sakura') return 'blossom';
+  return c;
+}
 function drawDecorStatic(ctx, o) {
   const p = Pc(o.x, o.z, 0);
   if (o.kind === 'tree') {
-    const tr = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+    const tt = mapTreeType(o.type);
+    const tr = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
     ctx.save();
     ctx.translate(p[0], p[1]); ctx.scale(1, cam.view === 'top' ? 0.56 : 0.31);
     A.drawGlow(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
@@ -348,7 +440,7 @@ function bakeDecor(ctx, layer) {
 }
 function drawForeground(ctx) {
   if (cam.showcase || cam.view !== 'side') return;
-  const key = groundKey + '|' + cam.camX.toFixed(1);
+  const key = groundKey + '|' + cam.camX.toFixed(1) + '|' + equipped('tree') + ':' + equipped('flower');
   if (key !== foreKey) {
     foreKey = key;
     fore = fore || document.createElement('canvas');
@@ -364,7 +456,7 @@ function drawForeground(ctx) {
 function drawBackdrop(ctx) {
   // showcase pans constantly: draw live; strips: cache the static ground once
   if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); return; }
-  const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '');
+  const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '') + '|' + equipped('tree') + ':' + equipped('flower') + ':' + equipped('road');
   if (key !== backdropKey) {
     backdropKey = key;
     backdrop = backdrop || document.createElement('canvas');
@@ -388,36 +480,88 @@ function groundPoly(ctx, pts) {
 }
 const pebbles = (() => { const r = mulberry(5); const a = []; for (let i = 0; i < 140; i++) a.push([5 + r() * 90, (r() - 0.5) * 1.6, r()]); return a; })();
 function drawRoad(ctx) {
+  const rd = equipped('road');
+  const rw = cam.view === 'top' ? Math.min(0.95, 1.12 * cam.ks / Math.max(1, cam.kz)) : 0.95;
   const pts = [], pts2 = [];
-  for (let x = 3; x <= 95; x += 1.5) { pts.push([x, roadZ(x) + 0.95]); pts2.push([x, roadZ(x) - 0.95]); }
+  for (let x = 3; x <= 95; x += 1.5) { pts.push([x, roadZ(x) + rw]); pts2.push([x, roadZ(x) - rw]); }
   const poly = pts.concat(pts2.reverse());
   groundPoly(ctx, poly);
-  ctx.fillStyle = PAL.road; ctx.fill();
+  const roadCol = rd === 'cobble' ? mixHex(PAL.stone, PAL.road, 0.45)
+    : rd === 'brick' ? mixHex(PAL.coral, PAL.road2, 0.52)
+      : rd === 'stepping' ? alpha(mixHex(PAL.grass, PAL.road, 0.3), 0.72)
+        : rd === 'petalLane' ? mixHex(PAL.road, PAL.blossom || PAL.rose, 0.24)
+          : PAL.road;
+  ctx.fillStyle = roadCol; ctx.fill();
   // seen from above, the road keeps a crisp darker edge so it never melts into pale ground
   if (cam.view === 'top') { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.38); ctx.lineWidth = 1.8; }
   else { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.2); ctx.lineWidth = Math.max(1.2, cam.ks * 0.1); }
-  ctx.stroke();
+  if (rd !== 'stepping') ctx.stroke();
   cobbleRoad(ctx, () => groundPoly(ctx, poly));
-  // wheel ruts + pebbles
-  ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
-  for (const off of [-0.35, 0.35]) {
-    ctx.beginPath();
-    for (let x = 3; x <= 95; x += 2) { const p = P(x, roadZ(x) + off, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); }
-    ctx.stroke();
+  if (rd === 'cobble' || rd === 'brick') {
+    ctx.save(); groundPoly(ctx, poly); ctx.clip();
+    for (let x = 4; x < 95; x += rd === 'brick' ? 1.1 : 1.5) {
+      for (const sgn of [-0.45, 0, 0.45]) {
+        const q = P(x + (sgn === 0 ? 0.55 : 0), roadZ(x) + sgn * rw * 0.75, 0);
+        ctx.fillStyle = alpha(rd === 'brick' ? PAL.wood : PAL.cream, 0.28 + ((x + sgn) % 2 ? 0.1 : 0));
+        ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(2, cam.ks * 0.24), Math.max(1.2, cam.ks * 0.11), rd === 'brick' && sgn ? sgn * 0.4 : 0, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  } else if (rd === 'stepping') {
+    for (let x = 4; x < 95; x += 2.1) {
+      const q = P(x, roadZ(x) + Math.sin(x * 1.4) * rw * 0.36, 0);
+      ctx.fillStyle = mixHex(PAL.stone, PAL.cream, ((x * 7) | 0) % 3 * 0.12);
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(3, cam.ks * 0.42), Math.max(2, cam.ks * 0.22), Math.sin(x) * 0.2, 0, TAU); ctx.fill();
+      ctx.strokeStyle = alpha(PAL.moss, 0.4); ctx.lineWidth = 1; ctx.stroke();
+    }
+  } else if (rd === 'petalLane') {
+    for (let i = 0; i < 60; i++) {
+      const x = 4 + (i * 1.52) % 90, z = Math.sin(i * 4.1) * rw * 0.7;
+      const q = P(x, roadZ(x) + z, 0);
+      ctx.fillStyle = alpha(i % 2 ? (PAL.blossom || PAL.rose) : PAL.cream, 0.72);
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.4, cam.ks * 0.11), Math.max(0.9, cam.ks * 0.06), i, 0, TAU); ctx.fill();
+    }
   }
+  // wheel ruts + pebbles
+  if (rd !== 'stepping') {
+    ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
+    for (const off of [-rw * 0.37, rw * 0.37]) {
+      ctx.beginPath();
+      for (let x = 3; x <= 95; x += 2) { const p = P(x, roadZ(x) + off, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); }
+      ctx.stroke();
+    }
+  }
+  const rs = rw / 0.95;
   for (const [x, z, s] of pebbles) {
-    const p = P(x, roadZ(x) + z, 0);
+    const p = P(x, roadZ(x) + z * rs, 0);
     ctx.fillStyle = s < 0.5 ? alpha(PAL.road2, 0.8) : alpha(PAL.cream, 0.6);
     ctx.fillRect(p[0], p[1], 1 + s * 1.5, 1);
   }
-  // castle courtyard + plaza
+  // castle courtyard + rift threshold plaza
   ctx.save();
-  const c = P(CORE_X + 2, 0, 0);
+  const c = P(CORE_X + 2, coreZ(), 0);
   ctx.translate(c[0], c[1]);
-  ctx.scale(1, cam.view === 'side' ? cam.depthF * 1.2 : cam.kz / cam.k * 0.5);
-  ctx.fillStyle = alpha(PAL.road, 0.9);
-  ctx.beginPath(); ctx.arc(0, 0, 6 * cam.k, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(PAL.road, 0.88);
+  if (cam.view === 'side') {
+    ctx.scale(1, cam.depthF * 1.2);
+    ctx.beginPath(); ctx.arc(0, 0, 6 * cam.k, 0, TAU); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.ellipse(0, 0, Math.min(3.4 * cam.kz, 4.8 * cam.ks), 4.0 * cam.k, 0, 0, TAU); ctx.fill();
+  }
   ctx.restore();
+  if (cam.view === 'top') {
+    const rEnd = P(95, roadZ(95), 0);
+    ctx.save();
+    ctx.translate(rEnd[0], rEnd[1]);
+    ctx.fillStyle = PAL.road;
+    ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.32);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.min(rw * 1.65 * cam.kz, 2.2 * cam.ks), 1.5 * cam.k, 0, Math.PI, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
   // (the mine rail is drawn live with the disk reading, in vitals.js)
 }
 
@@ -434,7 +578,7 @@ function drawField(ctx, f, t) {
     for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.28) {
       const p = P(x, z, 0);
       const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
-      const sway = Math.sin(t * 2 + x * 0.8 + r) * (1.5 + wind * 2.5);
+      const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
       ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + sway, p[1] - h);
     }
     ctx.strokeStyle = r % 2 ? PAL.wheat : PAL.wheat2;
@@ -446,7 +590,7 @@ function drawField(ctx, f, t) {
     for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.56) {
       const p = P(x, z, 0);
       const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
-      const sway = Math.sin(t * 2 + x * 0.8 + r) * (1.5 + wind * 2.5);
+      const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
       ctx.rect(p[0] + sway - 1, p[1] - h - 1.5, 2, 3);
     }
     ctx.fill();
@@ -455,7 +599,7 @@ function drawField(ctx, f, t) {
 
 // ------------------------------------------------------------------ pond with ducks (pure ambience)
 const POND = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
-const ducks = [{ ph: 0, sp: 0.09, r: 0.62 }, { ph: 2.4, sp: 0.07, r: 0.45 }, { ph: 4.1, sp: 0.11, r: 0.55, baby: true }];
+const ducks = [{ ph: 0, sp: 0.038, r: 0.62 }, { ph: 2.4, sp: 0.032, r: 0.45 }, { ph: 4.1, sp: 0.046, r: 0.55, baby: true }];
 function pondPts(rx, rz, n = 28) {
   const pts = [];
   for (let i = 0; i < n; i++) { const a = (i / n) * TAU; pts.push([POND.x + Math.cos(a) * rx * (1 + 0.06 * Math.sin(a * 3)), POND.z + Math.sin(a) * rz]); }
@@ -463,7 +607,9 @@ function pondPts(rx, rz, n = 28) {
 }
 function drawPond(ctx, t) {
   if (!onScreenX(POND.x, 4)) return;
-  groundPoly(ctx, pondPts(POND.rx + 0.25, POND.rz + 0.2));
+  groundPoly(ctx, pondPts(POND.rx + 0.35, POND.rz + 0.25));
+  ctx.fillStyle = alpha(mixHex(PAL.moss, PAL.dirt, 0.45), 0.72); ctx.fill();
+  groundPoly(ctx, pondPts(POND.rx + 0.16, POND.rz + 0.12));
   ctx.fillStyle = PAL.dirt; ctx.fill();
   groundPoly(ctx, pondPts(POND.rx, POND.rz));
   const c = P(POND.x, POND.z, 0);
@@ -480,11 +626,11 @@ function drawPond(ctx, t) {
   ctx.fillStyle = reflection;
   ctx.fillRect(c[0] - width - 2, c[1] - depth - 2, width * 2 + 4, depth * 2 + 4);
   // drifting shimmer
-  ctx.strokeStyle = 'rgba(255,250,240,0.55)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,250,240,0.45)'; ctx.lineWidth = 1;
   for (let i = 0; i < 9; i++) {
-    const u = (i * 0.37 + t * 0.03) % 1;
+    const u = (i * 0.37 + t * 0.015) % 1;
     const q = P(POND.x - POND.rx + u * POND.rx * 2, POND.z + Math.sin(i * 2.3) * POND.rz * 0.6, 0);
-    const w = cam.ks * (0.25 + 0.2 * Math.sin(t * 1.3 + i));
+    const w = cam.ks * (0.25 + 0.18 * Math.sin(t * 0.7 + i));
     ctx.beginPath(); ctx.moveTo(q[0] - w, q[1]); ctx.lineTo(q[0] + w, q[1]); ctx.stroke();
   }
   // rain rings
@@ -503,6 +649,41 @@ function drawPond(ctx, t) {
     ctx.fillStyle = PAL.moss;
     ctx.beginPath(); ctx.ellipse(q[0], q[1], cam.ks * r, cam.ks * r * (cam.view === 'side' ? 0.35 : 0.65), 0, 0.3, TAU - 0.1); ctx.fill();
   }
+  // small reed tufts and bank pebbles along the pond margin
+  for (const [dx, dz] of [[-2.7, 0.35], [2.5, -0.4], [-2.1, -0.95]]) {
+    const q = P(POND.x + dx, POND.z + dz, 0), rh = cam.ks * 0.45;
+    ctx.strokeStyle = PAL.grass3; ctx.lineWidth = Math.max(1, cam.ks * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(q[0] - 2, q[1]); ctx.lineTo(q[0] - 4, q[1] - rh * 0.85);
+    ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.sin(t * 0.8 + dx) * 1.5, q[1] - rh);
+    ctx.moveTo(q[0] + 2, q[1]); ctx.lineTo(q[0] + 4, q[1] - rh * 0.7);
+    ctx.stroke();
+  }
+  // pond footbridge cosmetic
+  const br = equipped('bridge');
+  if (br !== 'none') {
+    const a = Pc(POND.x - 1.75, POND.z - 0.1, 0), b = Pc(POND.x + 1.75, POND.z + 0.1, 0);
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const arch = cam.view === 'top' ? 0 : cam.ks * 0.65;
+    const bCol = br === 'stoneBridge' ? PAL.stone2 : br === 'crimsonBridge' ? PAL.coral : br === 'vineBridge' ? PAL.moss : PAL.wood;
+    const rCol = br === 'crimsonBridge' ? PAL.gold : br === 'vineBridge' ? PAL.rose : shade(bCol, 0.25);
+    ctx.save();
+    ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = Math.max(3, cam.ks * 0.45);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1] + 2); ctx.quadraticCurveTo(mx, my - arch * 0.5 + 3, b[0], b[1] + 2); ctx.stroke();
+    ctx.strokeStyle = bCol; ctx.lineWidth = Math.max(2.5, cam.ks * 0.38); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(mx, my - arch, b[0], b[1]); ctx.stroke();
+    ctx.strokeStyle = rCol; ctx.lineWidth = Math.max(1.2, cam.ks * 0.12);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1] - cam.ks * 0.28); ctx.quadraticCurveTo(mx, my - arch - cam.ks * 0.28, b[0], b[1] - cam.ks * 0.28); ctx.stroke();
+    for (const u of [0, 0.33, 0.66, 1]) {
+      const qx = (1 - u) ** 2 * a[0] + 2 * (1 - u) * u * mx + u ** 2 * b[0];
+      const qy = (1 - u) ** 2 * a[1] + 2 * (1 - u) * u * (my - arch) + u ** 2 * b[1];
+      ctx.fillStyle = rCol; ctx.fillRect(qx - 1, qy - cam.ks * 0.32, 2, cam.ks * 0.32);
+      if (br === 'vineBridge' && (u === 0.33 || u === 0.66)) {
+        ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(qx, qy - cam.ks * 0.26, Math.max(1.6, cam.ks * 0.08), 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
   // ducks paddling in loops, with a wake
   for (const d of ducks) {
     const a = d.ph + t * d.sp * TAU;
@@ -510,7 +691,7 @@ function drawPond(ctx, t) {
     const q = P(x, z, 0);
     const dir = cam.view === 'side' ? (-Math.sin(a) >= 0 ? 1 : -1) : (Math.cos(a) >= 0 ? -1 : 1);
     const s = cam.ks * (d.baby ? 0.22 : 0.34);
-    const bob = Math.sin(t * 3 + d.ph) * s * 0.06;
+    const bob = Math.sin(t * 1.6 + d.ph) * s * 0.05;
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(q[0] - dir * s * 1.0, q[1] + 1); ctx.lineTo(q[0] - dir * s * 2.2, q[1] + s * 0.35); ctx.moveTo(q[0] - dir * s * 1.0, q[1] + 1); ctx.lineTo(q[0] - dir * s * 2.2, q[1] - s * 0.15); ctx.stroke();
     ctx.fillStyle = d.baby ? PAL.wheatHead : PAL.cream;
@@ -529,9 +710,14 @@ function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kin
 function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
 function isHover(ref) { return hover.item && hover.item.ref === ref; }
 function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
   ctx.save(); ctx.translate(sx, sy); ctx.scale(1, cam.view === 'side' ? 0.3 : 0.55);
-  ctx.strokeStyle = alpha(col, 0.55 + 0.35 * Math.sin(t * 5)); ctx.lineWidth = 2;
+  ctx.fillStyle = alpha(col, 0.08 + 0.07 * pulse);
+  ctx.beginPath(); ctx.arc(0, 0, r * 1.06, 0, TAU); ctx.fill();
+  ctx.strokeStyle = alpha(col, 0.42 + 0.28 * pulse); ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = alpha(col, 0.22 + 0.16 * pulse); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(0, 0, r * 1.18, 0, TAU); ctx.stroke();
   ctx.restore();
 }
 
@@ -540,13 +726,15 @@ const archers = [];
 function light(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a]); }
 
 function treeItem(o, t) {
-  if (!onScreenX(o.x)) return;
-  add(o.x, o.z, (ctx) => {
-    const p = Pc(o.x, o.z, 0);
+  const gp = o.grove ? groveSpot(o) : o;
+  if (!onScreenX(gp.x)) return;
+  add(gp.x, gp.z, (ctx) => {
+    const p = Pc(gp.x, gp.z, 0);
     if (o.grove) {
+      const tt = mapTreeType(o.type);
       if (o.fall > 0 && o.fall < 1) {
         // falling tree
-        const tk = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+        const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
         ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((o.fallDir || 1) * smooth(o.fall) * 1.45);
         ctx.globalAlpha = 1 - smooth(Math.max(0, o.fall - 0.6) / 0.4);
         A.blit(ctx, tk, 0, 0); A.blit(ctx, cn, 0, -tk.meta.h * cam.ks + 2);
@@ -559,17 +747,18 @@ function treeItem(o, t) {
         ctx.fillStyle = PAL.road; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 3, cam.ks * 0.18, cam.ks * 0.07, 0, 0, TAU); ctx.fill();
         if (o.growth > 0.15) {
           const g = o.growth;
-          const tk = A.trunkSprite(o.type, o.size, o.seed), cn = A.canopySprite(o.type, o.size, o.seed);
+          const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
           const sc = 0.25 + g * 0.75;
           A.blit(ctx, tk, p[0] + cam.ks * 0.6, p[1], sc); A.blit(ctx, cn, p[0] + cam.ks * 0.6, p[1] - tk.meta.h * cam.ks * sc + 2, sc);
         }
         return;
       }
     }
-    const tk = A.trunkSprite(o.type, o.size, o.seed);
-    const cn = A.canopySprite(o.type, o.size, o.seed);
+    const tt = mapTreeType(o.type);
+    const tk = A.trunkSprite(tt, o.size, o.seed);
+    const cn = A.canopySprite(tt, o.size, o.seed);
     A.blit(ctx, tk, p[0], p[1]);
-    const sway = Math.sin(t * (0.9 + (o.seed % 7) * 0.05) + o.seed) * (0.6 + S.weather.wind * 1.8) * cam.ks * 0.06;
+    const sway = Math.sin(t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
     ctx.save();
     ctx.translate(p[0], p[1] - tk.meta.h * cam.ks + 2);
     ctx.transform(1, 0, sway * 0.02, 1, 0, 0);
@@ -579,7 +768,145 @@ function treeItem(o, t) {
   });
 }
 
-// ------------------------------------------------------------------ kingdom projects in the world
+function collectCosmetics({ add, light }, t, night) {
+  const top = cam.view === 'top';
+  const safeZ = (x, z) => top ? Math.min(z, topShoreZ(x) - 1.15) : z;
+
+  // 1) Fences bordering lanes
+  const fn = equipped('fence');
+  if (fn !== 'none') {
+    for (const [x0, x1, z] of [[11, 23, -1.65], [27, 41, -1.65], [14, 26, 1.75]]) {
+      if (!onScreenX((x0 + x1) / 2, 7)) continue;
+      add((x0 + x1) / 2, safeZ((x0 + x1) / 2, z), (ctx) => {
+        const a = Pc(x0, safeZ(x0, z), 0), b = Pc(x1, safeZ(x1, z), 0), s = cam.ks;
+        if (fn === 'ivyHedge') {
+          ctx.strokeStyle = PAL.moss; ctx.lineWidth = Math.max(3, s * 0.45); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(a[0], a[1] - s * 0.22); ctx.lineTo(b[0], b[1] - s * 0.22); ctx.stroke();
+          for (let i = 0; i < 6; i++) {
+            const u = (i + 0.5) / 6, qx = lerp(a[0], b[0], u), qy = lerp(a[1], b[1], u);
+            ctx.fillStyle = i % 2 ? PAL.rose : PAL.cream; ctx.beginPath(); ctx.arc(qx, qy - s * 0.3, Math.max(1.6, s * 0.09), 0, TAU); ctx.fill();
+          }
+        } else {
+          const col = fn === 'picket' ? PAL.cream : fn === 'stoneWall' ? PAL.stone2 : fn === 'lacquerRail' ? PAL.coral : PAL.wood;
+          ctx.strokeStyle = shade(col, 0.2); ctx.lineWidth = Math.max(1.4, s * 0.12);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1] - s * 0.32); ctx.lineTo(b[0], b[1] - s * 0.32); ctx.stroke();
+          if (fn === 'stoneWall') {
+            ctx.strokeStyle = col; ctx.lineWidth = Math.max(2.5, s * 0.32);
+            ctx.beginPath(); ctx.moveTo(a[0], a[1] - s * 0.16); ctx.lineTo(b[0], b[1] - s * 0.16); ctx.stroke();
+          } else {
+            for (let i = 0; i <= 8; i++) {
+              const u = i / 8, qx = lerp(a[0], b[0], u), qy = lerp(a[1], b[1], u);
+              ctx.fillStyle = col; ctx.fillRect(qx - 1, qy - s * 0.48, Math.max(1.5, s * 0.09), s * 0.48);
+            }
+          }
+        }
+      }, -0.3);
+    }
+  }
+
+  // 2) Courtyard Garden Bed
+  const gd = equipped('garden');
+  if (gd !== 'none' && onScreenX(14.5, 4)) {
+    const gz = safeZ(14.5, 2.05);
+    add(14.5, gz, (ctx) => {
+      const c = Pc(14.5, gz, 0), s = cam.ks;
+      ctx.fillStyle = gd === 'zen' ? mixHex(PAL.cream, PAL.road, 0.35) : PAL.wood2;
+      ctx.beginPath(); ctx.roundRect(c[0] - 1.35 * s, c[1] - 0.38 * s, 2.7 * s, 0.72 * s, 0.16 * s); ctx.fill();
+      if (gd === 'zen') {
+        ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = 1;
+        for (let dy = -0.18; dy <= 0.18; dy += 0.12) { ctx.beginPath(); ctx.moveTo(c[0] - 1.15 * s, c[1] + dy * s); ctx.lineTo(c[0] + 1.15 * s, c[1] + dy * s); ctx.stroke(); }
+        ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.ellipse(c[0] - 0.3 * s, c[1], 0.28 * s, 0.18 * s, 0, 0, TAU); ctx.fill();
+      } else {
+        ctx.fillStyle = PAL.moss; ctx.beginPath(); ctx.roundRect(c[0] - 1.2 * s, c[1] - 0.28 * s, 2.4 * s, 0.52 * s, 0.1 * s); ctx.fill();
+        for (let i = -2; i <= 2; i++) {
+          ctx.fillStyle = gd === 'sunflowerPlot' ? PAL.gold : gd === 'roseGarden' ? PAL.rose : PAL.sage;
+          ctx.beginPath(); ctx.arc(c[0] + i * 0.45 * s, c[1] - 0.18 * s, 0.15 * s, 0, TAU); ctx.fill();
+        }
+      }
+    }, -0.2);
+  }
+
+  // 3) Courtyard Decor & Street Furniture
+  const dc = equipped('decor');
+  if (dc !== 'none') {
+    const dx = 22.8, dz = safeZ(22.8, -1.35);
+    if (onScreenX(dx, 4)) add(dx, dz, (ctx) => {
+      const c = Pc(dx, dz, 0), s = cam.ks;
+      if (dc === 'benches') {
+        ctx.fillStyle = PAL.wood; ctx.fillRect(c[0] - 0.7 * s, c[1] - 0.42 * s, 1.1 * s, 0.12 * s);
+        ctx.fillRect(c[0] - 0.6 * s, c[1] - 0.3 * s, 0.12 * s, 0.3 * s); ctx.fillRect(c[0] + 0.18 * s, c[1] - 0.3 * s, 0.12 * s, 0.3 * s);
+        ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.roundRect(c[0] + 0.65 * s, c[1] - 0.8 * s, 0.34 * s, 0.4 * s, 0.1 * s); ctx.fill();
+        ctx.fillStyle = PAL.woodDark; ctx.fillRect(c[0] + 0.78 * s, c[1] - 0.4 * s, 0.08 * s, 0.4 * s);
+      } else if (dc === 'teaTables') {
+        ctx.fillStyle = PAL.wood2; ctx.fillRect(c[0] - 0.07 * s, c[1] - 0.55 * s, 0.14 * s, 0.55 * s);
+        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.56 * s, 0.6 * s, 0.22 * s, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.arc(c[0] + 0.1 * s, c[1] - 0.7 * s, 0.13 * s, 0, TAU); ctx.fill();
+      } else if (dc === 'bunting') {
+        for (const [xA, xB] of [[18, 28], [32, 41]]) {
+          const pA = Pc(xA, -1.6, 2.2), pB = Pc(xB, -1.6, 2.2);
+          ctx.strokeStyle = alpha(PAL.woodDark, 0.5); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(pA[0], pA[1]); ctx.quadraticCurveTo((pA[0] + pB[0]) / 2, (pA[1] + pB[1]) / 2 + s * 0.45, pB[0], pB[1]); ctx.stroke();
+          for (let i = 1; i < 6; i++) {
+            const u = i / 6, qx = lerp(pA[0], pB[0], u), qy = lerp(pA[1], pB[1], u) + Math.sin(u * Math.PI) * s * 0.45;
+            ctx.fillStyle = [PAL.rose, PAL.gold, PAL.teal, PAL.lavender][i % 4];
+            ctx.beginPath(); ctx.moveTo(qx - s * 0.14, qy); ctx.lineTo(qx + s * 0.14, qy); ctx.lineTo(qx, qy + s * 0.28); ctx.closePath(); ctx.fill();
+          }
+        }
+      } else if (dc === 'chimes') {
+        ctx.strokeStyle = PAL.wood2; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(c[0] - 0.4 * s, c[1]); ctx.lineTo(c[0] - 0.4 * s, c[1] - 1.5 * s); ctx.lineTo(c[0] + 0.45 * s, c[1] - 1.5 * s); ctx.stroke();
+        for (let i = 0; i < 3; i++) {
+          const sw = Math.sin(t * 1.4 + i) * 0.08 * s;
+          ctx.fillStyle = i % 2 ? PAL.gold : PAL.sage;
+          ctx.fillRect(c[0] - 0.1 * s + i * 0.22 * s + sw, c[1] - 1.45 * s, 0.09 * s, (0.45 + (i % 2) * 0.18) * s);
+        }
+      } else if (dc === 'stoneLanterns') {
+        ctx.fillStyle = PAL.stone2; ctx.fillRect(c[0] - 0.14 * s, c[1] - 0.85 * s, 0.28 * s, 0.85 * s);
+        ctx.fillStyle = PAL.emberHot; ctx.fillRect(c[0] - 0.16 * s, c[1] - 1.15 * s, 0.32 * s, 0.3 * s);
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(c[0] - 0.38 * s, c[1] - 1.15 * s); ctx.lineTo(c[0], c[1] - 1.45 * s); ctx.lineTo(c[0] + 0.38 * s, c[1] - 1.15 * s); ctx.closePath(); ctx.fill();
+        light(c[0], c[1] - s, s * 2.1, PAL.emberHot, 0.4 + night * 0.55);
+      } else if (dc === 'gazebo') {
+        ctx.strokeStyle = PAL.wood; ctx.lineWidth = Math.max(1.6, s * 0.12);
+        ctx.beginPath(); ctx.moveTo(c[0] - 0.9 * s, c[1]); ctx.lineTo(c[0] - 0.9 * s, c[1] - 1.5 * s); ctx.moveTo(c[0] + 0.9 * s, c[1]); ctx.lineTo(c[0] + 0.9 * s, c[1] - 1.5 * s); ctx.stroke();
+        ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.moveTo(c[0] - 1.15 * s, c[1] - 1.5 * s); ctx.quadraticCurveTo(c[0], c[1] - 2.4 * s, c[0] + 1.15 * s, c[1] - 1.5 * s); ctx.closePath(); ctx.fill();
+      }
+    });
+  }
+
+  // 4) Plaza Sculpture
+  const st = equipped('statue');
+  if (st !== 'none') {
+    const sx = 8.4, sz = safeZ(8.4, 2.2);
+    if (onScreenX(sx, 3)) add(sx, sz, (ctx) => {
+      const c = Pc(sx, sz, 0), s = cam.ks;
+      ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.roundRect(c[0] - 0.48 * s, c[1] - 0.45 * s, 0.96 * s, 0.45 * s, 0.08 * s); ctx.fill();
+      if (st === 'owlStatue') {
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.85 * s, 0.28 * s, 0.4 * s, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(c[0] - 0.1 * s, c[1] - 1.0 * s, 0.05 * s, 0, TAU); ctx.arc(c[0] + 0.1 * s, c[1] - 1.0 * s, 0.05 * s, 0, TAU); ctx.fill();
+      } else if (st === 'catStatue') {
+        ctx.fillStyle = PAL.peach || PAL.stone; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.62 * s, 0.34 * s, 0.18 * s, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(c[0] - 0.22 * s, c[1] - 0.72 * s, 0.14 * s, 0, TAU); ctx.fill();
+      } else if (st === 'sundial') {
+        ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.55 * s, 0.4 * s, 0.14 * s, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(c[0], c[1] - 0.55 * s); ctx.lineTo(c[0] + 0.22 * s, c[1] - 0.95 * s); ctx.lineTo(c[0] + 0.18 * s, c[1] - 0.55 * s); ctx.closePath(); ctx.fill();
+      } else if (st === 'heraldStatue') {
+        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(c[0] - 0.22 * s, c[1] - 1.05 * s, 0.26 * s, 0.12 * s, -0.5, 0, TAU); ctx.ellipse(c[0] + 0.22 * s, c[1] - 1.05 * s, 0.26 * s, 0.12 * s, 0.5, 0, TAU); ctx.fill();
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.roundRect(c[0] - 0.16 * s, c[1] - 1.25 * s, 0.32 * s, 0.8 * s, 0.12 * s); ctx.fill();
+        ctx.beginPath(); ctx.arc(c[0], c[1] - 1.38 * s, 0.15 * s, 0, TAU); ctx.fill();
+      } else if (st === 'obelisk') {
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(c[0] - 0.22 * s, c[1] - 0.45 * s); ctx.lineTo(c[0] - 0.09 * s, c[1] - 1.75 * s); ctx.lineTo(c[0], c[1] - 1.98 * s); ctx.lineTo(c[0] + 0.09 * s, c[1] - 1.75 * s); ctx.lineTo(c[0] + 0.22 * s, c[1] - 0.45 * s); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(c[0], c[1] - 1.25 * s, 0.09 * s, 0, TAU); ctx.fill();
+        light(c[0], c[1] - 1.25 * s, s * 1.8, PAL.core, 0.35 + night * 0.55);
+      } else if (st === 'guardianStag') {
+        ctx.fillStyle = PAL.sage; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.72 * s, 0.36 * s, 0.24 * s, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(c[0] - 0.2 * s, c[1] - 0.98 * s, 0.16 * s, 0, TAU); ctx.fill();
+        ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.2, 0.06 * s);
+        ctx.beginPath(); ctx.moveTo(c[0] - 0.2 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.36 * s, c[1] - 1.48 * s); ctx.moveTo(c[0] - 0.18 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.04 * s, c[1] - 1.48 * s); ctx.stroke();
+        ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(c[0] - 0.36 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.arc(c[0] - 0.04 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.fill();
+      }
+    });
+  }
+}
 const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], library: [4, 4], observatory: [3.2, 4.6], spire: [1.8, 1.6] };
 const builder = { cloth: 'mustard', cloth2: 'cream', skin: PAL.skin2, hair: '#6b4a3a', hat: 'cap', capc: 'coral', tool: 'hammer', facing: 1, phase: 0, seed: 23, moving: false, h: 1, role: 'builder' };
 function projectItems(t, night) {
@@ -588,12 +915,13 @@ function projectItems(t, night) {
     const lvl = projLvl(pj.k), building = S.build && S.build.k === pj.k;
     if (pj.k === 'keep') {
       // scaffolding climbs behind the keep while a new spire goes up
-      if (building) add(CORE_X - 1.2, 1.4, (ctx) => { const p = Pc(CORE_X - 1.2, 1.4, 0), s = A.scaffoldSprite(1.6, 9, S.build.t / S.build.total); A.blit(ctx, s, p[0], p[1]); }, -0.6);
+      if (building) add(CORE_X - 1.2, coreZ() + 0.8, (ctx) => { const p = Pc(CORE_X - 1.2, coreZ() + 0.8, 0), s = A.scaffoldSprite(1.6, 9, S.build.t / S.build.total); A.blit(ctx, s, p[0], p[1]); }, -0.6);
       continue;
     }
-    if (!onScreenX(pj.x, 6)) continue;
+    const sp = projSpot(pj);
+    if (!onScreenX(sp.x, 6)) continue;
     if (!lvl && !building && !sitesShown) continue;
-    const spots = pj.k === 'wards' ? [[pj.x, 1.9], [pj.x, -1.9]] : [[pj.x, pj.z]];
+    const spots = pj.k === 'wards' ? [[sp.x, 1.9], [sp.x, -1.9]] : [[sp.x, sp.z]];
     for (const [x, z] of spots) add(x, z, (ctx) => {
       const p = Pc(x, z, 0);
       const label = tr('proj.' + pj.k);
@@ -618,7 +946,8 @@ function projectItems(t, night) {
         return;
       }
       const s = A.projectSprite(pj.k, lvl), m = s.meta;
-      const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
+      const topScale = cam.view === 'top' && pj.k === 'gardens' ? 0.55 : 1;
+      const scale = clamp((p[1] - 5) / s.ay, 0.48, 1) * topScale, k = cam.ks * scale;
       A.blit(ctx, s, p[0], p[1], scale);
       spriteHit(s, p[0], p[1], 'project', pj.k, label, scale);
       if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
@@ -666,6 +995,7 @@ function collect(t) {
   Gs.collectGuests({ add, light, hit }, t, night);
   collectVitals({ add, light, hit }, t, night);
   collectWorks({ add, light, hit }, t, night);
+  collectCosmetics({ add, light }, t, night);
   Rf.collectProvince({ add, light }, P, t, night);
   collectAdventure({ add, hit }, t);
   collectCommissions({ add }, t, night);
@@ -687,7 +1017,8 @@ function collect(t) {
         if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 3.2, PAL.emberHot, 0.8 * Math.max(night, 0.2));
       } else if (o.kind === 'prop') {
         const s = A.propSprite(o.p);
-        const q = Pc(o.x, o.z, 0);
+        const pos = o.p === 'stones' ? siteAt('stonepile') : o;
+        const q = Pc(pos.x, pos.z, 0);
         A.blit(ctx, s, q[0], q[1]);
         if (o.p === 'logs') spriteHit(s, q[0], q[1], 'lumber', 'lumber', tr('lbl.logs'));
         if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'quarry', tr('lbl.stones'));
@@ -696,8 +1027,9 @@ function collect(t) {
     });
   }
   // castle + core + per-core braziers
-  add(CORE_X, 0.6, (ctx) => {
-    const p = Pc(CORE_X, 0.6, 0);
+  const cz = coreZ();
+  add(CORE_X, cz, (ctx) => {
+    const p = Pc(CORE_X, cz, 0);
     const s = A.castleSprite(1 + projLvl('keep'));
     const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
     A.blit(ctx, s, p[0], p[1], scale);
@@ -743,8 +1075,9 @@ function collect(t) {
   // houses
   for (const h of S.houses) {
     if (!onScreenX(h.x)) continue;
-    add(h.x, h.z, (ctx) => {
-      const p = Pc(h.x, h.z, 0);
+    const hs = houseSpot(h);
+    add(hs.x, hs.z, (ctx) => {
+      const p = Pc(hs.x, hs.z, 0);
       if (h.lvl <= 0) {
         const s = A.plotSprite();
         A.blit(ctx, s, p[0], p[1]);
@@ -771,7 +1104,7 @@ function collect(t) {
   }
   // granary (RAM sacks)
   {
-    const g = SITES.granary;
+    const g = siteAt('granary');
     add(g.x, g.z, (ctx) => {
       const p = Pc(g.x, g.z, 0);
       const s = A.granarySprite();
@@ -782,7 +1115,7 @@ function collect(t) {
   }
   // windmill (CPU)
   {
-    const m = SITES.mill;
+    const m = siteAt('mill');
     add(m.x, m.z, (ctx) => {
       const p = Pc(m.x, m.z, 0);
       const s = A.windmillSprite();
@@ -796,7 +1129,10 @@ function collect(t) {
         ctx.rotate(Math.PI / 2);
         ctx.fillStyle = PAL.wood2; ctx.fillRect(-cam.ks * 0.05, 0, cam.ks * 0.1, cam.ks * 2.3);
         ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.fillRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
-        ctx.strokeStyle = alpha(PAL.wood2, 0.6); ctx.lineWidth = 1; ctx.strokeRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
+        ctx.strokeStyle = alpha(PAL.wood2, 0.55); ctx.lineWidth = 1; ctx.strokeRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
+        ctx.beginPath();
+        for (let r = 1; r <= 3; r++) { const ry = cam.ks * (0.4 + r * 0.45); ctx.moveTo(cam.ks * 0.07, ry); ctx.lineTo(cam.ks * 0.49, ry); }
+        ctx.stroke();
       }
       ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, cam.ks * 0.16, 0, TAU); ctx.fill();
       ctx.restore();
@@ -823,13 +1159,14 @@ function collect(t) {
   }
   // mine (Disk)
   {
-    const m = SITES.mine;
+    const m = siteAt('mine');
     add(m.x, m.z, (ctx) => {
       const p = Pc(m.x, m.z, 0);
       const s = A.mineSprite();
-      A.blit(ctx, s, p[0], p[1]);
-      spriteHit(s, p[0], p[1], 'quarry', 'quarry', tr('lbl.mine'));
-      const lx = p[0] + s.meta.lantern[0] * cam.ks, ly = p[1] + s.meta.lantern[1] * cam.ks;
+      A.blit(ctx, s, p[0], p[1], top ? 0.86 : 1);
+      spriteHit(s, p[0], p[1], 'quarry', 'quarry', tr('lbl.mine'), top ? 0.86 : 1);
+      const sc = top ? 0.86 : 1;
+      const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
       ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
       light(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
     }, -0.2);
@@ -853,9 +1190,9 @@ function collect(t) {
   // gate
   add(GATE_X, 0, (ctx) => {
     const p = Pc(GATE_X, 0, 0);
-    const s = A.gateSprite(S.gate.lvl);
+    const s = A.gateSprite(S.gate.lvl, S.loc !== 'vale');
     const broken = S.gate.hp <= 0;
-    A.blit(ctx, s, p[0], p[1]);
+    A.blit(ctx, s, p[0], p[1], 1, top && cam.mirror);
     // the gate door: lowers when broken, shakes when hit
     const dw = s.meta.doorW * cam.ks, dt = s.meta.doorTop * cam.ks;
     const hpU = S.gate.hp / S.gate.max;
@@ -914,8 +1251,9 @@ function collect(t) {
     });
   });
   // rift
-  add(RIFT_X, 0, (ctx) => {
-    const p = Pc(RIFT_X, 0, 0);
+  const riftZ = top ? roadZ(RIFT_X) : 0;
+  add(RIFT_X, riftZ, (ctx) => {
+    const p = Pc(RIFT_X, riftZ, 0);
     const fr = A.riftFrameSprite();
     const power = clamp(tele.s.cpu * 0.8 + live.riftPulse * 0.5);
     const rc = Rf.riftColors();
@@ -981,24 +1319,29 @@ function collect(t) {
       if (pr.kind === 'arrow') {
         const ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
         ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
+        ctx.strokeStyle = alpha(PAL.cream, 0.35); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
+        ctx.beginPath(); ctx.moveTo(-cam.ks * 0.95, 0); ctx.lineTo(-cam.ks * 0.55, 0); ctx.stroke();
         ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, cam.ks * 0.06);
         ctx.beginPath(); ctx.moveTo(-cam.ks * 0.55, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(0, -1.6); ctx.lineTo(cam.ks * 0.16, 0); ctx.lineTo(0, 1.6); ctx.closePath(); ctx.fill();
         ctx.fillStyle = PAL.cream; ctx.fillRect(-cam.ks * 0.55, -1.5, cam.ks * 0.15, 3);
         ctx.restore();
       } else {
-        A.drawGlow(ctx, a[0], a[1], cam.ks * 0.9, PAL.lavender, 0.9);
+        A.drawGlow(ctx, a[0], a[1], cam.ks * 1.05, PAL.lavender, 0.72);
         ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.16, 0, TAU); ctx.fill();
-        light(a[0], a[1], cam.ks * 2, PAL.lavender, 0.5);
+        light(a[0], a[1], cam.ks * 2, PAL.lavender, 0.45);
       }
     }, -5);
   }
 }
 
 function hpBar(ctx, x, y, w, u, col) {
-  ctx.fillStyle = 'rgba(59,46,69,0.45)';
-  ctx.beginPath(); ctx.roundRect(x - w / 2 - 1, y - 1, w + 2, 5, 2.5); ctx.fill();
+  ctx.fillStyle = 'rgba(59,46,69,0.52)';
+  ctx.beginPath(); ctx.roundRect(x - w / 2 - 1, y - 1, w + 2, 5.5, 2.75); ctx.fill();
   ctx.fillStyle = col;
-  ctx.beginPath(); ctx.roundRect(x - w / 2, y, Math.max(1, w * clamp(u)), 3, 1.5); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y, Math.max(1.5, w * clamp(u)), 3.5, 1.75); ctx.fill();
+  ctx.fillStyle = 'rgba(255,250,242,0.28)';
+  ctx.fillRect(x - w / 2 + 0.5, y, Math.max(0, w * clamp(u) - 1), 1);
 }
 
 // ------------------------------------------------------------------ particles, birds, bolts
@@ -1010,8 +1353,7 @@ function drawParticles(ctx) {
     const s = p.s * cam.ks;
     switch (p.type) {
       case 'smoke':
-        ctx.fillStyle = alpha(p.col, 0.35 * (1 - u));
-        ctx.beginPath(); ctx.arc(q[0], q[1], s * 1.4, 0, TAU); ctx.fill(); break;
+        A.drawPuff(ctx, q[0], q[1], Math.max(2, s * 1.6), Math.max(2, s * 1.4), p.col || PAL.stone2, 0.32 * Math.sin(u * Math.PI)); break;
       case 'spark': case 'ember':
         ctx.fillStyle = alpha(p.col || PAL.emberHot, 1 - u);
         ctx.fillRect(q[0] - s / 2, q[1] - s / 2, Math.max(1.5, s), Math.max(1.5, s)); break;
@@ -1057,24 +1399,31 @@ function drawBolts(ctx, t) {
     const u = b.t / b.life;
     const g = P(b.x, b.z, b.y);
     if (b.lightning) {
-      const gx = g[0], gy = g[1];
-      ctx.strokeStyle = alpha(PAL.coreHot, 1 - u); ctx.lineWidth = Math.max(2, cam.ks * 0.18) * (1 - u);
-      ctx.beginPath(); let x = gx + (Math.random() - 0.5) * 20; ctx.moveTo(x, -10);
-      const steps = 9;
-      for (let i = 1; i <= steps; i++) { x = lerp(x, gx, i / steps) + (Math.random() - 0.5) * cam.ks * (1 - i / steps) * 1.6; ctx.lineTo(x, lerp(-10, gy - cam.ks * 0.5, i / steps)); }
+      const gx = g[0], gy = g[1], fade = 1 - u;
+      ctx.strokeStyle = alpha(PAL.core, 0.35 * fade); ctx.lineWidth = Math.max(4, cam.ks * 0.36) * fade;
+      ctx.beginPath(); let x = gx + (Math.random() - 0.5) * 16; ctx.moveTo(x, -10);
+      const steps = 9, pts = [[x, -10]];
+      for (let i = 1; i <= steps; i++) { x = lerp(x, gx, i / steps) + (Math.random() - 0.5) * cam.ks * (1 - i / steps) * 1.4; const yy = lerp(-10, gy - cam.ks * 0.5, i / steps); ctx.lineTo(x, yy); pts.push([x, yy]); }
       ctx.stroke();
-      light(gx, gy - cam.ks, cam.ks * 7 * (1 - u), PAL.coreHot, 1 - u);
-      ctx.fillStyle = alpha(PAL.coreHot, 0.4 * (1 - u)); ctx.beginPath(); ctx.ellipse(gx, gy, cam.ks * b.r * (0.5 + u), cam.ks * b.r * 0.3 * (0.5 + u), 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = alpha(PAL.coreHot, 0.92 * fade); ctx.lineWidth = Math.max(1.8, cam.ks * 0.15) * fade;
+      ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke();
+      light(gx, gy - cam.ks, cam.ks * 6.5 * fade, PAL.coreHot, fade * 0.85);
+      ctx.fillStyle = alpha(PAL.coreHot, 0.3 * fade); ctx.beginPath(); ctx.ellipse(gx, gy, cam.ks * b.r * (0.45 + u), cam.ks * b.r * 0.28 * (0.45 + u), 0, 0, TAU); ctx.fill();
     } else if (b.beam) {
-      const c = P(CORE_X, 0.6, cam.view === 'top' ? 4 : 7.6);
-      const cx = c[0], cy = c[1];
-      ctx.strokeStyle = alpha(PAL.core, 1 - u); ctx.lineWidth = Math.max(2, cam.ks * 0.2) * (1 - u);
+      const c = P(CORE_X, coreZ(), cam.view === 'top' ? 4 : 7.6);
+      const cx = c[0], cy = c[1], fade = 1 - u;
+      ctx.strokeStyle = alpha(PAL.core, 0.4 * fade); ctx.lineWidth = Math.max(4, cam.ks * 0.35) * fade;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
-      light(g[0], g[1], cam.ks * 3, PAL.core, 1 - u);
+      ctx.strokeStyle = alpha(PAL.coreHot, 0.9 * fade); ctx.lineWidth = Math.max(1.6, cam.ks * 0.14) * fade;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
+      light(g[0], g[1], cam.ks * 2.8, PAL.core, fade * 0.85);
     } else {
-      ctx.strokeStyle = alpha(PAL.cream, 0.8 * (1 - u)); ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u, cam.ks * b.r * u * (cam.view === 'side' ? 0.3 : 0.6), 0, 0, TAU); ctx.stroke();
-      light(g[0], g[1], cam.ks * 3, PAL.lavender, 0.8 * (1 - u));
+      const sy = cam.view === 'side' ? 0.3 : 0.6, fade = 1 - u;
+      ctx.strokeStyle = alpha(PAL.lavender, 0.55 * fade); ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u, cam.ks * b.r * u * sy, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = alpha(PAL.cream, 0.72 * fade); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u * 0.72, cam.ks * b.r * u * sy * 0.72, 0, 0, TAU); ctx.stroke();
+      light(g[0], g[1], cam.ks * 2.6, PAL.lavender, 0.68 * fade);
     }
   }
 }
@@ -1086,31 +1435,31 @@ function drawHaze(ctx) {
   if (cam.view !== 'side') return;
   const hy = horizonY(), d = cam.groundY - hy;
   const bot = skyCols(S.day)[1];
-  const g = ctx.createLinearGradient(0, hy - d * 0.2, 0, hy + d * 0.6);
-  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.3, alpha(bot, 0.24)); g.addColorStop(1, alpha(bot, 0));
-  ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.2, cam.W, d * 0.8);
+  const g = ctx.createLinearGradient(0, hy - d * 0.25, 0, hy + d * 0.55);
+  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.32, alpha(bot, 0.2)); g.addColorStop(1, alpha(bot, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.25, cam.W, d * 0.8);
 }
 function drawFireflies(ctx, t, night) {
   if (night < 0.3) {
-    // by day: drifting pollen and dandelion fluff
-    const a0 = (0.3 - night) / 0.3 * 0.55;
-    ctx.fillStyle = alpha(PAL.cream, a0);
-    for (let i = 0; i < 14; i++) {
+    // by day: slow drifting pollen and dandelion fluff
+    const a0 = (0.3 - night) / 0.3 * 0.42;
+    for (let i = 0; i < 12; i++) {
       const f = fireflies[i];
-      const x = ((f.x + t * (0.35 + (i % 3) * 0.15)) % 104) - 2, y = 0.8 + ((f.y + t * 0.05 + Math.sin(t * 0.7 + f.ph) * 0.3) % 3.2);
+      const x = ((f.x + t * (0.12 + (i % 3) * 0.06)) % 104) - 2, y = 1.4 + f.y * 0.7 + Math.sin(t * 0.28 + f.ph) * 0.65;
       if (!onScreenX(x)) continue;
       const q = P(x, f.z, y);
-      ctx.fillRect(q[0], q[1], 1.6, 1.6);
+      ctx.fillStyle = alpha(PAL.cream, a0 * (0.55 + 0.45 * Math.sin(t * 0.5 + f.ph)));
+      ctx.beginPath(); ctx.arc(q[0], q[1], 1.1, 0, TAU); ctx.fill();
     }
     return;
   }
   for (const f of fireflies) {
-    const x = f.x + Math.sin(t * 0.3 + f.ph) * 1.5, y = f.y + Math.sin(t * 0.9 + f.ph * 2) * 0.4;
+    const x = f.x + Math.sin(t * 0.14 + f.ph) * 1.6, y = f.y + Math.sin(t * 0.35 + f.ph * 2) * 0.45;
     if (!onScreenX(x)) continue;
     const q = P(x, f.z, y);
-    const a = (night - 0.3) * (0.5 + 0.5 * Math.sin(t * 3 + f.ph * 5));
-    light(q[0], q[1], cam.ks * 0.8, PAL.glassLit, a);
-    ctx.fillStyle = alpha(PAL.cream, a); ctx.fillRect(q[0] - 1, q[1] - 1, 2, 2);
+    const a = (night - 0.3) * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 1.2 + f.ph * 5)));
+    light(q[0], q[1], cam.ks * 0.85, PAL.glassLit, a * 0.85);
+    ctx.fillStyle = alpha(PAL.cream, a); ctx.beginPath(); ctx.arc(q[0], q[1], 1.15, 0, TAU); ctx.fill();
   }
 }
 function drawFog(ctx, t) {
@@ -1119,30 +1468,32 @@ function drawFog(ctx, t) {
   if (cam.view === 'side') {
     const y = cam.groundY;
     for (let i = 0; i < 3; i++) {
-      const yy = y - cam.ks * (0.2 + i * 0.9);
-      const g = ctx.createLinearGradient(0, yy - cam.ks * 1.6, 0, yy + cam.ks * 1.6);
-      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.29 - i * 0.07))); g.addColorStop(1, alpha(PAL.mist, 0));
+      const yy = y - cam.ks * (0.2 + i * 0.9) + Math.sin(t * 0.06 + i * 2.1) * cam.ks * 0.18;
+      const g = ctx.createLinearGradient(0, yy - cam.ks * 1.8, 0, yy + cam.ks * 1.8);
+      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.24 - i * 0.05))); g.addColorStop(1, alpha(PAL.mist, 0));
       ctx.fillStyle = g;
-      ctx.fillRect(0, yy - cam.ks * 1.6, cam.W, cam.ks * 3.2);
+      ctx.fillRect(0, yy - cam.ks * 1.8, cam.W, cam.ks * 3.6);
     }
   } else {
-    for (let i = 0; i < 7; i++) {
-      const x = (Math.sin(t * 0.05 + i * 1.7) * 0.5 + 0.5) * cam.W, y = ((i / 7 + t * 0.008) % 1) * cam.H;
-      A.drawGlow(ctx, x, y, cam.W * 0.6, PAL.mist, f * 0.35);
+    for (let i = 0; i < 6; i++) {
+      const u = (i / 6 + t * 0.0022) % 1;
+      const x = (Math.sin(t * 0.025 + i * 1.7) * 0.45 + 0.5) * cam.W, y = u * cam.H;
+      const edgeFade = Math.sin(u * Math.PI);
+      A.drawGlow(ctx, x, y, cam.W * 0.58, PAL.mist, f * 0.28 * edgeFade);
     }
   }
 }
 function drawRain(ctx, t) {
   const r = S.weather.rain;
   if (r < 0.03 || PAL.snow) return;   // in winter it snows instead (moments.js)
-  ctx.strokeStyle = alpha(PAL.mist, 0.4 * r); ctx.lineWidth = 1;
+  ctx.strokeStyle = alpha(PAL.mist, 0.32 * r); ctx.lineWidth = 1;
   ctx.beginPath();
-  const n = Math.round(cam.W * cam.H / 4500 * r);
-  const slant = 3 + S.weather.wind * 6;
+  const n = Math.round(cam.W * cam.H / 4800 * r);
+  const slant = 2.5 + S.weather.wind * 5;
   for (let i = 0; i < n; i++) {
-    const x = ((i * 97.13 + t * 40 * ((i % 3) + 2)) % (cam.W + 40)) - 20;
-    const y = ((i * 53.7 + t * 600 * (0.8 + (i % 5) * 0.08)) % (cam.H + 30)) - 15;
-    ctx.moveTo(x, y); ctx.lineTo(x - slant, y + 10);
+    const x = ((i * 97.13 + t * 22 * ((i % 3) + 2)) % (cam.W + 40)) - 20;
+    const y = ((i * 53.7 + t * 360 * (0.8 + (i % 5) * 0.08)) % (cam.H + 30)) - 15;
+    ctx.moveTo(x, y); ctx.lineTo(x - slant, y + 9);
   }
   ctx.stroke();
 }
@@ -1190,7 +1541,7 @@ function drawTexts(ctx) {
     const u = tx.t / tx.life;
     const a = u < 0.15 ? u / 0.15 : 1 - smooth((u - 0.5) / 0.5) * (u > 0.5 ? 1 : 0);
     const col = tx.kind === 'gold' ? PAL.gold : tx.kind === 'wood' ? PAL.peach : PAL.stone;
-    ctx.lineWidth = 3; ctx.strokeStyle = alpha(PAL.ink, 0.42 * a);
+    ctx.lineWidth = 3.2; ctx.lineJoin = 'round'; ctx.strokeStyle = alpha(PAL.ink, 0.52 * a);
     ctx.strokeText(tx.text, q[0], q[1]);
     ctx.fillStyle = alpha(col, a); ctx.fillText(tx.text, q[0], q[1]);
     ctx.fillStyle = alpha(col, a);
@@ -1211,18 +1562,18 @@ function drawBubbles(ctx) {
     if (maxW < 24) continue;
     const lines = Gs.wrap(ctx, b.text, maxW);
     if (!lines.length) continue;
-    const row = fs + 4, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 14, h = row * lines.length + 7;
+    const row = fs + 5, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 16, h = row * lines.length + 10;
     const x = clamp(q[0], w / 2 + 3, cam.W - w / 2 - 3);
     const floor = cam.H - 9;
-    const y = clamp(q[1] - 4, Math.min(floor, h + (cam.view === 'top' ? 103 : cam.W <= 465 ? 70 : 42)), floor);
+    const y = clamp(q[1] - 4, Math.min(floor, h + (cam.view === 'top' ? 108 : cam.W <= 465 ? 74 : 44)), floor);
     const tip = clamp(q[0], x - w / 2 + 8, x + w / 2 - 8);
     ctx.globalAlpha = a;
-    ctx.fillStyle = alpha(PAL.cream, 0.92);
-    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, 0.94);
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(14, h / 2)); ctx.fill();
     ctx.beginPath(); ctx.moveTo(tip - 4, y - 1); ctx.lineTo(tip, y + 5); ctx.lineTo(tip + 4, y - 1); ctx.fill();
-    ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.stroke();
+    ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(14, h / 2)); ctx.stroke();
     ctx.fillStyle = PAL.ink;
-    lines.forEach((line, i) => ctx.fillText(line, x, y - h + fs + 3 + i * row, maxW));
+    lines.forEach((line, i) => ctx.fillText(line, x, y - h + fs + 4 + i * row, maxW));
     ctx.globalAlpha = 1;
   }
 }
@@ -1231,11 +1582,11 @@ function drawBubbles(ctx) {
 // Live readings pinned to the scenery each one drives, with a half-hour sparkline and the
 // busiest process. Shown on demand only (toggle, hover on its button, or a herald's peek).
 const LENS = [
-  { k: 'cpu', col: 'coral', at: () => [RIFT_X - 2, 0, 3.6] },
+  { k: 'cpu', col: 'coral', at: () => [RIFT_X - 2, cam.view === 'top' ? roadZ(RIFT_X) : 0, 3.6] },
   { k: 'gpu', col: 'lavender', at: () => [SITES.forge.x - 0.4, SITES.forge.z, 3.2] },
-  { k: 'ram', col: 'sage', at: () => [SITES.granary.x + 0.4, SITES.granary.z, 4.4] },
-  { k: 'disk', col: 'peach', at: () => [SITES.mine.x, SITES.mine.z, 3.0] },
-  { k: 'net', col: 'teal', at: () => [CORE_X + 3.4, 0.6, cam.view === 'top' ? 5 : 9.5] },
+  { k: 'ram', col: 'sage', at: () => { const g = siteAt('granary'); return [g.x + 0.4, g.z, 4.4]; } },
+  { k: 'disk', col: 'peach', at: () => { const m = siteAt('mine'); return [m.x, m.z, 3.0]; } },
+  { k: 'net', col: 'teal', at: () => [CORE_X + 3.4, coreZ(), cam.view === 'top' ? 5 : 9.5] },
   { k: 'procs', col: 'gold', at: () => [SITES.well.x, SITES.well.z, 2.2] },
 ];
 let lensA = 0;
@@ -1255,9 +1606,12 @@ function lensText(k) {
 }
 const F_T = '700 9.5px "Segoe UI", "Leelawadee UI", sans-serif', F_V = '600 12px "Segoe UI", "Leelawadee UI", sans-serif', F_S = '500 10px "Segoe UI", "Leelawadee UI", sans-serif';
 function drawLens(ctx) {
-  lensA += ((lensWanted() ? 1 : 0) - lensA) * 0.25;
+  const want = lensWanted() ? 1 : 0;
+  lensA += (want - lensA) * (want ? 0.25 : 0.42);
+  if (!want && lensA < 0.04) { lensA = 0; return; }
   if (lensA < 0.02) return;
   const small = cam.H < 190 && cam.view === 'side';
+  const pad = 8, gap = 8;
   const boxes = [];
   for (const L of LENS) {
     const [x, z, y] = L.at();
@@ -1268,25 +1622,25 @@ function drawLens(ctx) {
     ctx.font = F_V; const vw = ctx.measureText(tx.val).width;
     ctx.font = F_S; const sw = tx.sub && !small ? ctx.measureText(tx.sub).width : 0;
     const spark = recent[L.k]?.some(v => v != null) && !small;
-    const w = Math.min(cam.W - 12, Math.ceil(Math.max(tw + vw + 28 + (spark ? 48 : 0), sw + 22))), h = tx.sub && !small ? 36 : 24;
+    const w = Math.min(cam.W - pad * 2, Math.ceil(Math.max(tw + vw + 28 + (spark ? 48 : 0), sw + 22))), h = tx.sub && !small ? 39 : 26;
     boxes.push({ L, tx, a, w, h, x: a[0] - w / 2, y: a[1] - h - 14, spark });
   }
   // keep the labels inside the strip and off each other
   // stay clear of the HUD pills along the top (they stack higher on side strips)
-  const minY = cam.view === 'top' ? 104 : cam.W <= 465 ? 71 : 44;
+  const minY = cam.view === 'top' ? 108 : cam.W <= 465 ? 72 : 46;
   const placed = [];
   for (const b of boxes) {
-    const low = cam.H - b.h - 5, right = cam.W - b.w - 5;
-    if (low < minY || right < 5) continue;
-    const xs = [clamp(b.x, 5, right), 5, right];
-    const ys = [clamp(b.y, minY, low), minY, low];
+    const low = cam.H - b.h - pad, right = cam.W - b.w - pad;
+    if (low < minY || right < pad) continue;
+    const xs = [clamp(b.x, pad, right), pad, right];
+    const ys = [clamp(b.y, minY, low), clamp(b.a[1] + 14, minY, low), minY, low];
     for (const p of placed) {
-      xs.push(clamp(p.x - b.w - 5, 5, right), clamp(p.x + p.w + 5, 5, right));
-      ys.push(clamp(p.y - b.h - 5, minY, low), clamp(p.y + p.h + 5, minY, low));
+      xs.push(clamp(p.x - b.w - gap, pad, right), clamp(p.x + p.w + gap, pad, right));
+      ys.push(clamp(p.y - b.h - gap, minY, low), clamp(p.y + p.h + gap, minY, low));
     }
     let distance = Infinity, best = null;
     for (const x of xs) for (const y of ys) {
-      if (placed.some(p => x < p.x + p.w + 4 && x + b.w + 4 > p.x && y < p.y + p.h + 4 && y + b.h + 4 > p.y)) continue;
+      if (placed.some(p => x < p.x + p.w + gap && x + b.w + gap > p.x && y < p.y + p.h + gap && y + b.h + gap > p.y)) continue;
       const delta = Math.abs(x - b.x) + Math.abs(y - b.y);
       if (delta < distance) { best = [x, y]; distance = delta; }
     }
@@ -1300,17 +1654,17 @@ function drawLens(ctx) {
     ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(b.a[0], b.a[1]); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.a[0], b.a[1], 2.6, 0, TAU); ctx.fill();
-    ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 9); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, 0.94); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 9); ctx.fill();
     ctx.strokeStyle = alpha(PAL.ink, 0.14); ctx.stroke();
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.x + 10, b.y + 11, 3.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.x + 10, b.y + 12.5, 3.2, 0, TAU); ctx.fill();
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.font = F_T; ctx.fillStyle = alpha(PAL.ink, 0.62); ctx.fillText(b.tx.title, b.x + 18, b.y + 11.5);
+    ctx.font = F_T; ctx.fillStyle = alpha(PAL.ink, 0.62); ctx.fillText(b.tx.title, b.x + 18, b.y + 12.5);
     const tw = ctx.measureText(b.tx.title).width;
     ctx.font = F_V; ctx.fillStyle = PAL.ink;
     const spark = b.spark && b.w >= 145;
-    ctx.fillText(b.tx.val, b.x + 24 + tw, b.y + 11.5, Math.max(10, b.w - tw - 29 - (spark ? 48 : 0)));
+    ctx.fillText(b.tx.val, b.x + 24 + tw, b.y + 12.5, Math.max(10, b.w - tw - 29 - (spark ? 48 : 0)));
     if (spark) {
-      const sp = recent[b.L.k], sx = b.x + b.w - 50, sy = b.y + 5, sw = 42, sh = 12;
+      const sp = recent[b.L.k], sx = b.x + b.w - 50, sy = b.y + 6, sw = 42, sh = 12;
       ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath();
       let previous = false;
       sp.forEach((v, i) => {
@@ -1321,7 +1675,7 @@ function drawLens(ctx) {
       });
       ctx.stroke();
     }
-    if (b.h > 24) { ctx.font = F_S; ctx.fillStyle = alpha(PAL.ink, 0.76); ctx.fillText(b.tx.sub, b.x + 10, b.y + 26, b.w - 20); }
+    if (b.h > 26) { ctx.font = F_S; ctx.fillStyle = alpha(PAL.ink, 0.76); ctx.fillText(b.tx.sub, b.x + 10, b.y + 28, b.w - 20); }
     hit(b.x, b.y, b.x + b.w, b.y + b.h, 'lens', b.L.k, b.tx.title);
   }
   ctx.textBaseline = 'alphabetic';
@@ -1336,11 +1690,12 @@ export function renderFrame(ctx, dt, t) {
   const night = 1 - daylight();
   const top = cam.view === 'top';
   // 1) sky, clouds and the cached ground
-  if (!top) drawSky(ctx);
+  if (!top) drawSky(ctx, t);
   drawClouds(ctx, dt, t);
   if (!top) Life.drawSkyLife(ctx, t, horizonY(), light);
   drawBackdrop(ctx);
-  if (!top) Rf.drawProvinceLive(ctx, cam.W, horizonY(), t, night);
+  if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), t, night); drawSkyEventHorizon(ctx, t, horizonY(), night); }
+  else drawSkyEventTopSea(ctx, t, P);
   drawHaze(ctx);
   drawCameo(ctx, 'sky');
   drawCloudShadows(ctx);
@@ -1352,6 +1707,7 @@ export function renderFrame(ctx, dt, t) {
   // 2) the diorama, far to near
   for (const it of items) it.fn(ctx);
   Life.drawAirLife(ctx, t, light);
+  drawSkyEventAir(ctx, t);
   drawForeground(ctx);
   drawCameo(ctx, 'ground');
   drawParticles(ctx);
@@ -1367,9 +1723,10 @@ export function renderFrame(ctx, dt, t) {
     ctx.fillRect(0, 0, cam.W, cam.H);
     ctx.globalCompositeOperation = 'source-over';
   }
+  drawSkyEventNight(ctx, t, night, horizonY());
   if (!top) drawNightSky(ctx, t, night);
   Life.drawNightLife(ctx, t, night, horizonY(), gc, light);
-  Rf.drawProvinceNight(ctx, cam.W, horizonY(), t, night);
+  if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), t, night);
   drawFog(ctx, t);
   drawShafts(ctx, t);
   // 4) additive lights
@@ -1380,7 +1737,9 @@ export function renderFrame(ctx, dt, t) {
   ctx.globalCompositeOperation = 'source-over';
   drawRain(ctx, t);
   Life.drawWeatherLife(ctx, t);
+  drawSkyEventWeather(ctx, t);
   if (!document.body.classList.contains('app')) drawVignette(ctx);
+  drawPaperOverlay(ctx, cam.W, cam.H, 0.16);
   Gs.captureQueuedPhoto(ctx);
   // 5) readable overlays
   drawTexts(ctx);

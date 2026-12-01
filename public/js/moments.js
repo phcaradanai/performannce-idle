@@ -4,13 +4,13 @@
 //    after rain, shooting stars, deer at dawn and dusk, a cloud shaped like a whale
 // None of it touches the economy; it only adds to the Almanac's Sightings.
 import { cam, P, Pc, onScreenX } from './cam.js';
-import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B } from './world.js';
+import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
 
-export const MOMENT_KEYS = ['balloon', 'caravan', 'lanterns', 'rainbow', 'star', 'deer', 'whale'];
+export const MOMENT_KEYS = ['balloon', 'caravan', 'lanterns', 'rainbow', 'star', 'deer', 'whale', 'starryNight', 'parrots', 'pirateFleet', 'aurora', 'sandstorm'];
 // rare visitors, each tied to a season or an hour; the Observatory makes them likelier
 export const CREATURE_KEYS = ['stag', 'foxes', 'tortoise', 'spirit', 'owl', 'dragon'];
 const M = { next: 45, balloon: null, caravan: null, lanterns: null, rainbow: 0, whale: null, deer: null, stars: [], starT: 15, wasRain: 0, lanternDay: -1,
@@ -29,11 +29,14 @@ function see(k, toastKey, onlyFirst = false) {
 const fade = (u, a = 0.12) => Math.min(1, u / a, (1 - u) / a);
 
 // ------------------------------------------------------------------ the cat
-const CAT_SPOTS = [
-  { x: SITES.well.x + 1.1, z: SITES.well.z - 0.5 }, { x: SITES.forge.x + 1.9, z: SITES.forge.z - 0.3, warm: true },
-  { x: 23.4, z: 1.4 }, { x: 8.6, z: -0.9 }, { x: SITES.granary.x - 1.4, z: SITES.granary.z - 0.6 }, { x: ELDER.x + 1.2, z: ELDER.z - 1.4 },
-];
-const cat = { x: CAT_SPOTS[0].x, z: CAT_SPOTS[0].z, tx: 0, tz: 0, state: 'nap', t: 30, face: 1, phase: 0 };
+const CAT_SPOTS = () => {
+  const gr = siteAt('granary'), el = siteAt('elder');
+  return [
+    { x: SITES.well.x + 1.1, z: SITES.well.z - 0.5 }, { x: SITES.forge.x + 1.9, z: SITES.forge.z - 0.3, warm: true },
+    { x: 23.4, z: 1.4 }, { x: 8.6, z: -0.9 }, { x: gr.x - 1.4, z: gr.z - 0.6 }, { x: el.x + 1.2, z: el.z - 1.4 },
+  ];
+};
+const cat = { x: SITES.well.x + 1.1, z: SITES.well.z - 0.5, tx: 0, tz: 0, state: 'nap', t: 30, face: 1, phase: 0 };
 export const biscuit = cat;
 function updateCat(dt) {
   cat.t -= dt;
@@ -45,7 +48,7 @@ function updateCat(dt) {
     cat.face = dx >= 0 ? 1 : -1; cat.phase += dt * 9;
   } else if (cat.t <= 0) {
     // by night the cat heads for the forge's warmth; by day anywhere sunny
-    const spots = isNight() ? CAT_SPOTS.filter((s) => s.warm) : CAT_SPOTS;
+    const all = CAT_SPOTS(), spots = isNight() ? all.filter((s) => s.warm) : all;
     const s = pick(spots);
     cat.tx = s.x + rand(-0.3, 0.3); cat.tz = s.z + rand(-0.2, 0.2);
     cat.state = 'walk';
@@ -334,35 +337,36 @@ const explorers = [
 const LAMPS = [9.5, 17.5, 26, 34, 42.5, 49];
 function collectRare(api, t, night) {
   const { add, light, hit } = api;
-  if (M.stag && onScreenX(M.stag.x)) add(M.stag.x, M.stag.z, (ctx) => { ctx.globalAlpha = fade(M.stag.u, 0.08); drawDeer(ctx, M.stag, t, 0, false, true); ctx.globalAlpha = 1; light(...P(M.stag.x, M.stag.z, 1.2), cam.ks * 2.4, PAL.cream, 0.35); });
+  if (M.stag && onScreenX(M.stag.x)) { const sz = cam.view === 'top' ? Math.min(M.stag.z, 3.4) : M.stag.z; add(M.stag.x, sz, (ctx) => { ctx.globalAlpha = fade(M.stag.u, 0.08); drawDeer(ctx, { ...M.stag, z: sz }, t, 0, false, true); ctx.globalAlpha = 1; light(...P(M.stag.x, sz, 1.2), cam.ks * 2.4, PAL.cream, 0.35); }); }
   if (M.foxes) {
     const f = M.foxes, x = lerp(-2, 70, f.u);
     if (onScreenX(x)) add(x, -5.4, (ctx) => { const s = cam.ks * 0.95; drawFox(ctx, x, -5.4, s, 1, t, false, false); drawFox(ctx, x - 1.1, -5.9, s * 0.6, 1, t, true, true); drawFox(ctx, x - 1.9, -5.2, s * 0.6, 1, t + 0.5, true, true); });
   }
   if (M.tortoise) {
-    const x = lerp(108, -8, M.tortoise.u), z = cam.view === 'side' ? 7.6 : 6.1;
+    const x = lerp(108, -8, M.tortoise.u), z = cam.view === 'side' ? 7.6 : 3.7;
     add(x, z, (ctx) => { ctx.globalAlpha = fade(M.tortoise.u, 0.05); drawTortoise(ctx, x, z, t); ctx.globalAlpha = 1; });
   }
-  if (M.spirit) add(ELDER.x, ELDER.z - 1.5, (ctx) => {
-    const a = t * 0.7, q = P(ELDER.x + Math.cos(a) * 3.2, ELDER.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8), al = fade(M.spirit.u, 0.08);
-    for (let i = 1; i < 6; i++) { const b = a - i * 0.12, r = P(ELDER.x + Math.cos(b) * 3.2, ELDER.z - 1 + Math.sin(b) * 1.2, 4.6 + Math.sin((t - i * 0.17) * 1.3) * 0.8); ctx.fillStyle = alpha(PAL.core, 0.35 * al * (1 - i / 6)); ctx.beginPath(); ctx.arc(r[0], r[1], cam.ks * 0.12 * (1 - i / 7), 0, TAU); ctx.fill(); }
-    const [qx, qy] = P(ELDER.x + Math.cos(a) * 3.2, ELDER.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8);
+  const el = siteAt('elder');
+  if (M.spirit) add(el.x, el.z - 1.5, (ctx) => {
+    const a = t * 0.7, q = P(el.x + Math.cos(a) * 3.2, el.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8), al = fade(M.spirit.u, 0.08);
+    for (let i = 1; i < 6; i++) { const b = a - i * 0.12, r = P(el.x + Math.cos(b) * 3.2, el.z - 1 + Math.sin(b) * 1.2, 4.6 + Math.sin((t - i * 0.17) * 1.3) * 0.8); ctx.fillStyle = alpha(PAL.core, 0.35 * al * (1 - i / 6)); ctx.beginPath(); ctx.arc(r[0], r[1], cam.ks * 0.12 * (1 - i / 7), 0, TAU); ctx.fill(); }
+    const [qx, qy] = P(el.x + Math.cos(a) * 3.2, el.z - 1 + Math.sin(a) * 1.2, 4.6 + Math.sin(t * 1.3) * 0.8);
     ctx.fillStyle = alpha(PAL.coreHot, al); ctx.beginPath(); ctx.arc(qx, qy, cam.ks * 0.18, 0, TAU); ctx.fill();
     light(qx, qy, cam.ks * 2.4, PAL.core, al);
   }, 1);
-  if (M.owl) add(ELDER.x, ELDER.z, (ctx) => {
-    const q = P(ELDER.x - 2.6, ELDER.z, cam.view === 'side' ? 3.9 : 2.4);
+  if (M.owl) add(el.x, el.z, (ctx) => {
+    const q = P(el.x - 2.6, el.z, cam.view === 'side' ? 3.9 : 2.4);
     ctx.globalAlpha = fade(M.owl.u, 0.06); drawOwl(ctx, q[0], q[1], cam.ks * 0.8, t); ctx.globalAlpha = 1;
   }, 0.5);
-  if (M.dragon) add(CORE_X + 3, 0.7, (ctx) => {
+  if (M.dragon) add(CORE_X + 3, coreZ(), (ctx) => {
     const d = M.dragon, fly = Math.max(0, (d.u - 0.88) / 0.12);
-    const q = P(CORE_X + 3 + fly * 8, 0.6, (cam.view === 'side' ? 4.4 : 2.8) + fly * 6);
+    const q = P(CORE_X + 3 + fly * 8, coreZ(), (cam.view === 'side' ? 4.4 : 2.8) + fly * 6);
     ctx.globalAlpha = 1 - fly * 0.9; drawDragonling(ctx, q[0], q[1], cam.ks * 0.9, t, d.u > 0.8); ctx.globalAlpha = 1;
     if (!fly) hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 0.8, q[0] + cam.ks * 0.8, q[1], 'info', 'dragon', tr('cr.dragon'));
   }, 0.6);
   // expedition party on the road (out and back; away in between)
   if (S.exp) {
-    const e = S.exp, walk = 55, out = e.t < walk, back = e.t > e.total - walk;
+    const e = S.exp, walk = Math.min(35, (e.total || 180) * 0.16), out = e.t < walk, back = e.t > e.total - walk;
     if (out || back) {
       const u = out ? e.t / walk : 1 - (e.total - e.t) / walk;
       const x = lerp(CORE_X + 4, 101, u), f = out ? 1 : -1;
@@ -396,14 +400,14 @@ function collectRare(api, t, night) {
 // winter snow and the seasons' drifting petals/leaves are drawn after the grade
 export function drawWeatherLife(ctx, t) {
   if (season() !== 3) return;
-  const n = Math.round((cam.W * cam.H) / 2600 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
-  ctx.fillStyle = alpha('#ffffff', 0.85);
+  const n = Math.round((cam.W * cam.H) / 2800 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
+  ctx.fillStyle = alpha('#ffffff', 0.78);
   for (let i = 0; i < n; i++) {
-    const sp = 7 + (i % 4) * 3 + S.weather.rain * 10;
-    const x = (((i * 97.13 + t * (2 + (i % 3) * 1.5) + Math.sin(t * 0.45 + i) * 7) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
+    const sp = 4.5 + (i % 4) * 1.8 + S.weather.rain * 4.5;
+    const x = (((i * 97.13 + t * (1.0 + (i % 3) * 0.7) + Math.sin(t * 0.28 + i) * 5) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
     const y = ((i * 53.7 + t * sp) % (cam.H + 10)) - 5;
     const r = 0.8 + (i % 3) * 0.45;
-    ctx.fillRect(x, y, r, r);
+    ctx.beginPath(); ctx.arc(x, y, r * 0.65, 0, TAU); ctx.fill();
   }
 }
 
@@ -416,26 +420,28 @@ export function collectLife(api, t, night) {
   collectRare(api, t, night);
   const top = cam.view === 'top';
   // the Elder Oak
-  if (onScreenX(ELDER.x, 8)) add(ELDER.x, ELDER.z, (ctx) => {
-    const p = Pc(ELDER.x, ELDER.z, 0);
+  const el = siteAt('elder');
+  if (onScreenX(el.x, 8)) add(el.x, el.z, (ctx) => {
+    const p = Pc(el.x, el.z, 0);
     const s = A.elderOakSprite();
-    A.blit(ctx, s, p[0], p[1]);
+    const sc = top ? 0.76 : 1;
+    A.blit(ctx, s, p[0], p[1], sc);
     for (const [lx, ly] of s.meta.lanterns) {
-      const x = p[0] + lx * cam.ks, y = p[1] + ly * cam.ks;
-      if (night > 0.2) { ctx.fillStyle = alpha(PAL.emberHot, 0.8 * night); ctx.beginPath(); ctx.arc(x, y, cam.ks * 0.11, 0, TAU); ctx.fill(); }
-      light(x, y, cam.ks * 1.3, PAL.peach, night * 0.75);
+      const x = p[0] + lx * cam.ks * sc, y = p[1] + ly * cam.ks * sc;
+      if (night > 0.2) { ctx.fillStyle = alpha(PAL.emberHot, 0.8 * night); ctx.beginPath(); ctx.arc(x, y, cam.ks * 0.11 * sc, 0, TAU); ctx.fill(); }
+      light(x, y, cam.ks * 1.3 * sc, PAL.peach, night * 0.75);
     }
     // the swing: occupied for a while every couple of minutes by day
     const busy = !isNight() && (t % 130) < 50;
     const [bx, by] = s.meta.bough, len = s.meta.trunkTop * 0.82;
     const ang = busy ? Math.sin(t * 1.9) * 0.42 : Math.sin(t * 0.9) * 0.05 * (0.5 + S.weather.wind);
-    const ax = p[0] + bx * cam.ks, ay = p[1] + by * cam.ks;
-    const sx = ax + Math.sin(ang) * len * cam.ks, sy = ay + Math.cos(ang) * len * cam.ks;
+    const ax = p[0] + bx * cam.ks * sc, ay = p[1] + by * cam.ks * sc;
+    const sx = ax + Math.sin(ang) * len * cam.ks * sc, sy = ay + Math.cos(ang) * len * cam.ks * sc;
     ctx.strokeStyle = alpha(PAL.ink, 0.5); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(ax - cam.ks * 0.25, ay); ctx.lineTo(sx - cam.ks * 0.25, sy); ctx.moveTo(ax + cam.ks * 0.25, ay); ctx.lineTo(sx + cam.ks * 0.25, sy); ctx.stroke();
-    if (busy) A.drawPerson(ctx, sx, sy + cam.ks * 0.3, cam.ks * 0.85, swingKid, t);
-    ctx.fillStyle = PAL.wood; ctx.fillRect(sx - cam.ks * 0.33, sy - 1, cam.ks * 0.66, Math.max(2, cam.ks * 0.1));
-    hit(p[0] - s.ax * 0.6, p[1] - s.ay * 0.9, p[0] + s.ax * 0.6, p[1] - cam.ks * 0.5, 'info', 'elder', tr('lbl.elder'));
+    ctx.beginPath(); ctx.moveTo(ax - cam.ks * 0.25 * sc, ay); ctx.lineTo(sx - cam.ks * 0.25 * sc, sy); ctx.moveTo(ax + cam.ks * 0.25 * sc, ay); ctx.lineTo(sx + cam.ks * 0.25 * sc, sy); ctx.stroke();
+    if (busy) A.drawPerson(ctx, sx, sy + cam.ks * 0.3 * sc, cam.ks * 0.85 * sc, swingKid, t);
+    ctx.fillStyle = PAL.wood; ctx.fillRect(sx - cam.ks * 0.33 * sc, sy - 1, cam.ks * 0.66 * sc, Math.max(2, cam.ks * 0.1 * sc));
+    hit(p[0] - s.ax * 0.6 * sc, p[1] - s.ay * 0.9 * sc, p[0] + s.ax * 0.6 * sc, p[1] - cam.ks * 0.5 * sc, 'info', 'elder', tr('lbl.elder'));
   });
   // Biscuit the cat
   if (onScreenX(cat.x) && !api.foregroundCat) add(cat.x, cat.z, (ctx) => {
@@ -444,11 +450,15 @@ export function collectLife(api, t, night) {
     hit(p[0] - cam.ks * 0.5, p[1] - cam.ks * 0.8, p[0] + cam.ks * 0.5, p[1] + 2, 'info', 'cat', tr('lbl.cat'));
   }, 0.002);
   // deer at the forest edge
-  if (M.deer && onScreenX(M.deer.x)) add(M.deer.x, M.deer.z, (ctx) => {
-    ctx.globalAlpha = fade(M.deer.u, 0.06);
-    drawDeer(ctx, M.deer, t, 0, false); drawDeer(ctx, M.deer, t, -1.3 * M.deer.face, true);
-    ctx.globalAlpha = 1;
-  });
+  if (M.deer && onScreenX(M.deer.x)) {
+    const dz = top ? Math.min(M.deer.z, 3.4) : M.deer.z;
+    add(M.deer.x, dz, (ctx) => {
+      ctx.globalAlpha = fade(M.deer.u, 0.06);
+      const dd = { ...M.deer, z: dz };
+      drawDeer(ctx, dd, t, 0, false); drawDeer(ctx, dd, t, -1.3 * dd.face, true);
+      ctx.globalAlpha = 1;
+    });
+  }
   // merchant caravan on the road
   if (M.caravan && onScreenX(M.caravan.x, 8)) add(M.caravan.x, roadZ(M.caravan.x) - 0.55, (ctx) => {
     ctx.globalAlpha = clamp(Math.min((74 - M.caravan.x) / 3, 1));
@@ -502,10 +512,10 @@ export function drawAirLife(ctx, t, light) {
 // ------------------------------------------------------------------ scheduler
 export function updateLife(dt) {
   updateCat(dt);
-  // seasonal drift: petals in spring, leaves in autumn
+  // seasonal drift: occasional gentle fallen leaves (atmos.js carries the steady motes)
   const sn = season();
-  if ((sn === 0 || sn === 2) && Math.random() < dt * (sn === 0 ? 1.1 : 1.6)) {
-    live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 7.5), vx: rand(0.4, 1.3) * (0.6 + S.weather.wind), vz: 0, vy: -0.45, t: 0, life: 8, s: sn === 0 ? 0.11 : 0.15, ph: rand(0, 6),
+  if ((sn === 0 || sn === 2) && Math.random() < dt * 0.35) {
+    live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 7.5), vx: rand(0.18, 0.42) * (0.6 + S.weather.wind), vz: 0, vy: -0.18, t: 0, life: 9, s: sn === 0 ? 0.11 : 0.14, ph: rand(0, 6),
       col: pick(sn === 0 ? [PAL.blossom, PAL.cream, PAL.rose] : [PAL.autumn, PAL.coral, PAL.mustard]) });
   }
   // rare visitors run on their own slower clock

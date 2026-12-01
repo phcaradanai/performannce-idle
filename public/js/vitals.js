@@ -10,7 +10,7 @@
 // Hover any of them for its name in words. Everything eases, and the states have a little
 // hysteresis so a reading on the edge does not flicker.
 import { cam, P, Pc, onScreenX, ZMAX } from './cam.js';
-import { S, SITES, CORE_X, RIFT_X, roadZ, toast } from './world.js';
+import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
@@ -84,10 +84,13 @@ function forge(add, light, hit, t, dt) {
     const k = cam.ks, top = cam.view === 'top', base = P(cx, f.z, cy), bx = base[0], by = base[1];
     const H = tier === 0 ? 0 : (tier === 1 ? 1.1 + g * 2 : 2.6 + g * 3.4) * k * (top ? 0.6 : 1);
     if (tier === 0) {
-      // quiet: a lazy grey smoke and a dull ember in the door
-      ctx.fillStyle = alpha(PAL.stone2, 0.55);
-      for (let i = 0; i < 3; i++) { const u = (t * 0.1 + i / 3) % 1; ctx.globalAlpha = Math.sin(u * Math.PI); ell(ctx, bx + u * k * 0.8, by - u * k * 1.8, mx(2, k * (0.18 + u * 0.3)), mx(1.6, k * (0.14 + u * 0.22))); }
-      ctx.globalAlpha = 1;
+      // quiet: a lazy soft smoke puff and a dull ember in the door
+      const sc = mixHex(PAL.stone2, PAL.cream, 0.35);
+      for (let i = 0; i < 3; i++) {
+        const u = (t * 0.042 + i / 3) % 1;
+        const a = Math.sin(u * Math.PI) * 0.36;
+        A.drawPuff(ctx, bx + u * k * 0.75 + Math.sin(t * 0.3 + i) * k * 0.1, by - u * k * 1.75, mx(3, k * (0.28 + u * 0.4)), mx(2.4, k * (0.22 + u * 0.3)), sc, a);
+      }
       light(bx, by, k * 1.4, PAL.ember, 0.25);
     } else {
       if (tier === 2) {
@@ -154,7 +157,7 @@ function storm(add, light, hit, t, dt, night) {
       for (let x = x0 + 30; x < x1; x += r0 * 1.1) ell(ctx, x + Math.sin(x) * 6, edge(x) - 2, r0 * 0.75, r0 * 0.32);
     }
     for (let i = 0; i < n; i++) {
-      const cl = CLOUDS[i], u = (cl.u + t * (0.0012 + c * 0.003)) % 1;
+      const cl = CLOUDS[i], u = (cl.u + t * (0.0006 + c * 0.0015)) % 1;
       const x = lerp(x0, x1, u), y = lerp(y0, y1, cl.y) - (tier === 2 ? r0 * 0.3 : 0), r = r0 * cl.s;
       cloud(ctx, x, y, r, body, belly, rim);
     }
@@ -182,11 +185,11 @@ function storm(add, light, hit, t, dt, night) {
     ctx.lineWidth = 1.5;
     const n = tier === 2 ? 9 : 5, W = cam.W, H = cam.H, top = cam.view === 'top', span = top ? H : W;
     for (let i = 0; i < n; i++) {
-      // each gust lives for a few seconds: it eases in, glides, and fades before it reaches the far side
-      const life = 5 + (i % 3) * 1.5, ph = (t / life + i * 0.37) % 1, a = Math.sin(ph * Math.PI) ** 2;
+      // each gust lives for several seconds: it eases in, glides calmly, and fades before reaching the far side
+      const life = 7.5 + (i % 3) * 2.2, ph = (t / life + i * 0.37) % 1, a = Math.sin(ph * Math.PI) ** 2;
       const start = ((i * 0.61 + Math.floor(t / life + i * 0.37) * 0.29) % 1) * span * 0.8, L = 50 + (i % 3) * 30;
-      const p0 = start + ph * span * (0.12 + c * 0.08);
-      ctx.strokeStyle = alpha('#ffffff', a * (tier === 2 ? 0.6 : 0.45)); ctx.beginPath();
+      const p0 = start + ph * span * (0.1 + c * 0.07);
+      ctx.strokeStyle = alpha('#ffffff', a * (tier === 2 ? 0.36 : 0.24)); ctx.beginPath();
       if (top) { const x = W * ((i * 0.37) % 1); ctx.moveTo(x, p0); ctx.quadraticCurveTo(x + 4, p0 + L / 2, x, p0 + L); }
       else { const y = H * (0.12 + ((i * 0.29) % 0.6)); ctx.moveTo(p0, y); ctx.quadraticCurveTo(p0 + L / 2, y - 4, p0 + L, y); ctx.arc(p0 + L, y - 3, 3, Math.PI / 2, -Math.PI, true); }
       ctx.stroke();
@@ -197,7 +200,7 @@ function storm(add, light, hit, t, dt, night) {
 // ------------------------------------------------------------------ RAM: four silos by the granary
 function siloSpots() {
   const top = cam.view === 'top';
-  return [0, 1, 2, 3].map((i) => top ? [28.2, 2.6 + i * 1.05] : [27.45 + i * 0.62, 4.9]);
+  return [0, 1, 2, 3].map((i) => top ? [27.7, 2.35 + i * 0.56] : [27.45 + i * 0.62, 4.9]);
 }
 function silos(add, light, hit, t) {
   const r = clamp(V.ram), tier = V.tier.ram, hot = tier === 2;
@@ -212,18 +215,20 @@ function silos(add, light, hit, t) {
       const q = Pc(x, z, 0), X = q[0] - w / 2, Y = q[1] - h, f = clamp(r * 4 - i);
       bx0 = Math.min(bx0, X); by0 = Math.min(by0, Y - w * 0.5); bx1 = Math.max(bx1, X + w); by1 = Math.max(by1, q[1]);
       ctx.fillStyle = alpha('#3b2e45', 0.18); ell(ctx, q[0] + 1, q[1], w * 0.8, w * 0.22);
-      // the tube: dark glass, a wooden frame, the grain level, a conical cap
+      // the tube: dark glass, subtle cylindrical sheen, wooden frame, grain level, conical cap
       ctx.fillStyle = PAL.woodDark; ctx.fillRect(X - 1, Y - 1, w + 2, h + 1);
       ctx.fillStyle = mixHex(PAL.sky, PAL.cream, 0.35); ctx.fillRect(X, Y, w, h);
+      ctx.fillStyle = alpha(PAL.ink, 0.1); ctx.fillRect(X + w * 0.68, Y, w * 0.32, h);
       if (f > 0) {
         const lv = h * f, gy = Y + h - lv, gc = hot ? mixHex(PAL.wheat, PAL.coral, 0.55) : PAL.wheat;
         ctx.fillStyle = gc; ctx.fillRect(X, gy + (f < 1 ? Math.sin(t * 2 + i) * 0.8 : 0), w, lv);
         ctx.fillStyle = alpha(PAL.wheatHead, 0.9); ctx.fillRect(X, gy, w, Math.max(1, h * 0.05));
       }
-      ctx.fillStyle = alpha('#ffffff', 0.3); ctx.fillRect(X + w * 0.15, Y + 2, Math.max(1, w * 0.14), h - 4);
-      ctx.fillStyle = PAL.wood; for (let j = 1; j < 3; j++) ctx.fillRect(X - 1, Y + (h * j) / 3, w + 2, 1);
+      ctx.fillStyle = alpha('#ffffff', 0.34); ctx.fillRect(X + w * 0.14, Y + 2, Math.max(1, w * 0.16), h - 4);
+      ctx.fillStyle = PAL.wood; for (let j = 1; j < 3; j++) ctx.fillRect(X - 1, Y + (h * j) / 3, w + 2, 1.5);
       ctx.fillStyle = f >= 1 ? (hot ? PAL.coral : PAL.roofRed) : PAL.roofBlue;
-      ctx.beginPath(); ctx.moveTo(X - 2, Y); ctx.lineTo(q[0], Y - w * 0.75); ctx.lineTo(X + w + 2, Y); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(X - 2, Y); ctx.lineTo(q[0], Y - w * 0.75); ctx.lineTo(X + w + 2, Y); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.stroke();
       if (hot && f >= 1) light(q[0], Y + h * 0.4, k * 2.6, PAL.coral, 0.7);
     });
     // brimming: grain pours from the last silo and sacks pile up at its foot
@@ -239,9 +244,9 @@ function silos(add, light, hit, t) {
 
 // ------------------------------------------------------------------ Disk: the mine rail
 function mine(add, light, hit, t, dt) {
-  const m = SITES.mine, d = smooth(clamp(V.disk)), tier = V.tier.disk;
+  const m = siteAt('mine'), sp = siteAt('stonepile'), d = smooth(clamp(V.disk)), tier = V.tier.disk;
   if (!onScreenX(m.x, 10)) return;
-  const A0 = [m.x + 1.6, m.z - 0.7], B0 = [m.x - 5.2, m.z - 2.3];   // rail from the mine mouth down past the stone pile
+  const A0 = [m.x + 1.4, m.z - 0.7], B0 = [sp.x - 1.6, sp.z - 0.4];   // rail from the mine mouth down past the stone pile
   V.cartU = ((V.cartU || 0) + dt * (tier === 0 ? 0 : tier === 1 ? 0.08 + d * 0.12 : 0.3 + d * 0.25)) % 1;
   add(m.x - 2, m.z - 1.4, (ctx) => {
     const k = cam.ks, a = Pc(A0[0], A0[1], 0), b = Pc(B0[0], B0[1], 0);
@@ -262,17 +267,17 @@ function mine(add, light, hit, t, dt) {
       ctx.fillStyle = PAL.ink; ell(ctx, x - cw * 0.28, y, 1.6, 1.6); ell(ctx, x + cw * 0.28, y, 1.6, 1.6);
       if (tier === 2 && (t * 7 + i) % 1 < 0.4) { ctx.fillStyle = PAL.emberHot; ctx.fillRect(x - cw * 0.5 - 2, y - 1, 2, 2); }
     }
-    // dust from the mouth: a puff when busy, a tall ochre plume when straining
+    // dust from the mouth: a soft puff when busy, a tall ochre plume when straining
     const mq = Pc(m.x, m.z - 0.5, 0.9), dustC = mixHex(PAL.dirt, PAL.mustard, 0.35);
     if (tier > 0) {
-      const np = tier === 1 ? 3 : 9, hgt = tier === 1 ? 1.6 : 5.5;
+      const np = tier === 1 ? 3 : 8, hgt = tier === 1 ? 1.5 : 5.0;
       for (let i = 0; i < np; i++) {
-        const u = (t * (tier === 1 ? 0.1 : 0.17) + i / np) % 1;
-        ctx.fillStyle = alpha(dustC, (tier === 1 ? 0.45 : 0.7) * Math.min(1, u * 6) * (1 - u * 0.8));
-        const rr = mx(3, k * (0.3 + u * (tier === 1 ? 0.5 : 1.1)));
-        ell(ctx, mq[0] + Math.sin(i * 2.3 + t) * k * 0.35 - u * k * 0.6, mq[1] - u * k * hgt, rr, rr * 0.8);
+        const u = (t * (tier === 1 ? 0.045 : 0.085) + i / np) % 1;
+        const a = (tier === 1 ? 0.32 : 0.48) * Math.sin(u * Math.PI);
+        const rr = mx(4, k * (0.42 + u * (tier === 1 ? 0.6 : 1.3)));
+        A.drawPuff(ctx, mq[0] + Math.sin(i * 2.3 + t * 0.45) * k * 0.3 - u * k * 0.5, mq[1] - u * k * hgt, rr, rr * 0.8, dustC, a);
       }
-      if (tier === 2) light(mq[0], mq[1], k * 3, PAL.mustard, 0.5 + Math.sin(t * 8) * 0.2);
+      if (tier === 2) light(mq[0], mq[1], k * 3, PAL.mustard, 0.45 + Math.sin(t * 5) * 0.15);
     }
     for (let i = 0; i < 4; i++) { const u = (i + 0.5) / 4, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u); tag(hit, 'disk', x - Math.abs(b[0] - a[0]) / 8, y - ch - 3, x + Math.abs(b[0] - a[0]) / 8, y + 4); }
   }, 0.02);
@@ -291,7 +296,7 @@ function doves(add, light, hit, t, night) {
   const n = tier === 0 ? (nv > 0.04 ? 1 : 0) : tier === 1 ? 5 : 14;
   add(CORE_X + 10, -1, (ctx) => {
     const k = cam.ks, s = mx(7, k * 0.85), top = cam.view === 'top';
-    const home = Pc(CORE_X + 0.5, 0.6, 7.5);
+    const home = Pc(CORE_X + 0.5, coreZ(), 7.5);
     for (let i = 0; i < n; i++) {
       let x, y, dir;
       if (tier === 0) {
@@ -326,18 +331,20 @@ function hearths(add, light, hit, t, night) {
   const order = homes.slice().sort((a, b) => (a.seed || 0) - (b.seed || 0));
   order.forEach((h, idx) => {
     if (idx >= on || !onScreenX(h.x)) return;
-    add(h.x, h.z - 0.01, (ctx) => {
+    const hs = houseSpot(h);
+    add(hs.x, hs.z - 0.01, (ctx) => {
       const k = cam.ks, puffs = tier === 0 ? 2 : tier === 1 ? 4 : 6, thick = tier === 2;
-      const sc = A.houseSprite(h).meta.chimney, base = Pc(h.x, h.z, 0);
-      const cx = sc ? base[0] + sc[0] * k : Pc(h.x + 0.6, h.z, 0)[0], cy = sc ? base[1] + sc[1] * k : Pc(h.x, h.z, 3.4 + h.lvl * 0.4)[1];
+      const sc = A.houseSprite(h).meta.chimney, base = Pc(hs.x, hs.z, 0);
+      const cx = sc ? base[0] + sc[0] * k : Pc(hs.x + 0.6, hs.z, 0)[0], cy = sc ? base[1] + sc[1] * k : Pc(hs.x, hs.z, 3.4 + h.lvl * 0.4)[1];
+      const scC = thick ? mixHex(PAL.stone2, PAL.stoneDark, 0.2) : mixHex(PAL.stone2, PAL.cream, 0.38);
       for (let i = 0; i < puffs; i++) {
-        const u = (t * (0.07 + p * 0.07) + i / puffs + (h.seed || 0) * 0.13) % 1;
-        const r = mx(thick ? 3.5 : 2.5, k * ((thick ? 0.32 : 0.22) + u * (thick ? 0.7 : 0.45)));
-        ctx.fillStyle = alpha(thick ? mixHex(PAL.stone2, PAL.stoneDark, 0.25) : mixHex(PAL.stone2, PAL.cream, 0.35), (thick ? 0.85 : 0.75) * Math.min(1, u * 5) * (1 - u * 0.85));
-        ell(ctx, cx + u * u * k * 1.4 + Math.sin(t * 0.4 + i + u * 3) * k * 0.15, cy - u * k * (thick ? 3 : 2), r, r * 0.8);
+        const u = (t * (0.032 + p * 0.028) + i / puffs + (h.seed || 0) * 0.13) % 1;
+        const r = mx(thick ? 4.5 : 3.2, k * ((thick ? 0.38 : 0.26) + u * (thick ? 0.82 : 0.55)));
+        const a = (thick ? 0.52 : 0.38) * Math.sin(u * Math.PI);
+        A.drawPuff(ctx, cx + u * u * k * 1.1 + Math.sin(t * 0.22 + i + u * 2.4) * k * 0.14, cy - u * k * (thick ? 2.8 : 1.9), r, r * 0.82, scC, a);
       }
       // a busy household keeps a lamp in the window, day or night
-      if (tier > 0 && night < 0.25) { const q = Pc(h.x, h.z, 1); light(q[0], q[1], k * 1.4, PAL.emberHot, 0.6); }
+      if (tier > 0 && night < 0.25) { const q = Pc(hs.x, hs.z, 1); light(q[0], q[1], k * 1.4, PAL.emberHot, 0.6); }
       tag(hit, 'procs', cx - k * 0.6, cy - k * 2.4, cx + k * 1.6, cy + 2);
     }, 0.2);
   });

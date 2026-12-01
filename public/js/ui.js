@@ -8,8 +8,14 @@ import { tele, SCENARIOS, setMode, setScenario, fmtBytes } from './telemetry.js'
 import { audio, setSound } from './audio.js';
 import { clamp, THEMES, themeId, applyTheme, PAL } from './util.js';
 import { clearSprites, drawEnemy } from './art.js';
+import { artMode, setArtMode } from './watercolor.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
 import { toggleFollow } from './adventure.js';
+import {
+  DESTS, DEST_ORDER, HERO_DEFS, ADV_OUTFITS, ADV_HATS, DISCOVERIES,
+  ensureAdv, routeOpen, discoveryCount, renownBonusPct, currentStage,
+  pickChoice, castSupportAid, tapHero, customizeHero,
+} from './adventure-rpg.js';
 import { invalidateStatic } from './render.js';
 import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
@@ -18,6 +24,7 @@ import { lens, setLens, dayKey, dayList, story, timelineSVG, chronicleEvents, ev
 import { beaconCost, commission, commissions, lightBeacon, wonderKeys, wonderNotice } from './wonders.js';
 import { cameoLabel } from './cameos.js';
 import { WORKS, workState, startWork, setStyle, toggleShow, progress, minutesLeft, missing, reqText, nextWork, themeOpen, themeReq, shown as workShown } from './works.js';
+import { COSMETIC_GROUPS, COLLECTIONS, bySlot, itemOf, equipped, isOwned, canBuy, reqMet, reqLabel, buyCosmetic, equipCosmetic, setPreview, clearPreview, previewState, collectionProgress, ownedCount, totalUnlockableCount, renderCosmeticThumb } from './cosmetics.js';
 import { vitalLabel } from './vitals.js';
 
 const $ = (id) => document.getElementById(id);
@@ -304,8 +311,19 @@ export function clickWorld(x, y, h) {
   if (!h) { closeCard(); return; }
   if (h.kind === 'enemy') { smite(h.ref); closeCard(); return; }
   if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
-  // the expedition: its badge, its window, or the party itself on the road
-  if (h.kind === 'adventure') { if (h.ref !== 'pane') toggleFollow(h.ref === 'open'); closeCard(); return; }
+  // the expedition: its badge, interactive split-screen controls, or the party on the road
+  if (h.kind === 'adventure') {
+    const r = String(h.ref || '');
+    if (r === 'open') toggleFollow(true);
+    else if (r === 'close') toggleFollow(false);
+    else if (r === 'journal') { closeCard(); tab = 'journal'; toggleAlmanac(true); showTab('journal'); return; }
+    else if (r === 'aid') castSupportAid();
+    else if (r.startsWith('choice:')) pickChoice(+r.split(':')[1]);
+    else if (r.startsWith('hero:')) tapHero(+r.split(':')[1]);
+    if (almanacOpen && tab === 'journal') updateAlmanacLive();
+    closeCard();
+    return;
+  }
   if (h.ref === 'expedition') { toggleFollow(true); closeCard(); return; }
   if (h.kind === 'work') { closeCard(); tab = 'projects'; toggleAlmanac(true); showTab('projects'); return; }
   openFor(x, y, h);
@@ -313,7 +331,8 @@ export function clickWorld(x, y, h) {
 
 // ------------------------------------------------------------------ almanac
 let almanacOpen = false, tab = 'kingdom';
-const TABS = ['kingdom', 'projects', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+const TABS = ['kingdom', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+let atelierGrp = 'arch', atelierSlot = 'buildingStyle';
 let carvePick = null, album = null, albumAt = 0;
 const mobURL = new Map();
 function mobSrc(kind, seen) {
@@ -357,6 +376,7 @@ export function setTheme(id) {
 // a new language rebuilds the panel and re-labels the static HUD
 onLang(() => {
   applyStatic();
+  live.toasts.length = 0;
   const el = $('almanac');
   const change = el.contains(document.activeElement) && document.activeElement.matches('[data-lang]');
   el.innerHTML = '';
@@ -391,6 +411,9 @@ function buildAlmanac() {
     <div class="wide works"><h2 class="sec">${tr('wk.title')} <small class="cnt" id="wkCnt"></small></h2><p class="scen">${tr('wk.note')}</p><div class="pgrid" id="worksGrid"></div></div>
     <div class="wide commissions"><h2 class="sec">${tr('decor.title')}</h2><p class="scen">${tr('decor.note')}</p><div class="pgrid" id="decorGrid"></div><div id="beaconBox"></div></div>
   </section>
+  <section class="pane" data-pane="atelier">
+    <div class="wide"><div class="phead"><h2 class="sec" style="margin:0;border:0;padding:0">${tr('cos.title')} <small class="cnt" id="cosCnt"></small></h2></div><p class="scen" style="margin:4px 0 8px">${tr('cos.note')}</p><div class="seg at-grps" id="atGrps"></div><div class="seg at-slots" id="atSlots"></div><div class="pgrid at-grid" id="atGrid"></div></div>
+  </section>
   <section class="pane" data-pane="realms">
     <div class="wide"><div class="sec">${tr('rl.places')}</div><div class="pgrid" id="rlPlaces"></div><div class="scen">${tr('rl.placesNote')}</div></div>
     <div class="wide"><div class="sec">${tr('rl.packs')} <small class="cnt" id="rlCnt"></small></div><div class="pgrid" id="rlPacks"></div>
@@ -408,7 +431,10 @@ function buildAlmanac() {
     <div><div class="sec">${tr('gb.letters')}</div><div class="letters" id="gbLetters"></div></div>
   </section>
   <section class="pane" data-pane="journal">
-    <div><div class="sec">${tr('alm.expedition')}</div><div id="expBox"></div></div>
+    <div class="wide"><div class="phead"><h2 class="sec" style="margin:0;border:0;padding:0">${tr('alm.expedition')} <small class="cnt" id="advMeta"></small></h2></div><div id="expBox"></div></div>
+    <div class="wide"><div class="sec">${tr('adv.tabParty')}</div><div class="pgrid adv-party" id="advParty"></div></div>
+    <div class="wide"><div class="sec">${tr('adv.tabDisc')} <small class="cnt" id="advDiscCnt"></small></div><div class="scen" style="margin-bottom:6px">${tr('adv.atelierNote')}</div><div class="pgrid adv-discs" id="advDiscs"></div></div>
+    <div class="wide"><div class="sec">${tr('adv.tabChronicle')}</div><div id="advHist"></div></div>
     <div class="wide2"><div class="sec">${tr('alm.relics')} <small class="cnt" id="relicCnt"></small></div><div class="relics" id="relics"></div></div>
     <div><div class="sec">${tr('alm.sights')}</div><div class="sights" id="sights"></div>
       <div class="sec" style="margin-top:8px">${tr('alm.creatures')}</div><div class="sights" id="creatures"></div><div class="scen" id="sightsNote"></div>
@@ -430,6 +456,8 @@ function buildAlmanac() {
   </section>
   <section class="pane" data-pane="settings">
     <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
+      <div class="sec" style="margin-top:13px">${tr('alm.artMode')}</div><div class="seg" id="artSeg"><button data-art="watercolor">${tr('art.watercolor')}</button><button data-art="classic">${tr('art.classic')}</button></div>
+      <p class="scen" style="margin-top:5px">${tr('art.mode.d')}</p>
       </div>
     <div class="render-settings">
       <h3 class="sec" id="fpsHeading">${tr('alm.fps')}</h3>
@@ -461,6 +489,7 @@ function buildAlmanac() {
   $('realmIn').addEventListener('keydown', (e) => e.stopPropagation());
   el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; refreshAlmanac(); updateAlmanacLive(); }));
   el.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
+  el.querySelectorAll('[data-art]').forEach((b) => (b.onclick = () => { setArtMode(b.dataset.art); refreshAlmanac(); }));
   el.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => { setMode(b.dataset.src === 'live'); refreshAlmanac(); }));
   el.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { setMode(false); setScenario(b.dataset.sc); refreshAlmanac(); }));
   el.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { if (!themeOpen(b.dataset.theme)) return; setTheme(b.dataset.theme); refreshAlmanac(); }));
@@ -497,8 +526,11 @@ function buildAlmanac() {
     S.lastInput = S.t;
     if (d === 'build') startProject(arg);
     else if (d === 'pin') S.pin = S.pin === arg ? null : arg;
-    else if (d === 'dest') S.expDest = arg;
-    else if (d === 'exp') sendExpedition(S.expDest || suggestDest());
+    else if (d === 'dest') { if (routeOpen(arg)) S.expDest = arg; }
+    else if (d === 'exp') sendExpedition(arg || S.expDest || suggestDest());
+    else if (d === 'advaid') castSupportAid();
+    else if (d === 'advoutfit') { const [i, v] = arg.split('.'); customizeHero(+i, 'outfit', v); }
+    else if (d === 'advhat') { const [i, v] = arg.split('.'); customizeHero(+i, 'hat', v); }
     else if (d === 'fest') holdFestival();
     else if (d === 'trade') trade(arg);
     else if (d === 'go') travel(arg);
@@ -515,6 +547,15 @@ function buildAlmanac() {
     else if (d === 'wstyle') { const [k, i] = arg.split('.'); setStyle(k, +i); }
     else if (d === 'wshow') toggleShow(arg);
     else if (d === 'beacon') lightBeacon();
+    else if (d === 'cosgrp') {
+      atelierGrp = arg;
+      const g = COSMETIC_GROUPS.find((x) => x.k === arg);
+      if (g) atelierSlot = g.slots[0];
+    }
+    else if (d === 'cosslot') atelierSlot = arg;
+    else if (d === 'cosprev') { const it = itemOf(arg); if (it) setPreview(it.slot, it.id); }
+    else if (d === 'cosbuy') buyCosmetic(arg);
+    else if (d === 'coseq') { const it = itemOf(arg); if (it) equipCosmetic(it.slot, it.id); }
     else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
     else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
     else if (d === 'em') S.banner.e = S.banner.e === arg ? null : arg;
@@ -548,6 +589,7 @@ function refreshAlmanac() {
   el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.tab === tab)));
   el.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab));
   el.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.lang === lang)));
+  el.querySelectorAll('[data-art]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.art === artMode())));
   const live_ = tele.mode === 'live';
   el.querySelectorAll('#srcSeg button').forEach((b) => {
     b.classList.toggle('on', (b.dataset.src === 'live') === live_);
@@ -656,12 +698,65 @@ function updateAlmanacLive() {
     setHTML('beaconBox', `<button class="act beacon" data-do="beacon" ${S.showpieces.beacon || !canAfford(beaconCost) ? 'disabled' : ''}><div><b>${tr(S.showpieces.beacon ? 'decor.lure.on' : 'decor.lure')}</b><span class="d">${tr('decor.lure.d')}</span></div>${S.showpieces.beacon ? '' : costLine(beaconCost)}</button>`);
   }
   if (tab === 'journal') {
-    const dest = S.expDest || suggestDest();
-    setHTML('expBox', S.exp
-      ? `<div class="note">${tr('exp.away', { place: tr('dest.' + S.exp.dest) })}<br><b>${tr('exp.back', { t: mmss(S.exp.total - S.exp.t) })}</b></div><button class="act" data-do="follow"><div><b>${tr('adv.follow')}</b></div></button>`
-      : `<div class="seg dests">${Object.keys(RELIC_SETS).map((k) => `<button data-do="dest:${k}" class="${k === dest ? 'on' : ''}">${tr('dest.' + k)}</button>`).join('')}</div>
-        <div class="scen">${tr('exp.note', { t: Math.round(expTime() / 60) })}</div>
-        <button class="act" data-do="exp" ${canAfford(expCost()) ? '' : 'disabled'}><div><b>${tr('exp.send')}</b><span class="d">${tr('dest.' + dest)}</span></div>${costLine(expCost())}</button>`);
+    const AState = ensureAdv();
+    const dest = (S.expDest && routeOpen(S.expDest)) ? S.expDest : suggestDest();
+    const cur = currentStage(S.exp);
+    const discN = discoveryCount();
+    setHTML('advMeta', `${tr('adv.renown', { n: AState.renown })} · ${tr('adv.bonus', { p: renownBonusPct() })}`);
+    const ready = (AState.aidCd || 0) <= 0.1;
+    const activeBanner = S.exp && cur
+      ? `<div class="note"><b>${tr('dest.' + S.exp.dest)}</b> — ${tr('adv.awaySummary', { i: cur.idx + 1, n: S.exp.stages.length, stage: tr('adv.stageKind.' + cur.stage.kind), hp: Math.round(S.exp.hp), t: mmss(S.exp.total - S.exp.t) })}</div>
+        <div class="pbtns" style="display:flex;gap:8px;margin:6px 0 10px">
+          <button class="act" data-do="follow"><div><b>${tr('adv.follow')}</b></div></button>
+          <button class="act" data-do="advaid" ${ready ? '' : 'disabled'}><div><b>${ready ? tr('adv.aidReady') : tr('adv.aidCd', { s: Math.ceil(AState.aidCd) })}</b><span class="d">${tr('adv.aidTip')}</span></div></button>
+        </div>`
+      : '';
+    const atlasCards = DEST_ORDER.map((k) => {
+      const d = DESTS[k], open = routeOpen(k), sel = k === dest;
+      return `<div class="pcard adv-dest${sel ? ' done' : ''}${open ? '' : ' locked'}">
+        <div class="phead"><b>${open ? tr('dest.' + k) : '??? · ' + tr('adv.secretTag')}</b><span class="badge">${tr('adv.tier', { n: d.tier })}</span></div>
+        <span class="perk">${open ? tr('dest.' + k + '.sub') : tr('dest.lock.' + k)}</span>
+        <div class="pfoot">${open
+          ? `<span class="pstate">${tr('exp.note', { t: Math.max(1, Math.round(expTime(k) / 60)) })}</span>${S.exp ? '' : `<button class="mini go" data-do="dest:${k}">${sel ? '✓' : tr('adv.tabAtlas').split(' ')[0]}</button>`}`
+          : `<span class="pstate lock">${tr('adv.secretTag')}</span>`}</div>
+      </div>`;
+    }).join('');
+    setHTML('expBox', `${activeBanner}<div class="pgrid adv-atlas">${atlasCards}</div>${S.exp ? ''
+      : `<button class="act" style="margin-top:8px" data-do="exp:${dest}" ${canAfford(expCost()) ? '' : 'disabled'}><div><b>${tr('adv.sendTo', { place: tr('dest.' + dest) })}</b><span class="d">${tr('dest.' + dest + '.sub')}</span></div>${costLine(expCost())}</button>`}`);
+
+    // Adventuring Party Cards + Outfit/Hat customization
+    setHTML('advParty', HERO_DEFS.map((def, idx) => {
+      const h = AState.party[idx], out = ADV_OUTFITS[h.outfit] || ADV_OUTFITS.meadow;
+      const outfits = Object.keys(ADV_OUTFITS).map((ok) => `<button class="sw${h.outfit === ok ? ' on' : ''}" data-do="advoutfit:${idx}.${ok}" title="${esc(tr('adv.outfit.' + ok))}" style="--c:${ADV_OUTFITS[ok].c1}"></button>`).join('');
+      const hats = ADV_HATS.map((hk) => `<button class="mini${h.hat === hk ? ' on' : ''}" data-do="advhat:${idx}.${hk}">${tr('adv.hat.' + hk)}</button>`).join('');
+      return `<div class="pcard adv-hero">
+        <div class="phead"><b style="color:var(--p-ink)"><span class="adv-dot" style="background:${out.c1};border-color:${out.accent}"></span>${tr('adv.hero.' + def.id + '.name')}</b><span class="badge">${tr('adv.bond', { n: h.bond })}</span></div>
+        <div class="scen"><b>${tr('adv.hero.' + def.id + '.title')}</b> · ${tr('adv.hero.' + def.id + '.skill')}</div>
+        <div class="perk">${tr('adv.hero.' + def.id + '.bio')}</div>
+        <div class="adv-cust"><span class="wstyles">${outfits}</span><div class="adv-hats">${hats}</div></div>
+      </div>`;
+    }).join(''));
+
+    // 16 Discoveries
+    setHTML('advDiscCnt', `${discN} / ${DISCOVERIES.length}`);
+    setHTML('advDiscs', DISCOVERIES.map((dc) => {
+      const got = !!AState.discoveries[dc.id];
+      return `<div class="pcard adv-disc${got ? ' done' : ' locked'}">
+        <b>${got ? '✦ ' + tr('adv.disc.' + dc.id) : '???'}</b>
+        <span class="perk">${got ? tr('adv.disc.' + dc.id + '.d') : tr('dest.' + dc.dest)}</span>
+      </div>`;
+    }).join(''));
+
+    // Adventure Chronicle
+    setHTML('advHist', AState.history.length
+      ? `<ul class="adv-hist">${AState.history.slice(0, 6).map((h) => `<li>${esc(tr('adv.histLine', {
+          place: tr('dest.' + h.dest),
+          choice: h.choice,
+          boss: tr('adv.boss.' + h.boss),
+          disc: tr('adv.disc.' + h.disc),
+        }))}</li>`).join('')}</ul>`
+      : `<div class="scen">${tr('adv.noHistory')}</div>`);
+
     const rel = S.relics || {};
     $('relicCnt').textContent = `${relicCount()} / 12`;
     setHTML('relics', Object.entries(RELIC_SETS).map(([k, list]) => `<div class="rset${setDone(k) ? ' done' : ''}"><span class="rname" style="--c:var(--p-${SET_COL[k]})">${tr('set.' + k)}</span>
@@ -754,6 +849,50 @@ function updateAlmanacLive() {
       setHTML('eventLog', chronicleEvents(chronDay, filtered, chronHour));
     }
   }
+  if (tab === 'atelier') {
+    setHTML('cosCnt', `${ownedCount()} / ${totalUnlockableCount()}`);
+    const grpBtns = COSMETIC_GROUPS.map((g) => `<button data-do="cosgrp:${g.k}" class="${atelierGrp === g.k ? 'on' : ''}">${tr('cos.grp.' + g.k)}</button>`).join('')
+      + `<button data-do="cosgrp:collections" class="${atelierGrp === 'collections' ? 'on' : ''}">${tr('cos.grp.collections')}</button>`;
+    setHTML('atGrps', grpBtns);
+    if (atelierGrp === 'collections') {
+      setHTML('atSlots', '');
+      $('atSlots').style.display = 'none';
+      setHTML('atGrid', COLLECTIONS.map((col) => {
+        const pr = collectionProgress(col);
+        const chips = col.items.map((k) => {
+          const it = itemOf(k), ow = isOwned(k), eq = it && equipped(it.slot) === it.id;
+          return `<span class="at-chip ${ow ? 'ow' : ''} ${eq ? 'eq' : ''}">${renderCosmeticThumb(it)}<span>${tr('cos.' + k)}</span></span>`;
+        }).join('');
+        return `<div class="pcard at-col ${pr.done ? 'done' : ''}" style="border-top:3px solid ${col.tint}">
+          <div class="phead"><b>${tr('cos.col.' + col.id)}</b><span class="badge">${pr.done ? tr('cos.colDone') : tr('cos.colProg', pr)}</span></div>
+          <div class="at-chips">${chips}</div>
+        </div>`;
+      }).join(''));
+    } else {
+      const grp = COSMETIC_GROUPS.find((g) => g.k === atelierGrp) || COSMETIC_GROUPS[0];
+      if (!grp.slots.includes(atelierSlot)) atelierSlot = grp.slots[0];
+      $('atSlots').style.display = '';
+      setHTML('atSlots', grp.slots.map((sl) => `<button data-do="cosslot:${sl}" class="${atelierSlot === sl ? 'on' : ''}">${tr('cos.slot.' + sl)}</button>`).join(''));
+      const curId = equipped(atelierSlot), pv = previewState();
+      setHTML('atGrid', bySlot(atelierSlot).map((it) => {
+        const ow = isOwned(it.key), isEq = ow && curId === it.id && !(pv && pv.slot === it.slot && pv.id !== it.id);
+        const isPv = pv && pv.slot === it.slot && pv.id === it.id;
+        const okReq = reqMet(it.req), aff = canBuy(it.key);
+        const badge = it.rare ? `<span class="at-rare">${tr('cos.rare')}</span>` : '';
+        const colTag = it.col ? `<span class="at-coltag">${tr('cos.col.' + it.col)}</span>` : '';
+        const act = isEq ? `<span class="badge">${tr('cos.equipped')}</span>`
+          : ow ? `<button class="mini go" data-do="coseq:${it.key}">${tr('cos.equip')}</button>`
+            : !okReq ? `<span class="need">${reqLabel(it.req)}</span>`
+              : `<button class="mini go" data-do="cosbuy:${it.key}" ${aff ? '' : 'disabled'}>${tr('cos.buy')}</button>`;
+        const pvBtn = isEq ? '' : `<button class="mini ${isPv ? 'on' : ''}" data-do="cosprev:${it.key}">${tr(isPv ? 'cos.previewing' : 'cos.preview')}</button>`;
+        return `<div class="pcard at-card ${isEq ? 'done' : ''} ${it.rare ? 'rare' : ''}">
+          <div class="at-top"><div class="at-thumb">${renderCosmeticThumb(it)}</div><div class="at-meta"><b>${tr('cos.' + it.key)}</b><div class="at-tags">${badge}${colTag}</div></div></div>
+          <div class="scen">${tr('cos.' + it.key + '.d')}</div>
+          <div class="pbtns">${ow ? '' : costLine(it.cost)}${pvBtn}${act}</div>
+        </div>`;
+      }).join(''));
+    }
+  }
   if (tab === 'settings') {
     setHTML('cost', row('cost.frame', perf.ms.toFixed(1) + ' ms') + row('cost.rate', perf.fps + ' fps')
       + row('cost.server', tele.liveAvailable ? tr('cost.core', { n: (tele.cost.serverCore * 100).toFixed(1) }) : '—') + row('cost.probe', tele.cost.probeMs != null ? tele.cost.probeMs + ' ms' : '—'));
@@ -807,6 +946,7 @@ export function toggleAlmanac(force) {
     if (!was && app.prefs) resizeAlmanac(stripEdge);
     placeAlmanac(stripRect, stripEdge);
   } else {
+    clearPreview();
     clearTimeout(panelTimer);
     el.className = '';
     if (was && el.contains(document.activeElement)) $('almanacBtn').focus({ preventScroll: true });

@@ -54,10 +54,10 @@ function nextCameo(invited = false) {
   const otherLane = available.filter(key => cameos[key].lane !== cameos[recent[0]]?.lane);
   const eligible = otherLane.length ? otherLane : available;
   const weights = eligible.map(key => (S.seen[key] ? 1 : 3) * (
-    ((key === 'comet' || key === 'fish' || key === 'saucer') && daylight() < .55) ||
+    ((key === 'comet' || key === 'fish' || key === 'saucer' || key === 'fireflyWhale' || key === 'moonRabbit' || key === 'broomWitch') && daylight() < .55) ||
     (key === 'halo' && S.day < .45) ||
-    (key === 'wyrm' && season() === 2) ||
-    (key === 'biplane' && season() === 1) ? 2.4 : 1));
+    ((key === 'wyrm' || key === 'kiteDragon') && season() === 2) ||
+    ((key === 'biplane' || key === 'paperBoat') && season() === 1) ? 2.4 : 1));
   let draw = Math.random() * weights.reduce((a, b) => a + b, 0);
   return eligible.find((_, i) => (draw -= weights[i]) < 0) || eligible.at(-1);
 }
@@ -333,6 +333,129 @@ function flyingHero(g, t) {
   stroke(g, 'M.09 .02L-.1 .18M1.35 -.11L1.39 .06', cream, .065);
 }
 
+// ---- 10 new crafted cameos ----
+function steamTrain(g, t) {
+  for (const x of [-1.2, -.4, .5, 1.15]) wheel(g, x, t * 1.1);
+  // coal tender + sage boiler
+  shape(g, 'M-1.58 -.18H-.58V.26H-1.58Z', paint(g, '#8a6d62', '#52424a'));
+  shape(g, 'M-.55 -.38H.28V.26H-.55Z', paint(g, '#c27972', '#7a4950'));
+  shape(g, 'M.15 -.3H1.35Q1.58 -.02 1.35 .26H.15Z', paint(g, '#88ab94', '#4b6e68'));
+  shape(g, 'M-.63 -.54H.35L.2 -.38H-.5Z', paint(g, cream, brass));
+  shape(g, 'M.96 -.3V-.88H1.24V-.3Z', paint(g, '#6a5d66', ink));
+  shape(g, 'M.88 -.98H1.32L1.24 -.84H.96Z', brass);
+  shape(g, 'M1.36 .08L1.66 .26H1.36Z', rose);
+  lamp(g, 1.4, -.12, .11, cream, .6);
+  for (let i = 0; i < 4; i++) {
+    const u = (t * .8 + i / 4) % 1;
+    oval(g, 1.0 - u * 1.9, -1.08 - u * .85, .14 + u * .24, .1 + u * .14, alpha('#f7f0e4', (1 - u) * .55));
+  }
+}
+function noodleCart(g, t) {
+  wheel(g, -.88, t); wheel(g, .86, t);
+  shape(g, 'M-1.15 -.35H1.05L.95 .28H-1.08Z', paint(g, '#d8a672', '#8f5d47'));
+  shape(g, 'M-1.22 -1.35H1.12L1.02 -1.02H-1.14Z', paint(g, '#e47a6c', '#9e4747'));
+  stroke(g, 'M-1.02 -1.02V-.35M.95 -1.02V-.35', '#785645', .08);
+  lamp(g, -.72, -.88, .12, '#ffcf88', .75);
+  lamp(g, .68, -.88, .12, '#ffcf88', .75);
+  oval(g, 0, -.42, .32, .14, '#6a5b64');
+  for (let i = 0; i < 3; i++) {
+    const u = (t * .7 + i / 3) % 1;
+    oval(g, -.12 + Math.sin(t * 3 + i) * .08, -.55 - u * .55, .1 + u * .08, .08 + u * .06, alpha(cream, (1 - u) * .5));
+  }
+}
+function pennyFarthing(g, t) {
+  // huge front spoked wheel + tiny rear wheel + rider in waistcoat
+  const r = .58, cx = .38;
+  g.strokeStyle = ink; g.lineWidth = .07;
+  g.beginPath(); g.arc(cx, .02, r, 0, TAU); g.stroke();
+  for (let i = 0; i < 6; i++) {
+    const a = t * 4 + i * Math.PI / 3;
+    stroke(g, `M${cx} .02L${cx + Math.cos(a) * r} ${.02 + Math.sin(a) * r}`, alpha(brass, .7), .035);
+  }
+  wheel(g, -.78, t * 2);
+  stroke(g, `M-.78 .35Q-.35 -.15 ${cx} -.55L${cx + .08} -.78`, '#6e584e', .085);
+  shape(g, 'M-.35 -.42L-.08 -.92L.28 -.84L.1 -.34Z', paint(g, '#96b49d', '#4c6d67'));
+  oval(g, .15, -1.08, .21, .21, '#dfba9a');
+  shape(g, 'M-.08 -1.24H.42L.32 -1.52H0Z', '#5a4e5e');
+}
+function catBus(g, t) {
+  const sw = Math.sin(t * 7) * .12;
+  // padded paws scuttling smoothly
+  for (const [px, ph] of [[-1.1, 0], [-.5, 1.5], [.3, .8], [.95, 2.3]]) {
+    const lift = Math.max(0, Math.sin(t * 14 + ph)) * .16;
+    oval(g, px, .46 - lift, .17, .12, '#d89b62');
+  }
+  shape(g, `M-1.55 -.15Q-2.35 ${-.55 + sw} -2.55 ${-.2 + sw}Q-2.05 .12 -1.45 .08Z`, paint(g, '#e49f66', '#9e5c42'));
+  shape(g, 'M-1.58 -.45Q-.95 -.9 .55 -.85Q1.48 -.82 1.62 -.22Q1.64 .38 .85 .42H-1.28Q-1.65 .35 -1.58 -.45Z', paint(g, '#f0be7a', '#b56e4c'));
+  for (const sx of [-.9, -.35, .2]) oval(g, sx, -.62, .13, .22, alpha('#8d5646', .55));
+  for (const wx of [-.85, -.3, .25, .75]) {
+    shape(g, `M${wx - .15} -.42h.3v.38h-.3Z`, paint(g, '#fff2c9', '#d8a65a'), ink, .04);
+  }
+  shape(g, 'M.9 -.78L1.18 -1.16L1.35 -.72Z', '#e49f66');
+  shape(g, 'M1.25 -.74L1.52 -1.1L1.58 -.62Z', '#e49f66');
+  lamp(g, 1.48, -.28, .12, '#fff4b0', .85);
+}
+function broomWitch(g, t) {
+  const bob = Math.sin(t * 4) * .08;
+  stroke(g, `M-1.45 ${.12 + bob}L1.35 ${-.08 + bob}`, '#876049', .09);
+  shape(g, `M-1.92 ${.04 + bob}L-1.28 ${.06 + bob}L-1.35 ${.22 + bob}L-1.88 ${.3 + bob}Z`, paint(g, '#e0ba72', '#a67b42'));
+  shape(g, `M-.52 ${-.25 + bob}Q-.05 ${-.55 + bob} .45 ${-.18 + bob}L.25 ${.12 + bob}Q-.25 .24 -.65 .18Z`, paint(g, '#9a7eb8', '#52436e'));
+  oval(g, .28, -.42 + bob, .2, .2, '#e8c4a6');
+  shape(g, `M-.08 ${-.52 + bob}L.66 ${-.52 + bob}L.12 ${-1.15 + bob}Z`, paint(g, '#7c629e', '#46385e'));
+  lamp(g, 1.38, .02 + bob, .11, '#ffe49e', .8);
+}
+function paperBoat(g, t) {
+  const tilt = Math.sin(t * 2.5) * .08;
+  g.save(); g.rotate(tilt);
+  shape(g, 'M-1.15 0H1.15L.78 .42H-.78Z', paint(g, '#fff6e2', '#cbbba6'));
+  shape(g, 'M-.55 0L0 -.78L.55 0Z', paint(g, cream, '#dfd2c0'));
+  stroke(g, 'M0 -.78V0', alpha(rose, .5), .045);
+  g.restore();
+}
+function kiteDragon(g, t) {
+  for (let i = 9; i >= 0; i--) {
+    const yy = Math.sin(t * 3 - i * .55) * .25;
+    const xx = .85 - i * .26, r = .24 - i * .012;
+    oval(g, xx, yy, r * 1.25, r, i % 2 ? '#e67e72' : '#f2c278', -.15);
+  }
+  const hy = Math.sin(t * 3) * .25;
+  shape(g, `M.62 ${hy - .22}Q1.05 ${hy - .5} 1.38 ${hy - .08}Q1.15 ${hy + .35} .62 ${hy + .18}Z`, paint(g, '#f08c7a', '#a8474c'));
+  oval(g, 1.12, hy - .08, .06, .08, ink);
+  oval(g, 1.14, hy - .1, .02, .02, cream);
+}
+function clockworkOwl(g, t) {
+  const flap = Math.sin(t * 7) * .28;
+  for (const sgn of [-1, 1]) {
+    shape(g, `M0 -.12Q${sgn * .7} ${-.78 + flap} ${sgn * 1.32} ${-.35 + flap}Q${sgn * .85} ${.18} 0 .08Z`, paint(g, '#e4be7a', '#9c7244'));
+  }
+  oval(g, 0, -.04, .46, .54, '#c79656');
+  oval(g, 0, .06, .3, .34, '#f5e2ba');
+  for (const ex of [-.14, .14]) { oval(g, ex, -.24, .12, .12, cream); oval(g, ex, -.24, .05, .05, ink); }
+  stroke(g, 'M-.15 .02L.15 .02M0 -.14V.18', '#8c6138', .05);
+  // wind-up key on its back
+  stroke(g, 'M0 -.58V-.82', brass, .07);
+  oval(g, -.1, -.88, .09, .07, brass); oval(g, .1, -.88, .09, .07, brass);
+}
+function fireflyWhale(g, t) {
+  const und = Math.sin(t * 1.6) * .12;
+  shape(g, `M-1.55 ${.08 + und}Q-.95 -.62 .45 -.48Q1.55 -.36 1.75 .06Q1.45 .52 .25 .46Q-.85 .42 -1.55 ${.08 + und}Z`, paint(g, '#b4e4ec', '#5e88a6'));
+  shape(g, `M-1.52 ${.08 + und}L-2.15 ${-.32 + und * 1.3}L-1.92 ${.08 + und}L-2.15 ${.45 + und * 1.3}Z`, '#7eb4c8');
+  shape(g, 'M-.55 .14Q.45 .48 1.55 .12Q.85 .55 -.25 .48Z', alpha(cream, .55), '');
+  oval(g, 1.18, -.05, .055, .055, ink);
+  for (let i = 0; i < 4; i++) lamp(g, -.7 + i * .52, -.12 + Math.sin(t * 3 + i) * .08, .085, '#fff4b0', .75);
+}
+function moonRabbit(g, t) {
+  const hop = Math.abs(Math.sin(t * 2.8)) * .16;
+  // glowing crescent vessel + little white rabbit with mortar
+  shape(g, 'M-1.1 -.35Q-.35 .65 1.15 .05Q.25 .95 -1.1 -.35Z', paint(g, '#fff3c4', '#e4b968'));
+  oval(g, .05, -.15 - hop, .34, .26, '#fffdf5');
+  oval(g, .25, -.38 - hop, .2, .18, '#fffdf5');
+  oval(g, .16, -.66 - hop, .07, .22, '#fffdf5', -.18);
+  oval(g, .3, -.66 - hop, .07, .22, '#fffdf5', .1);
+  oval(g, .31, -.4 - hop, .035, .045, ink);
+  lamp(g, .05, -.18 - hop, .14, '#fff6cc', .45);
+}
+
 function cameoSize(flow) {
   const { W, H, ks } = cam;
   const size = Math.max(19, ks * (flow.rare ? 2.45 : 2.1));
@@ -365,7 +488,7 @@ function wake(g, flow, x, y, size, u) {
         .07 + p * (wet ? .03 : .24), .035 + p * .073, alpha(color, (1 - p) * (wet ? .62 : .49)), wet ? -.43 : .12);
     }
   }
-  if (flow.rare || ['skiff', 'biplane', 'whirlybird'].includes(flow.key)) {
+  if (flow.rare || ['skiff', 'biplane', 'whirlybird', 'broomWitch', 'kiteDragon'].includes(flow.key)) {
     const strength = flow.rare ? .71 : .24;
     for (let i = 0; i < (flow.rare ? 5 : 2); i++) {
       const y = (i - 1) * .187 + Math.sin(flow.age * 7 + i) * .045;
@@ -388,6 +511,7 @@ const cameoArt = {
   quill: (g, t) => runner(g, t, true), boltRunner: (g, t) => runner(g, t, false),
   skiff: airship, wyrm: dragon, halo: angel, biplane: plane, fish,
   whirlybird: helicopter, saucer, sundiver: flyingHero,
+  steamTrain, noodleCart, pennyFarthing, catBus, broomWitch, paperBoat, kiteDragon, clockworkOwl, fireflyWhale, moonRabbit,
   comet(g) {
     shape(g, 'M-1.95 .08Q-.76 -.31 .29 -.26Q.77 -.13 .59 .16Q.23 .46 -1.95 .08Z', paint(g, '#c6eff5', '#7082bb'));
     lamp(g, .32, .02, .23, '#effff2', .83);

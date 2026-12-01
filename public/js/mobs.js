@@ -5,6 +5,7 @@ import { PAL, alpha, mixHex, tint, shade, TAU } from './util.js';
 
 const ell = (g, x, y, rx, ry, r = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), r, 0, TAU); g.fill(); };
 const circ = (g, x, y, r) => { g.beginPath(); g.arc(x, y, Math.max(0.1, r), 0, TAU); g.fill(); };
+const rim = (g, c = '#3b2e45', w = 1) => { g.strokeStyle = alpha(shade(c, 0.52), 0.72); g.lineWidth = Math.max(0.9, w); g.stroke(); };
 const stroke = (g, col, w, pts) => { g.strokeStyle = col; g.lineWidth = Math.max(1, w); g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
 function eyes(g, x, y, r, gap = 1.6) {
   g.fillStyle = '#fffaf2'; circ(g, x, y, r); circ(g, x + r * gap, y, r);
@@ -64,8 +65,8 @@ export const MOBS = {
   mummy(g, sz, e, t, C, ph) {
     const sw = Math.sin(ph * 1.6) * 0.06 * sz, y = 0, c = C('#efe4cc'), band = C('#cdbb99');
     g.fillStyle = c; g.fillRect(-0.12 * sz + sw, y - 0.4 * sz, 0.11 * sz, 0.4 * sz); g.fillRect(0.02 * sz - sw, y - 0.4 * sz, 0.11 * sz, 0.4 * sz);
-    g.beginPath(); g.roundRect(-0.19 * sz, y - 0.86 * sz, 0.38 * sz, 0.5 * sz, 0.12 * sz); g.fill();
-    g.beginPath(); g.arc(0.02 * sz, y - 0.98 * sz, 0.16 * sz, 0, TAU); g.fill();
+    g.beginPath(); g.roundRect(-0.19 * sz, y - 0.86 * sz, 0.38 * sz, 0.5 * sz, 0.12 * sz); g.fill(); rim(g, band, 0.025 * sz);
+    g.beginPath(); g.arc(0.02 * sz, y - 0.98 * sz, 0.16 * sz, 0, TAU); g.fill(); rim(g, band, 0.025 * sz);
     g.strokeStyle = band; g.lineWidth = Math.max(1, 0.025 * sz);
     for (let i = 0; i < 6; i++) { const yy = y - (0.42 + i * 0.1) * sz; g.beginPath(); g.moveTo(-0.19 * sz, yy + 0.03 * sz); g.lineTo(0.19 * sz, yy - 0.02 * sz); g.stroke(); }
     for (let i = 0; i < 3; i++) { const yy = y - (0.9 + i * 0.07) * sz; g.beginPath(); g.moveTo(-0.13 * sz, yy); g.lineTo(0.17 * sz, yy - 0.03 * sz); g.stroke(); }
@@ -79,7 +80,7 @@ export const MOBS = {
   yeti(g, sz, e, t, C, ph) {
     const sw = Math.sin(ph * 1.5) * 0.06 * sz, y = 0, c = C('#f4f6fa');
     g.fillStyle = C('#b9c6d6'); g.fillRect(-0.18 * sz + sw, y - 0.3 * sz, 0.14 * sz, 0.3 * sz); g.fillRect(0.04 * sz - sw, y - 0.3 * sz, 0.14 * sz, 0.3 * sz);
-    g.fillStyle = shaded(g, c, 0, y - 0.62 * sz, 0.42 * sz); ell(g, 0, y - 0.62 * sz, 0.36 * sz, 0.4 * sz);
+    g.fillStyle = shaded(g, c, 0, y - 0.62 * sz, 0.42 * sz); ell(g, 0, y - 0.62 * sz, 0.36 * sz, 0.4 * sz); rim(g, '#7a8ea8', 0.03 * sz);
     g.fillStyle = c; for (let i = 0; i < 7; i++) { const a = Math.PI * (0.1 + i * 0.13); circ(g, Math.cos(a) * 0.34 * sz, y - 0.62 * sz - Math.sin(a) * 0.38 * sz, 0.08 * sz); }
     g.fillStyle = C('#a9b8d8'); ell(g, 0.12 * sz, y - 0.78 * sz, 0.17 * sz, 0.14 * sz);
     eyes(g, 0.06 * sz, y - 0.82 * sz, 0.04 * sz, 2.2);
@@ -120,8 +121,8 @@ export const MOBS = {
   // ------------------------------------------------------------ the frost (tundra)
   snowling(g, sz, e, t, C, ph) {
     const hop = Math.max(0, Math.sin(ph * 2)) * 0.15 * sz, y = -0.36 * sz - hop;
-    g.fillStyle = shaded(g, C('#f6f8fb'), 0, y, 0.38 * sz); circ(g, 0, y, 0.36 * sz);
-    g.fillStyle = shaded(g, C('#f6f8fb'), 0.05 * sz, y - 0.42 * sz, 0.24 * sz); circ(g, 0.05 * sz, y - 0.4 * sz, 0.22 * sz);
+    g.fillStyle = shaded(g, C('#f6f8fb'), 0, y, 0.38 * sz); circ(g, 0, y, 0.36 * sz); rim(g, '#7c94b0', 0.028 * sz);
+    g.fillStyle = shaded(g, C('#f6f8fb'), 0.05 * sz, y - 0.42 * sz, 0.24 * sz); circ(g, 0.05 * sz, y - 0.4 * sz, 0.22 * sz); rim(g, '#7c94b0', 0.025 * sz);
     g.fillStyle = C('#e8946f'); g.beginPath(); g.moveTo(0.22 * sz, y - 0.4 * sz); g.lineTo(0.4 * sz, y - 0.37 * sz); g.lineTo(0.22 * sz, y - 0.34 * sz); g.fill();
     g.fillStyle = C('#9fc3df'); for (const k of [-0.1, 0.05]) circ(g, k * sz + 0.05 * sz, y - 0.02 * sz, 0.035 * sz);
     stroke(g, C('#c77b84'), 0.08 * sz, [[-0.16 * sz, y - 0.22 * sz], [0.22 * sz, y - 0.2 * sz]]);
@@ -129,8 +130,8 @@ export const MOBS = {
   },
   icehare(g, sz, e, t, C, ph) {
     const c = C('#e2ecf4'), y = -0.3 * sz;
-    g.fillStyle = shaded(g, c, 0, y, 0.34 * sz); ell(g, -0.05 * sz, y, 0.32 * sz, 0.2 * sz);
-    g.fillStyle = c; circ(g, 0.26 * sz, y - 0.14 * sz, 0.14 * sz);
+    g.fillStyle = shaded(g, c, 0, y, 0.34 * sz); ell(g, -0.05 * sz, y, 0.32 * sz, 0.2 * sz); rim(g, '#7c94b0', 0.025 * sz);
+    g.fillStyle = c; circ(g, 0.26 * sz, y - 0.14 * sz, 0.14 * sz); rim(g, '#7c94b0', 0.022 * sz);
     for (const k of [0, 1]) { g.fillStyle = c; ell(g, (0.2 + k * 0.08) * sz, y - 0.38 * sz, 0.05 * sz, 0.17 * sz, -0.25 + k * 0.15 + Math.sin(ph + k) * 0.1); g.fillStyle = C('#c9d9ef'); ell(g, (0.2 + k * 0.08) * sz, y - 0.38 * sz, 0.025 * sz, 0.12 * sz, -0.25 + k * 0.15); }
     g.fillStyle = C('#ffffff'); circ(g, -0.36 * sz, y - 0.05 * sz, 0.08 * sz);
     legs(g, C('#bccde0'), 0.06 * sz, [-0.18 * sz, 0.1 * sz], y + 0.12 * sz, 0.16 * sz, ph, 0.08 * sz);
@@ -139,8 +140,8 @@ export const MOBS = {
   },
   frostmoth(g, sz, e, t, C, ph) {
     const flap = Math.sin(t * 14 + e.seed) * 0.55, y = -0.4 * sz;
-    g.fillStyle = alpha(C('#cfe4f6'), 0.85);
-    for (const k of [-1, 1]) { g.save(); g.translate(-0.02 * sz, y); g.scale(1, 1 - Math.abs(flap) * 0.5); ell(g, -0.05 * sz, k * 0.22 * sz, 0.28 * sz, 0.18 * sz, k * 0.5); g.restore(); }
+    g.fillStyle = alpha(C('#cfe4f6'), 0.88);
+    for (const k of [-1, 1]) { g.save(); g.translate(-0.02 * sz, y); g.scale(1, 1 - Math.abs(flap) * 0.5); ell(g, -0.05 * sz, k * 0.22 * sz, 0.28 * sz, 0.18 * sz, k * 0.5); rim(g, '#7c94b0', 0.022 * sz); g.restore(); }
     g.fillStyle = alpha(C('#ffffff'), 0.6); for (const k of [-1, 1]) circ(g, -0.12 * sz, y + k * 0.18 * sz * (1 - Math.abs(flap) * 0.5), 0.05 * sz);
     g.fillStyle = C('#8faac8'); ell(g, 0.05 * sz, y, 0.2 * sz, 0.07 * sz);
     stroke(g, C('#8faac8'), 0.02 * sz, [[0.22 * sz, y - 0.02 * sz], [0.36 * sz, y - 0.18 * sz]]);
@@ -180,7 +181,7 @@ export const MOBS = {
   tinsoldier(g, sz, e, t, C, ph) {
     const y = 0, sw = Math.sin(ph * 2) * 0.07 * sz;
     g.fillStyle = C('#3e4a6b'); g.fillRect(-0.12 * sz + sw, y - 0.3 * sz, 0.09 * sz, 0.3 * sz); g.fillRect(0.03 * sz - sw, y - 0.3 * sz, 0.09 * sz, 0.3 * sz);
-    g.fillStyle = C('#c95f5f'); g.beginPath(); g.roundRect(-0.17 * sz, y - 0.66 * sz, 0.34 * sz, 0.38 * sz, 0.06 * sz); g.fill();
+    g.fillStyle = C('#c95f5f'); g.beginPath(); g.roundRect(-0.17 * sz, y - 0.66 * sz, 0.34 * sz, 0.38 * sz, 0.06 * sz); g.fill(); rim(g, '#8a3e44', 0.024 * sz);
     g.fillStyle = C('#e8c06a'); g.fillRect(-0.17 * sz, y - 0.5 * sz, 0.34 * sz, 0.04 * sz); circ(g, 0, y - 0.58 * sz, 0.025 * sz); circ(g, 0, y - 0.44 * sz, 0.025 * sz);
     g.fillStyle = C('#f0c8a8'); circ(g, 0.02 * sz, y - 0.76 * sz, 0.12 * sz);
     g.fillStyle = C('#3b2e45'); g.beginPath(); g.roundRect(-0.1 * sz, y - 1.06 * sz, 0.22 * sz, 0.26 * sz, 0.06 * sz); g.fill();
