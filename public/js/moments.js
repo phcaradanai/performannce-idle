@@ -548,7 +548,19 @@ export function updateLife(dt) {
   if (M.caravan) {
     const c = M.caravan;
     const foes = live.enemies.some((e) => e.hp > 0);
-    if (c.state === 'in') { c.x -= dt * 1.6; if (c.x <= 30.5) { c.state = 'stop'; c.wait = foes ? 2 : 28; if (projLvl('market')) { const m = projLvl('market'); earn('gold', 300 * m, c.x, roadZ(c.x), 2.5); earn('wood', 100 * m, c.x - 1, roadZ(c.x), 3.2); } } }
+    if (c.state === 'in') {
+      c.x -= dt * 1.6;
+      if (c.x <= 30.5) {
+        c.state = 'stop'; c.wait = foes ? 2 : 28;
+        const market = projLvl('market');
+        if (market) {
+          const gold = 300 * market, wood = 100 * market;
+          earn('gold', gold, c.x, roadZ(c.x), 2.5);
+          earn('wood', wood, c.x - 1, roadZ(c.x), 3.2);
+          note('market', gold, wood);
+        }
+      }
+    }
     else if (c.state === 'stop') { c.wait -= dt; if (c.wait <= 0 || foes) { c.state = 'out'; c.dir = 1; c.merchant.facing = 1; } }
     else { c.x += dt * (foes ? 3 : 1.6); if (c.x > 76) M.caravan = null; }
   }

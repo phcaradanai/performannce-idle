@@ -8,7 +8,8 @@ import * as UI from './ui.js';
 import { sfx } from './audio.js';
 import { updateLife, lifeDebug } from './moments.js';
 import './guests-text.js';
-import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug } from './guests.js';
+import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest } from './guests.js';
+import { updateWonders, wonderDebug, currentWonder } from './wonders.js';
 import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
@@ -23,7 +24,7 @@ const stage = $('stage');
 // ------------------------------------------------------------------ layout
 const params = new URLSearchParams(location.search);
 const ratio = innerWidth / innerHeight;
-const embedded = params.get('embed') === '1' || ratio > 3.2 || ratio < 0.55;
+const embedded = params.get('embed') === '1';
 if (localStorage.getItem('coreDefender.fps')) UI.settings.fps = +localStorage.getItem('coreDefender.fps');
 let edge = params.get('edge') || (embedded ? (ratio < 1 ? 'left' : 'bottom') : localStorage.getItem('coreDefender.edge') || 'bottom');
 document.body.classList.toggle('embedded', embedded);
@@ -93,8 +94,8 @@ function stageRect(e) {
     }[e];
   }
   if (embedded || e === 'showcase') return { x: 0, y: 0, w: Wd, h: Hd };
-  const th = Math.round(clamp(Hd * 0.27, 200, 300));
-  const tw = Math.round(clamp(Wd * 0.22, 290, 400));
+  const th = Math.round(Math.min(Hd * .65, clamp(Hd * .29, 140, 300)));
+  const tw = Math.round(Math.min(Wd * .72, clamp(Wd * .24, 180, 400)));
   return {
     bottom: { x: 0, y: Hd - th, w: Wd, h: th },
     top: { x: 0, y: 0, w: Wd, h: th },
@@ -121,11 +122,13 @@ function placeDesk(r) {
   hint.style.opacity = show ? 1 : 0;
   hint.style.left = fx + 24 + 'px';
   hint.style.top = fy + fh - 34 + 'px';
+  dock.classList.toggle('stack', (edge === 'left' || edge === 'right') && fw < 250);
   const dr = dock.getBoundingClientRect();
   let dx = fx + fw / 2 - dr.width / 2, dy = fy + 14;
   if (edge === 'top') dy = fy + fh - dr.height - 14;
   if (edge === 'showcase') { dx = Wd / 2 - dr.width / 2; dy = Hd - dr.height - 14; }
-  dock.style.left = dx + 'px'; dock.style.top = dy + 'px';
+  dock.style.left = clamp(dx, 8, Wd - dr.width - 8) + 'px';
+  dock.style.top = clamp(dy, 8, Hd - dr.height - 8) + 'px';
   dock.querySelectorAll('button').forEach((bt) => bt.classList.toggle('on', bt.dataset.edge === edge));
 }
 
@@ -174,7 +177,12 @@ function setEdge(e) {
   edge = e;
   if (!embedded) localStorage.setItem('coreDefender.edge', e);
   UI.closeCard();
+  UI.showTip(0, 0, null);
+  hover.item = null;
   if (app.prefs) {
+    // Update the drawer orientation immediately; the WebView size follows a little later.
+    applyLayout(false);
+    UI.resizeAlmanac(e);
     // the window itself is moving: fade out, let it settle, fade back in
     stage.style.opacity = 0;
     setTimeout(() => { applyLayout(false); stage.style.opacity = 1; }, 450);
@@ -213,6 +221,7 @@ let manualCamUntil = 0, drag = null;
 function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
 cv.addEventListener('pointermove', (ev) => {
   const [x, y] = localXY(ev);
+  hover.x = x; hover.y = y;
   if (drag && cam.view === 'side' && cam.showcase) {
     const dx = ev.clientX - drag.x;
     if (Math.abs(dx) > 4) drag.moved = true;
@@ -225,7 +234,7 @@ cv.addEventListener('pointermove', (ev) => {
   cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : '';
   UI.showTip(ev.clientX, ev.clientY, h);
 });
-cv.addEventListener('pointerleave', () => { hover.item = null; pointerGone(); UI.showTip(0, 0, null); });
+cv.addEventListener('pointerleave', () => { hover.x = hover.y = -1; hover.item = null; pointerGone(); UI.showTip(0, 0, null); });
 // coming back to the window after a while: someone may notice (throttled to one check a second)
 let touchT = 0;
 document.addEventListener('pointermove', () => { const n = performance.now(); if (n - touchT > 1000) { touchT = n; touch(); } });
@@ -238,6 +247,7 @@ addEventListener('pointerup', (ev) => {
 });
 document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target) && !ev.target.closest('#almanac')) UI.closeCard(); });
 $('almanacBtn').onclick = () => UI.toggleAlmanac();
+$('wonderRibbon').onclick = UI.showToday;
 // the Lens: hover its button to peek, click to pin
 $('lensBtn').onclick = () => UI.toggleLensUI();
 $('lensBtn').onpointerenter = () => (lens.hover = true);
@@ -249,7 +259,9 @@ $('smiteChip').onclick = () => {
   W.S.lastInput = W.S.t;
 };
 addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { UI.closeCard(); UI.toggleAlmanac(false); }
+  if (ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (ev.repeat) return;
+  if (ev.key === 'Escape' && !UI.closeCard()) UI.toggleAlmanac(false);
   if (ev.key === 'a' || ev.key === 'A') UI.toggleAlmanac();
   if (ev.key === 'l' || ev.key === 'L') UI.toggleLensUI();
   const map = { 1: 'top', 2: 'bottom', 3: 'left', 4: 'right', 5: 'showcase' };
@@ -323,7 +335,11 @@ function frame(now) {
   const t0 = performance.now();
   updateTelemetry(dt);
   step(dt);
-  updateGlass(dt);
+  if (!document.hidden) {
+    const wonder = currentWonder();
+    updateGlass(dt, !!wonder);
+    updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
+  }
   if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
   updateCam(dt);
   ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
@@ -351,4 +367,4 @@ setInterval(() => {
 }, 1000);
 addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
 // debugging / testing handle
-window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, guests: guestDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };
+window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, guests: guestDebug, wonders: wonderDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };

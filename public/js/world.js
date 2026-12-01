@@ -129,6 +129,7 @@ export const S = {
   towers: TOWER_PLOTS.map((p, i) => ({ ...p, type: i === 0 ? 'archer' : null, lvl: i === 0 ? 1 : 0, cd: 0, flash: 0 })),
   econ: { farm: 1, lumber: 1, quarry: 1 },
   seen: {},
+  showpieces: { owned: {}, recent: [], beacon: false, glassAt: 0 },
   guests: {}, keepOff: {}, statues: [], letters: [], glass: {}, banner: {}, realm: '', // visitors, keepsakes, heraldry
   proj: {}, build: null, pin: null,            // kingdom projects (levels), the one under construction, the player's pick
   exp: null, expN: 0, expDest: null, relics: {}, // expeditions and the relic collection
@@ -342,7 +343,7 @@ export const COSTS = {
   guard: (n) => ({ gold: 45 + n * 35 }),
 };
 export function canAfford(c) { return c && (c.gold || 0) <= S.res.gold && (c.wood || 0) <= S.res.wood && (c.stone || 0) <= S.res.stone; }
-function pay(c) { S.res.gold -= c.gold || 0; S.res.wood -= c.wood || 0; S.res.stone -= c.stone || 0; }
+export function pay(c) { S.res.gold -= c.gold || 0; S.res.wood -= c.wood || 0; S.res.stone -= c.stone || 0; }
 export function earn(kind, n, x, z, y = 1.5) {
   S.res[kind] += n; S.total[kind] += n;
   if (x != null) floatText(`+${Math.round(n)}`, x, z, y, kind);
@@ -1193,6 +1194,7 @@ export function save() {
     proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, fest: S.fest, festN: S.festN,
     stewardPlus: S.stewardPlus, seasonSeen: S.seasonSeen,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
+    showpieces: S.showpieces,
   };
   const json = JSON.stringify(data);
   try { localStorage.setItem(KEY, json); } catch (_) {}
@@ -1228,6 +1230,7 @@ export function load() {
   S.guards = d.guards || 1; S.steward = d.steward ?? true; Object.assign(S.stats, d.stats || {});
   S.rank = d.rank ?? null;
   S.seen = d.seen || {};
+  S.showpieces = { owned: { ...d.showpieces?.owned }, recent: Array.isArray(d.showpieces?.recent) ? d.showpieces.recent.slice(0, 5) : [], beacon: d.showpieces?.beacon === true, glassAt: Number(d.showpieces?.glassAt) || 0 };
   S.proj = d.proj || {}; S.build = d.build || null; S.pin = d.pin || null;
   S.exp = d.exp || null; S.expN = d.expN || 0; S.expDest = d.expDest || null; S.relics = d.relics || {};
   S.fest = d.fest || null; S.festN = d.festN || 0; S.stewardPlus = d.stewardPlus ?? true; S.seasonSeen = d.seasonSeen ?? null;

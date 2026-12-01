@@ -9,16 +9,18 @@
 import { tele } from './telemetry.js';
 import { clamp } from './util.js';
 import { t as tr, lang } from './i18n.js';
+import './chronicle-text.js';
 
 const B5 = 288;                       // five-minute buckets in a day
 const CH = ['c', 'g', 'r', 'd', 'n'];  // cpu gpu ram disk net
 const KEEP_DAYS = 8;
 export const ledger = { v: 1, days: {} };
+export const escapeHTML = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const pad = (n) => String(n).padStart(2, '0');
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const minuteNow = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const enc = (v) => Math.round(clamp(v) * 35).toString(36);
-export const dec = (ch) => (ch === '.' || ch == null ? null : parseInt(ch, 36) / 35);
+export const dec = (ch) => /^[0-9a-z]$/i.test(ch || '') ? parseInt(ch, 36) / 35 : null;
 function day(k = dayKey()) {
   let d = ledger.days[k];
   if (!d) {
@@ -49,33 +51,44 @@ export const KIND_RES = { brute: 'cpu', wyrm: 'gpu', wraith: 'ram', golem: 'disk
 export function note(kind, a = '', b = '') {
   const d = day();
   d.ev.push([minuteNow(), kind, a, b]);
-  if (d.ev.length > 80) d.ev.splice(0, d.ev.length - 80);
+  if (d.ev.length > 600) d.ev.shift();
 }
 
 // ------------------------------------------------------------------ sampling (once a second, frames or not)
 export const recent = { cpu: [], gpu: [], ram: [], disk: [], net: [] };
 const RK = ['cpu', 'gpu', 'ram', 'disk', 'net'];
-let bucket = { key: '', i: -1, sum: [0, 0, 0, 0, 0], n: 0 };
-let rec = { sum: [0, 0, 0, 0, 0], n: 0 };
-function vals() { const r = tele.raw; return [r.cpu, tele.avail.gpu ? r.gpu : 0, r.ram, tele.avail.disk ? r.disk : 0, tele.avail.net ? r.net : 0]; }
+let bucket = { key: '', i: -1 };
+let rec = { sum: [0, 0, 0, 0, 0], count: [0, 0, 0, 0, 0], tick: 0 };
 function sampleSecond() {
   const live = tele.mode === 'live' && tele.liveAvailable;
   if (live) {
     const now = new Date(), k = dayKey(now), i = Math.floor((now.getHours() * 60 + now.getMinutes()) / 5);
-    if (k !== bucket.key || i !== bucket.i) bucket = { key: k, i, sum: [0, 0, 0, 0, 0], n: 0 };
-    const v = vals(), d = day(k);
-    bucket.n++;
-    CH.forEach((c, j) => { bucket.sum[j] += v[j]; d[c] = d[c].slice(0, i) + enc(bucket.sum[j] / bucket.n) + d[c].slice(i + 1); });
+    if (k !== bucket.key || i !== bucket.i) bucket = { key: k, i, sum: [0, 0, 0, 0, 0], count: [0, 0, 0, 0, 0] };
+    const d = day(k);
+    CH.forEach((c, j) => {
+      const r = RK[j];
+      if (!tele.avail[r]) return;
+      const v = tele.raw[r];
+      bucket.sum[j] += v;
+      const s = d[c] || '.'.repeat(B5);
+      d[c] = s.slice(0, i) + enc(bucket.sum[j] / ++bucket.count[j]) + s.slice(i + 1);
+      rec.sum[j] += v; rec.count[j]++;
+    });
     d.upS++;
     // peaks from the ~10 s smoothed signal, with the process behind them
     for (const [res, val] of [['cpu', tele.slow.cpu], ['gpu', tele.slow.gpu], ['ram', tele.slow.ram]]) {
       if (res === 'gpu' && !tele.avail.gpu) continue;
       if (!d.peaks[res] || val > d.peaks[res][1] + 0.01) { const cu = culprit(res); d.peaks[res] = [now.getHours() * 60 + now.getMinutes(), +val.toFixed(3), cu ? cu.name : '']; }
     }
-    rec.n++; v.forEach((x, j) => (rec.sum[j] += x));
-    if (rec.n >= 30) { RK.forEach((r, j) => { recent[r].push(rec.sum[j] / rec.n); if (recent[r].length > 60) recent[r].shift(); }); rec = { sum: [0, 0, 0, 0, 0], n: 0 }; }
     heralds();
-  } else bucket.n = 0;
+  }
+  if (++rec.tick >= 30) {
+    RK.forEach((r, j) => {
+      recent[r].push(rec.count[j] ? rec.sum[j] / rec.count[j] : null);
+      if (recent[r].length > 60) recent[r].shift();
+    });
+    rec = { sum: [0, 0, 0, 0, 0], count: [0, 0, 0, 0, 0], tick: 0 };
+  }
 }
 
 // ------------------------------------------------------------------ heralds
@@ -116,13 +129,15 @@ function fire(type, text, sub, who) {
 // ------------------------------------------------------------------ persistence (server file, local fallback)
 let dirty = 0;
 export async function loadLedger() {
-  let d = null;
-  try { d = await (await fetch('/api/ledger', { cache: 'no-store' })).json(); } catch (_) {}
-  if (!d) { try { d = JSON.parse(localStorage.getItem('coreDefender.ledger') || 'null'); } catch (_) {} }
-  if (d && d.v === 1 && d.days) Object.assign(ledger.days, d.days);
+  let server = null, cached = null;
+  try { server = await (await fetch('/api/ledger', { cache: 'no-store' })).json(); } catch (_) {}
+  try { cached = JSON.parse(localStorage.getItem('coreDefender.ledger') || 'null'); } catch (_) {}
+  const valid = (d) => d?.v === 1 && d.days;
+  const d = valid(cached) && (!valid(server) || (cached.updatedAt || 0) > (server.updatedAt || 0)) ? cached : server;
+  if (valid(d)) Object.assign(ledger.days, d.days);
 }
 export function saveLedger(beacon = false) {
-  const json = JSON.stringify(ledger);
+  const json = JSON.stringify({ ...ledger, updatedAt: Date.now() });
   try { localStorage.setItem('coreDefender.ledger', json); } catch (_) {}
   if (location.protocol === 'file:') return;
   try {
@@ -141,7 +156,7 @@ export function fmtTime(min) {
   return d.toLocaleTimeString(lang === 'th' ? 'th-TH' : 'en-US', { hour: 'numeric', minute: '2-digit' });
 }
 export const fmtDur = (min) => (min >= 60 ? tr('dur.hm', { h: Math.floor(min / 60), m: min % 60 }) : tr('dur.m', { m: min }));
-function series(d, c) { return Array.from(d[c], dec); }
+function series(d, c) { return Array.from(d?.[c] || '.'.repeat(B5), dec); }
 function bestWindow(s, w = 12) {
   let best = null;
   for (let i = 0; i + w <= s.length; i++) {
@@ -154,19 +169,20 @@ function bestWindow(s, w = 12) {
 // a short storybook account of one day: the machine's rhythm and the kingdom's events
 export function story(k) {
   const d = ledger.days[k];
-  if (!d || d.upS < 60) return { lines: [tr('ch.none')], watched: 0 };
+  if (!d) return { lines: [], watched: 0 };
   const L = [], watched = Math.round(d.upS / 60);
   const cpu = series(d, 'c'), gpu = series(d, 'g'), ram = series(d, 'r');
   const present = cpu.filter((v) => v != null);
   const avg = present.reduce((a, b) => a + b, 0) / Math.max(1, present.length);
-  L.push(tr('ch.watch', { t: fmtDur(watched) }) + ' ' + tr(avg < 0.15 ? 'ch.quiet' : avg < 0.4 ? 'ch.steady' : 'ch.busy', { p: Math.round(avg * 100) }));
+  if (watched && present.length) L.push(tr('ch.watch', { t: fmtDur(watched) }) + ' ' + tr(avg < 0.15 ? 'ch.quiet' : avg < 0.4 ? 'ch.steady' : 'ch.busy', { p: Math.round(avg * 100) }));
   const bw = bestWindow(cpu);
   if (bw && bw.v > 0.25) {
     const pk = d.peaks.cpu;
-    L.push(tr('ch.busiest', { time: fmtTime(bw.i * 5), p: Math.round(bw.v * 100) }) + (pk && pk[2] ? tr('ch.who', { name: pk[2] }) : '') + '.');
+    L.push(tr('ch.busiest', { time: fmtTime(bw.i * 5), p: Math.round(bw.v * 100) }) + (pk?.[2] && pk[0] >= bw.i * 5 && pk[0] < bw.i * 5 + 60 ? tr('ch.who', { name: pk[2] }) : '') + '.');
   }
   const gw = bestWindow(gpu);
-  if (gw && gw.v > 0.35) L.push(tr('ch.forge', { time: fmtTime(gw.i * 5), p: Math.round(gw.v * 100) }) + (d.peaks.gpu?.[2] ? tr('ch.who', { name: d.peaks.gpu[2] }) : '') + '.');
+  const gp = d.peaks.gpu;
+  if (gw && gw.v > 0.35) L.push(tr('ch.forge', { time: fmtTime(gw.i * 5), p: Math.round(gw.v * 100) }) + (gp?.[2] && gp[0] >= gw.i * 5 && gp[0] < gw.i * 5 + 60 ? tr('ch.who', { name: gp[2] }) : '') + '.');
   const rp = d.peaks.ram;
   if (rp && rp[1] > 0.85) L.push(tr('ch.ram', { time: fmtTime(rp[0]), p: Math.round(rp[1] * 100) }) + (rp[2] ? tr('ch.who', { name: rp[2] }) : '') + '.');
   const ev = d.ev, of = (kind) => ev.filter((e) => e[1] === kind);
@@ -180,46 +196,113 @@ export function story(k) {
   const list = (kind, f) => [...new Set(of(kind).map(f))].join(', ');
   if (of('proj').length) L.push(tr('ch.built', { list: list('proj', (e) => tr('proj.' + e[2] + (e[2] !== 'spire' && +e[3] > 1 ? '.2' : ''))) }));
   if (of('relic').length) L.push(tr('ch.found', { list: list('relic', (e) => tr('relic.' + e[2])) }));
-  if (of('seen').length) L.push(tr('ch.seen', { list: list('seen', (e) => tr((e[3] === 'cr' ? 'cr.' : e[3] === 'g' ? 'g.' : 's.') + e[2])) }));
+  if (of('seen').length) L.push(tr('ch.seen', { list: list('seen', evTitle) }));
   if (of('fest').length) L.push(tr('ch.fest', { name: tr('fest.' + of('fest')[0][2]) }));
   return { lines: L, watched, avg };
 }
-// SVG timeline of one day: soft CPU area, GPU and RAM lines, event marks, gaps left blank
-export function timelineSVG(k) {
-  const d = ledger.days[k];
-  const W = 288, H = 64, top = 8, base = 56;
-  if (!d) return '';
-  const y = (v) => base - v * (base - top);
-  const paths = (c) => {
-    const s = series(d, c); let out = '', open = false;
-    s.forEach((v, i) => { if (v == null) { open = false; return; } out += (open ? 'L' : 'M') + i + ',' + y(v).toFixed(1); open = true; });
-    return out;
-  };
-  const area = (() => {
-    const s = series(d, 'c'); let out = '', run = [];
-    const flush = () => { if (run.length) { out += `M${run[0][0]},${base}` + run.map(([i, v]) => `L${i},${y(v).toFixed(1)}`).join('') + `L${run[run.length - 1][0] + 1},${y(run[run.length - 1][1]).toFixed(1)}L${run[run.length - 1][0] + 1},${base}Z`; run = []; } };
-    s.forEach((v, i) => (v == null ? flush() : run.push([i, v]))); flush();
-    return out;
-  })();
-  const evCol = { elite: 'var(--p-coral)', herald: 'var(--p-gold)', proj: 'var(--p-teal)', relic: 'var(--p-gold)', seen: 'var(--p-lavender)', fest: 'var(--p-rose)', rank: 'var(--p-teal)' };
-  const marks = d.ev.map((e) => `<circle cx="${(e[0] / 5).toFixed(1)}" cy="4" r="1.8" fill="${evCol[e[1]] || 'var(--p-stone2)'}"><title>${fmtTime(e[0])} · ${evTitle(e)}</title></circle>`).join('');
-  const ticks = [0, 6, 12, 18, 24].map((h) => `<line x1="${h * 12}" x2="${h * 12}" y1="${top}" y2="${base}" class="tk"/><text x="${Math.min(282, Math.max(4, h * 12))}" y="63.5" class="tl">${h === 24 ? '' : fmtTime(h * 60).replace(':00', '')}</text>`).join('');
-  const now = k === dayKey() ? `<line x1="${(minuteNow() / 5).toFixed(1)}" x2="${(minuteNow() / 5).toFixed(1)}" y1="${top - 2}" y2="${base}" class="now"/>` : '';
-  return `<svg class="tline" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}
-    <path d="${area}" fill="var(--p-coral)" fill-opacity=".28"/><path d="${paths('c')}" fill="none" stroke="var(--p-coral)" stroke-width="1"/>
-    <path d="${paths('g')}" fill="none" stroke="var(--p-lavender)" stroke-width="1"/><path d="${paths('r')}" fill="none" stroke="var(--p-sage)" stroke-width="1" stroke-dasharray="2 1.5"/>
-    <line x1="0" x2="${W}" y1="${base}" y2="${base}" class="bl"/>${now}${marks}</svg>`;
+// Each signal has the same scale and time window. A horizontal segment represents one bucket.
+export const clock = (min) => pad(Math.floor(min / 60)) + ':' + pad(min % 60);
+export const chronRanges = [[0, 1440], [0, 360], [360, 720], [720, 1080], [1080, 1440]];
+export function timelineSVG(k, range = chronRanges[0]) {
+  const d = ledger.days[k], [start, end] = range;
+  const span = end - start;
+  const x = (minute) => (minute - start) / span * 720;
+  const y = (v) => 42 - v * 40;
+  const anchor = k === dayKey() && minuteNow() >= start && minuteNow() < end ? x(minuteNow()) : null;
+  return `<div class="chron-charts">${[['c', 'CPU', 'cpu'], ['g', 'GPU', 'gpu'], ['r', 'RAM', 'ram']].map(([channel, name, key]) => {
+    const bins = series(d, channel).slice(start / 5, end / 5);
+    let line = '', area = '', runStart = null, previous = null;
+    const close = (px) => {
+      if (runStart != null) area += `L${px},42H${runStart}Z`;
+      runStart = previous = null;
+    };
+    bins.forEach((v, i) => {
+      const px = x(start + i * 5), next = x(start + (i + 1) * 5);
+      if (v == null) { close(px); return; }
+      const py = y(v).toFixed(1);
+      if (previous == null) {
+        runStart = px;
+        line += `M${px},${py}`;
+        area += `M${px},42V${py}`;
+      } else {
+        line += `V${py}`;
+        area += `V${py}`;
+      }
+      line += `H${next}`;
+      area += `H${next}`;
+      previous = v;
+    });
+    close(720);
+    const peak = d?.peaks?.[key];
+    const highest = Math.max(-1, ...bins.filter((v) => v != null));
+    const peakInRange = peak && peak[0] >= start && peak[0] < end;
+    const summary = highest < 0 ? tr('ch.noReadings') : peakInRange
+      ? tr('ch.peak', { p: Math.round(peak[1] * 100), time: clock(peak[0]) })
+      : tr('ch.bucketPeak', { p: Math.round(highest * 100), time: clock(start + bins.indexOf(highest) * 5) });
+    return `<div class="chron-track ${key}"><div class="track-head"><b>${name}</b><span>${escapeHTML(summary)}${peakInRange && highest >= 0 && peak[2] ? ' · ' + escapeHTML(peak[2]) : ''}</span></div>
+      <div class="track-plot"><div class="track-scale" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+      <div class="track-field"><svg viewBox="0 0 720 44" preserveAspectRatio="none" aria-hidden="true">
+        <path class="graph-grid" d="M0,2H720 M0,22H720 M0,42H720 M180,2V42 M360,2V42 M540,2V42"/>
+        <path class="graph-area" d="${area}"/><path class="graph-line" d="${line}"/>
+        ${anchor == null ? '' : `<path class="graph-now" d="M${anchor},2V42"/>`}
+      </svg>${highest < 0 ? `<span class="track-empty">${tr('ch.noReadings')}</span>` : ''}</div></div>
+    </div>`;
+  }).join('')}<div class="graph-axis" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<span>${clock(start + span * i / 4)}</span>`).join('')}</div></div>`;
+}
+const categories = { elite: 'pressure', herald: 'pressure', proj: 'progress', relic: 'progress', fest: 'progress', rank: 'progress', decor: 'progress', market: 'progress' };
+const symbols = { pressure: '▲', progress: '◆', wonder: '✦' };
+const categoryOf = (event) => categories[event[1]] || 'wonder';
+const renderSymbol = (kind) => `<span class="event-symbol ${kind}" aria-label="${tr('ch.' + kind)}">${symbols[kind]}</span>`;
+export function eventMarkers(k, [from, to], selected) {
+  const step = (to - from) / 6, events = ledger.days[k]?.ev || [];
+  return Array.from({ length: 6 }, (_, i) => {
+    const start = from + i * step, end = start + step;
+    const bin = events.filter(e => e[0] >= start && e[0] < end);
+    const kinds = [...new Set(bin.map(categoryOf))];
+    const label = `${clock(start)}–${clock(end)} · ${tr('ch.eventCount', { n: bin.length })}`;
+    return !bin.length ? '<span aria-hidden="true"></span>' : `<button data-do="bin:${i}" aria-pressed="${i === selected}" title="${label}" aria-label="${label}">${kinds.map(renderSymbol).join('')}</button>`;
+  }).join('');
+}
+export function chronicleEvents(k, range, hour) {
+  const events = (ledger.days[k]?.ev || []).filter(e => e[0] >= range[0] && e[0] < range[1]);
+  const groups = new Map();
+  for (const event of events) {
+    const at = Math.floor(event[0] / 60);
+    if (!groups.has(at)) groups.set(at, []);
+    groups.get(at).push(event);
+  }
+  const marks = [...groups].sort(([a], [b]) => a - b).map(([at, entries]) => {
+    const kinds = [...new Set(entries.map(categoryOf))];
+    return `<button class="mini${at === hour ? ' on' : ''}" data-do="hour:${at}" aria-pressed="${at === hour}" title="${tr('ch.eventCount', { n: entries.length })}">${clock(at * 60)} ${kinds.map(renderSymbol).join('')}</button>`;
+  }).join('');
+  const chosen = groups.get(hour);
+  const rows = (chosen || events).slice().reverse().sort((a, b) => b[0] - a[0]);
+  return `${marks ? `<div class="scen">${tr('ch.eventsHint')}</div><div class="event-filters seg"><button class="mini${chosen ? '' : ' on'}" data-do="hour:all" aria-pressed="${!chosen}">${tr('ch.allEvents')}</button>${marks}</div>` : ''}
+    ${rows.length ? `<ol class="event-log">${rows.map(e => `<li>${renderSymbol(categoryOf(e))}<time>${clock(e[0])}</time><div><b>${escapeHTML(evTitle(e))}</b><span>${escapeHTML(evEffect(e))}</span></div></li>`).join('')}</ol>` : `<div class="scen">${tr('ch.emptyEvents')}</div>`}`;
 }
 function evTitle(e) {
   const [, kind, a, b] = e;
   if (kind === 'elite') return tr('foe.' + a) + (b ? ' · ' + b : '');
   if (kind === 'herald') return tr('h.t.' + a) + (b ? ' · ' + b : '');
-  if (kind === 'proj') return tr('proj.' + a + (a !== 'spire' && +b > 1 ? '.2' : ''));
+  if (kind === 'proj') return tr('proj.' + a + (a !== 'spire' && +b > 1 ? '.2' : '')) + (a === 'spire' ? ' · ' + b : '');
   if (kind === 'relic') return tr('relic.' + a);
-  if (kind === 'seen') return tr((b === 'cr' ? 'cr.' : b === 'g' ? 'g.' : 's.') + a);
+  if (kind === 'seen') return tr((b === 'cr' ? 'cr.' : b === 'g' ? 'g.' : b === 'wonder' ? 'wonder.' : 's.') + a);
   if (kind === 'fest') return tr('fest.' + a);
+  if (kind === 'market') return tr('ch.market');
   if (kind === 'rank') return tr('rank.' + a);
+  if (kind === 'glass') return tr('glass.' + a);
+  if (kind === 'decor') return tr('decor.' + a);
   return kind;
+}
+function evEffect([, kind, a, b]) {
+  if (kind === 'proj') return tr('perk.' + a + (+b > 1 && a !== 'spire' && a !== 'keep' ? '.2' : ''));
+  if (kind === 'seen' && b === 'wonder') return tr('wonder.' + a + '.d');
+  if (kind === 'seen' && b === 'g') return tr('ch.effect.guest');
+  if (kind === 'decor') return tr('decor.' + a + '.d');
+  if (kind === 'market') return tr('ch.effect.market', { gold: a, wood: b });
+  const key = 'ch.effect.' + kind;
+  const desc = tr(key);
+  return desc === key ? '' : desc;
 }
 
 // ------------------------------------------------------------------ the Warden's Lens (readings pinned to the scenery)

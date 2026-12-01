@@ -199,13 +199,19 @@ public static class CDShell {
   static void Apply() {
     double scale = GetDpiForWindow(hwnd) / 96.0; if (scale <= 0) scale = 1;
     MONITORINFO mi = Primary();
-    int th = (int)Math.Round(size * scale);
+    bool vertical = edge == "left" || edge == "right";
+    RECT bounds = mode == "reserve" ? mi.rcMonitor : mi.rcWork;
+    int span = vertical ? bounds.R - bounds.L : bounds.B - bounds.T;
+    int th = Math.Min(span, (int)Math.Round(size * scale));
     RECT target;
     if (mode == "reserve") { EnsureAppBar(mi, th); target = reserved; }
     else { RemoveAppBar(); target = Slice(mi.rcWork, th); }
     if (expand > 0) {
       int ex = (int)Math.Round(expand * scale);
-      if (edge == "left") target.R += ex; else if (edge == "right") target.L -= ex; else if (edge == "top") target.B += ex; else target.T -= ex;
+      if (edge == "left") target.R = Math.Min(bounds.R, target.R + ex);
+      else if (edge == "right") target.L = Math.Max(bounds.L, target.L - ex);
+      else if (edge == "top") target.B = Math.Min(bounds.B, target.B + ex);
+      else target.T = Math.Max(bounds.T, target.T - ex);
     }
     // taskbar / alt-tab presence
     long exNow = GetLong(hwnd, -20).ToInt64();
@@ -242,5 +248,6 @@ public static class CDShell {
   }
 }
 "@
-$data = Join-Path $env:LOCALAPPDATA 'CoreDefender\webview2'
+$port = ([uri]$Url).Port
+$data = Join-Path $env:LOCALAPPDATA $(if ($port -eq 7777) { 'CoreDefender\webview2' } else { "CoreDefender\webview2-$port" })
 exit [CDShell]::Run($Url, $wv, $data)

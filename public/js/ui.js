@@ -12,7 +12,8 @@ import { invalidateStatic } from './render.js';
 import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
 import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf } from './guests.js';
-import { lens, setLens, dayKey, dayList, story, timelineSVG, ledger, fmtDur, fmtTime, heraldsOn, setHeralds } from './insight.js';
+import { lens, setLens, dayKey, dayList, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, clock, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
+import { beaconCost, commission, commissions, currentWonder, lightBeacon, wonderKeys } from './wonders.js';
 
 const $ = (id) => document.getElementById(id);
 export const perf = { ms: 0, fps: 0, frames: 0 };
@@ -20,12 +21,13 @@ export const settings = { speed: 1, fps: 30 };
 // set by main.js when running as the docked desktop app
 export const app = { prefs: null, set: null, expand: null, op: null };
 
-const fmt = (n) => (n >= 10000 ? (n / 1000).toFixed(1) + 'k' : Math.floor(n).toString());
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const fmt = (n) => n >= 10000 ? compact.format(n) : Math.floor(n).toString();
 const COL = { gold: 'var(--p-gold)', wood: 'var(--p-wood)', stone: 'var(--p-stone2)' };
 function costHTML(c) {
   if (!c) return '';
   return '<span class="cost">' + ['gold', 'wood', 'stone'].filter((k) => c[k]).map((k) =>
-    `<span class="${S.res[k] < c[k] ? 'no' : ''}"><i style="background:${COL[k]}"></i>${c[k]}</span>`).join('') + '</span>';
+    `<span class="${S.res[k] < c[k] ? 'no' : ''}" title="${tr('res.' + k)}" aria-label="${tr('res.' + k)} ${c[k]}"><i style="background:${COL[k]}"></i>${c[k].toLocaleString(lang)}</span>`).join('') + '</span>';
 }
 const rankName = () => tr('rank.' + (S.rank ?? rankOf()));
 const scenName = (k) => tr('sc.' + k);
@@ -41,15 +43,18 @@ export function updateHUD() {
     shown[k] = firstHud || Math.abs(v - shown[k]) < 1 ? v : shown[k] + (v - shown[k]) * 0.45;
     const el = $(k);
     el.textContent = fmt(shown[k]);
+    el.parentElement.title = `${tr('res.' + k)} · ${Math.floor(v).toLocaleString(lang)}`;
     if (Math.floor(shown[k]) > prev + 3 && !firstHud) { const c = el.parentElement; c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
   }
   firstHud = false;
   $('rankChip').textContent = rankName();
+  $('rankChip').title = rankName();
   const alive = live.enemies.filter((e) => e.hp > 0).length;
   const sname = tr('season.' + season());
   $('waveChip').textContent = alive ? tr('hud.seasonFoes', { s: sname, f: alive }) : tr('hud.season', { s: sname, n: seasonDay() });
   $('waveChip').title = (alive ? tr('wave.road') : tr('wave.next', { s: Math.ceil(S.waveT) })) + ' · ' + tr('wave', { n: S.wave });
   $('lensBtn').classList.toggle('on', lens.on);
+  $('lensBtn').setAttribute('aria-pressed', lens.on);
   const hp = S.core.hp / S.core.max;
   $('coreM').hidden = hp > 0.995;
   $('coreBar').style.width = (100 * hp).toFixed(0) + '%';
@@ -57,10 +62,19 @@ export function updateHUD() {
   bm.hidden = !S.build;
   if (S.build) { bm.firstElementChild.style.width = (100 * S.build.t / S.build.total).toFixed(0) + '%'; bm.title = tr('hud.build', { name: projName(S.build.k, projLvl(S.build.k) + 1), p: Math.floor(100 * S.build.t / S.build.total) }); }
   $('smiteChip').classList.toggle('away', !alive);
+  $('smiteChip').disabled = !alive;
   $('smiteRing').style.strokeDashoffset = (100 * Math.max(0, S.smiteCd) / 9).toFixed(1);
   const live_ = tele.mode === 'live';
   $('srcBadge').className = live_ ? 'live' : 'sim';
   $('almanacBtn').title = tr('alm.btn', { src: live_ ? tr('src.live') : tr('src.sim', { name: scenName(tele.scenario) }) });
+  const event = currentWonder(), ribbon = $('wonderRibbon');
+  const show = event && event.age >= 1 && event.age < event.time - 1;
+  ribbon.hidden = !show;
+  if (show) {
+    const title = tr('wonder.' + event.key);
+    if ($('wonderName').textContent !== title) $('wonderName').textContent = title;
+    ribbon.title = tr('wonder.' + event.key + '.d') + ' · ' + tr('wonder.open');
+  }
   // toasts
   const box = $('toasts');
   const seen = new Set();
@@ -70,7 +84,8 @@ export function updateHUD() {
     if (!el) {
       el = document.createElement('div');
       el.className = 'toast ' + ts.kind;
-      el.innerHTML = ts.text + (ts.sub ? `<small>${ts.sub}</small>` : '');
+      el.textContent = ts.text;
+      if (ts.sub) { const small = document.createElement('small'); small.textContent = ts.sub; el.append(small); }
       box.appendChild(el);
       toastEls.set(ts, el);
     }
@@ -95,26 +110,36 @@ export function showTip(x, y, h) {
   else if (h.kind === 'guest') hint = tr('tip.greet');
   else if (h.kind === 'keep' || h.kind === 'statue') hint = tr('tip.keep');
   else hint = tr('tip.inspect');
-  tip.innerHTML = `${h.label}<small>${hint}</small>`;
+  tip.innerHTML = `${esc(h.label)}<small>${esc(hint)}</small>`;
   tip.style.opacity = '1';
   const r = tip.getBoundingClientRect();
-  tip.style.left = clamp(x + 14, 4, innerWidth - r.width - 4) + 'px';
-  tip.style.top = clamp(y - 30, 4, innerHeight - r.height - 4) + 'px';
+  tip.style.left = clamp(x + 14 < innerWidth - r.width ? x + 14 : x - r.width - 12, 4, innerWidth - r.width - 4) + 'px';
+  tip.style.top = clamp(y - r.height - 8 >= 4 ? y - r.height - 8 : y + 14, 4, innerHeight - r.height - 4) + 'px';
 }
 
 // ------------------------------------------------------------------ cards
 let card = null;
-export function closeCard() { if (card) { card.remove(); card = null; } }
+let focusBeforeCard = null;
+export function closeCard() {
+  if (!card) return false;
+  const restore = card.contains(document.activeElement);
+  card.remove(); card = null;
+  if (restore && focusBeforeCard?.isConnected) focusBeforeCard.focus({ preventScroll: true });
+  return true;
+}
 function openCard(x, y, html, bind) {
   closeCard();
+  focusBeforeCard = document.activeElement;
   card = document.createElement('div');
   card.className = 'card';
+  card.setAttribute('role', 'dialog');
   card.innerHTML = `<button class="x" title="${tr('alm.closeTip')}">×</button>` + html;
   document.body.appendChild(card);
   const r = { width: card.offsetWidth, height: card.offsetHeight }; // unscaled (ignores the pop-in animation)
   card.style.left = clamp(x - r.width / 2, 6, innerWidth - r.width - 6) + 'px';
   card.style.top = Math.max(6, y - r.height - 14 > 6 ? y - r.height - 14 : Math.min(y + 14, innerHeight - r.height - 6)) + 'px';
   card.querySelector('.x').onclick = closeCard;
+  card.querySelector('.x').focus({ preventScroll: true });
   bind && bind(card);
   card.addEventListener('pointerdown', (e) => e.stopPropagation());
 }
@@ -241,8 +266,7 @@ function loadAlbum() {
   fetch('/api/album', { cache: 'no-store' }).then((r) => r.json()).then((a) => { album = Array.isArray(a) ? a.reverse() : []; if (almanacOpen && tab === 'guests') updateAlmanacLive(); }).catch(() => {});
 }
 setAlbumHook(loadAlbum);
-const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-let chronDay = null;
+let chronDay = null, chronRange = 0, chronHour = null, chronBin = null;
 const SIGS = [
   { k: 'cpu', col: 'coral', m: () => tr('sig.cpu') + tr(tele.slow.cpu > 0.55 ? 'sig.cpu.hi' : 'sig.cpu.lo') },
   { k: 'gpu', col: 'lavender', m: () => tr('sig.gpu') + tr(tele.slow.gpu > 0.5 ? 'sig.gpu.hi' : 'sig.gpu.lo') },
@@ -262,8 +286,12 @@ export function setTheme(id) {
 onLang(() => {
   applyStatic();
   const el = $('almanac');
+  const change = el.contains(document.activeElement) && document.activeElement.matches('[data-lang]');
   el.innerHTML = '';
-  if (almanacOpen) { buildAlmanac(); refreshAlmanac(); updateAlmanacLive(); placeAlmanac(stripRect, stripEdge); }
+  if (almanacOpen) {
+    buildAlmanac(); refreshAlmanac(); updateAlmanacLive(); placeAlmanac(stripRect, stripEdge);
+    if (change) el.querySelector(`[data-lang="${lang}"]`).focus({ preventScroll: true });
+  }
   closeCard();
   updateHUD();
 });
@@ -271,12 +299,12 @@ function buildAlmanac() {
   const el = $('almanac');
   const scen = Object.keys(SCENARIOS).map((k) => `<button data-sc="${k}">${scenName(k)}</button>`).join('');
   const themes = Object.entries(THEMES).map(([k, v]) => `<button class="theme" data-theme="${k}"><span class="sw">${v.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${tr('theme.' + k)}</b></button>`).join('');
-  const langs = Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}">${v}</button>`).join('');
+  const langs = Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}" lang="${k}">${v}</button>`).join('');
   const tg = (id, k) => `<button class="tog" id="${id}"><i></i><span>${tr(k)}</span></button>`;
   el.innerHTML = `<nav class="alm-nav">
     <div class="alm-title"><b>${tr('alm.title')}</b><small id="almSub"></small></div>
-    <div class="tabs">${TABS.map((k) => `<button data-tab="${k}">${tr('tab.' + k)}</button>`).join('')}</div>
-    <button class="x" id="almX" title="${tr('alm.closeTip')}">${tr('alm.close')}</button>
+    <div class="tabs">${TABS.map((k) => `<button data-tab="${k}" aria-controls="pane-${k}">${tr('tab.' + k)}</button>`).join('')}</div>
+    <button class="x" id="almX" aria-label="${tr('alm.closeTip')}" title="${tr('alm.closeTip')}">×</button>
   </nav>
   <section class="pane" data-pane="kingdom">
     <div><div class="sec">${tr('alm.chronicle')}</div><div class="stats" id="stats"></div></div>
@@ -288,6 +316,7 @@ function buildAlmanac() {
   </section>
   <section class="pane" data-pane="projects">
     <div class="wide"><div class="phead"><span class="scen" id="projHead"></span><span class="trade" id="tradeBox"></span></div><div class="pgrid" id="pgrid"></div></div>
+    <div class="wide commissions"><h2 class="sec">${tr('decor.title')}</h2><p class="scen">${tr('decor.note')}</p><div class="pgrid" id="decorGrid"></div><div id="beaconBox"></div></div>
   </section>
   <section class="pane" data-pane="guests">
     <div class="wide"><div class="sec">${tr('gb.visitors')} <small class="cnt" id="gbCnt"></small></div><div class="ggrid" id="gbGrid"></div><div class="scen" id="gbEra"></div></div>
@@ -304,13 +333,14 @@ function buildAlmanac() {
     <div><div class="sec">${tr('alm.expedition')}</div><div id="expBox"></div></div>
     <div class="wide2"><div class="sec">${tr('alm.relics')} <small class="cnt" id="relicCnt"></small></div><div class="relics" id="relics"></div></div>
     <div><div class="sec">${tr('alm.sights')}</div><div class="sights" id="sights"></div>
-      <div class="sec" style="margin-top:8px">${tr('alm.creatures')}</div><div class="sights" id="creatures"></div><div class="scen" id="sightsNote"></div></div>
+      <div class="sec" style="margin-top:8px">${tr('alm.creatures')}</div><div class="sights" id="creatures"></div><div class="scen" id="sightsNote"></div>
+      <div class="sec" style="margin-top:8px">${tr('wonder.sightings')}</div><div class="sights" id="wondersSeen"></div></div>
   </section>
   <section class="pane" data-pane="chronicle">
-    <div class="wide2"><div class="chron-head"><span class="sec" style="margin:0">${tr('alm.chronicleTitle')}</span><div class="seg" id="daySeg"></div></div>
-      <div id="tline"></div>
-      <div class="legend"><span><i style="background:var(--p-coral)"></i>CPU</span><span><i style="background:var(--p-lavender)"></i>GPU</span><span><i style="background:var(--p-sage)"></i>RAM</span><span>${tr('ch.legend')}</span></div></div>
-    <div><div class="story" id="story"></div></div>
+    <header class="wide chron-head"><h2 class="sec">${tr('alm.chronicleTitle')}</h2><div class="seg" id="daySeg"></div></header>
+    <div class="chron-side"><h3 class="sec">${tr('ch.record')}</h3><div class="seg" id="chronRange" aria-label="${tr('ch.range')}"></div>
+      <p class="scen">${tr('ch.gaps')}</p><div id="tline"></div><div class="event-axis" id="eventAxis"></div><div class="story" id="story"></div></div>
+    <div class="chron-side"><div class="phead"><h3 class="sec">${tr('ch.events')}</h3><button class="mini" data-do="bin:all" id="clearBin" hidden>${tr('ch.allEvents')}</button></div><div id="eventLog"></div></div>
   </section>
   <section class="pane" data-pane="signals">
     <div class="wide"><div class="sec">${tr('alm.machine')}</div><div class="sigs">${SIGS.map((s) => `<div class="sig"><span class="n">${s.k.toUpperCase()}</span><span class="bar"><b id="b_${s.k}" style="background:var(--p-${s.col})"></b></span><span class="v" id="v_${s.k}"></span><span class="m" id="m_${s.k}"></span></div>`).join('')}</div></div>
@@ -340,6 +370,7 @@ function buildAlmanac() {
       <div class="links"><button class="link warn" id="resetBtn">${tr('alm.reset')}</button></div></div>
   </section>`;
   $('almX').onclick = () => toggleAlmanac(false);
+  el.querySelectorAll('[data-pane]').forEach((pane) => { pane.id = 'pane-' + pane.dataset.pane; });
   $('realmIn').value = S.realm || '';
   $('realmIn').oninput = (e) => { S.realm = e.target.value.slice(0, 28); };
   $('realmIn').addEventListener('keydown', (e) => e.stopPropagation());
@@ -382,7 +413,12 @@ function buildAlmanac() {
     else if (d === 'exp') sendExpedition(S.expDest || suggestDest());
     else if (d === 'fest') holdFestival();
     else if (d === 'trade') trade(arg);
-    else if (d === 'day') chronDay = arg;
+    else if (d === 'day') { chronDay = arg; chronHour = chronBin = null; }
+    else if (d === 'range') { chronRange = +arg; chronHour = chronBin = null; }
+    else if (d === 'bin') { chronBin = arg === 'all' || +arg === chronBin ? null : +arg; chronHour = null; }
+    else if (d === 'hour') chronHour = arg === 'all' || +arg === chronHour ? null : +arg;
+    else if (d === 'decor') commission(arg);
+    else if (d === 'beacon') lightBeacon();
     else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
     else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
     else if (d === 'em') S.banner.e = S.banner.e === arg ? null : arg;
@@ -413,9 +449,9 @@ function buildAlmanac() {
 }
 function refreshAlmanac() {
   const el = $('almanac');
-  el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.tab === tab)));
   el.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab));
-  el.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+  el.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.lang === lang)));
   const live_ = tele.mode === 'live';
   el.querySelectorAll('#srcSeg button').forEach((b) => {
     b.classList.toggle('on', (b.dataset.src === 'live') === live_);
@@ -453,7 +489,13 @@ function refreshAlmanac() {
   } else cu.innerHTML = '';
 }
 // only rewrite a block when its content actually changed (keeps hover and focus steady)
-function setHTML(id, html) { const e = $(id); if (e && e._h !== html) { e._h = html; e.innerHTML = html; } }
+function setHTML(id, html) {
+  const el = $(id);
+  if (!el || el._h === html) return;
+  const restore = el.contains(document.activeElement) ? document.activeElement.dataset.do : null;
+  el._h = html; el.innerHTML = html;
+  if (restore) el.querySelector(`[data-do="${CSS.escape(restore)}"]:not(:disabled)`)?.focus({ preventScroll: true });
+}
 const costLine = (c) => costHTML(c);
 function updateAlmanacLive() {
   $('almSub').textContent = tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
@@ -490,6 +532,13 @@ function updateAlmanacLive() {
         : `${costLine(c)}<span class="pbtns"><button class="mini${S.pin === pj.k ? ' on' : ''}" data-do="pin:${pj.k}" title="${tr('pj.pin.d')}">${tr(S.pin === pj.k ? 'pj.pinned' : 'pj.pin')}</button><button class="mini go" data-do="build:${pj.k}" ${!S.build && canAfford(c) ? '' : 'disabled'}>${tr(lvl ? 'pj.upgrade' : 'pj.build')}</button></span>`;
       return `<div class="pcard${done ? ' done' : ''}${building ? ' busy' : ''}"><b>${name}</b><span class="perk">${projPerk(pj.k, done ? lvl : lvl + 1)}</span><div class="pfoot">${state}</div>${building ? `<i class="pbar" style="width:${(100 * S.build.t / S.build.total).toFixed(0)}%"></i>` : ''}</div>`;
     }).join(''));
+    setHTML('decorGrid', commissions.map(({ key, cost }) => {
+      const owned = Object.hasOwn(S.showpieces.owned, key), on = S.showpieces.owned[key];
+      return `<div class="pcard decor-card${on ? ' done' : ''}"><b>${tr('decor.' + key)}</b><span class="perk">${tr('decor.' + key + '.d')}</span>
+        <div class="pfoot">${owned ? `<span class="pstate">${tr(on ? 'decor.on' : 'decor.off')}</span>` : costLine(cost)}
+        <button class="mini go" data-do="decor:${key}" ${owned || canAfford(cost) ? '' : 'disabled'}>${tr(owned ? (on ? 'decor.hide' : 'decor.show') : 'decor.buy')}</button></div></div>`;
+    }).join(''));
+    setHTML('beaconBox', `<button class="act beacon" data-do="beacon" ${S.showpieces.beacon || !canAfford(beaconCost) ? 'disabled' : ''}><div><b>${tr(S.showpieces.beacon ? 'decor.lure.on' : 'decor.lure')}</b><span class="d">${tr('decor.lure.d')}</span></div>${S.showpieces.beacon ? '' : costLine(beaconCost)}</button>`);
   }
   if (tab === 'journal') {
     const dest = S.expDest || suggestDest();
@@ -507,6 +556,7 @@ function updateAlmanacLive() {
     const chip = (k, pre) => seen[k] ? `<span class="got">✦ ${tr(pre + k)}</span>` : `<span>${tr('s.unknown')}</span>`;
     setHTML('sights', MOMENT_KEYS.map((k) => chip(k, 's.')).join(''));
     setHTML('creatures', CREATURE_KEYS.map((k) => chip(k, 'cr.')).join(''));
+    setHTML('wondersSeen', wonderKeys.map((k) => chip(k, 'wonder.')).join(''));
     const all = MOMENT_KEYS.concat(CREATURE_KEYS);
     setHTML('sightsNote', tr('alm.sightsNote', { n: all.filter((k) => seen[k]).length, m: all.length }));
   }
@@ -544,14 +594,28 @@ function updateAlmanacLive() {
   if (tab === 'chronicle') {
     const days = dayList(), today = dayKey();
     if (!days.includes(today)) days.unshift(today);
-    if (!chronDay || !days.includes(chronDay)) chronDay = today;
-    const label = (k, i) => k === today ? tr('ch.today') : i === 1 && days[0] === today ? tr('ch.yesterday') : new Date(k + 'T12:00').toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { weekday: 'short', day: 'numeric' });
-    setHTML('daySeg', days.slice(0, 7).map((k, i) => `<button data-do="day:${k}" class="${k === chronDay ? 'on' : ''}">${label(k, i)}</button>`).join(''));
-    // the timeline is redrawn at most every 30 s (the buckets are five minutes wide)
-    const tk = chronDay + ':' + Math.floor(Date.now() / 30000) + lang;
-    if ($('tline')._k !== tk) { $('tline')._k = tk; $('tline').innerHTML = timelineSVG(chronDay) || `<div class="scen">${tr('ch.none')}</div>`; }
-    const st = story(chronDay);
-    setHTML('story', st.lines.map((l) => `<p>${l}</p>`).join(''));
+    days.length = Math.min(days.length, 7);
+    if (!chronDay || !days.includes(chronDay)) { chronDay = today; chronHour = chronBin = null; }
+    const prev = new Date(); prev.setDate(prev.getDate() - 1);
+    const label = (k) => k === today ? tr('ch.today') : k === dayKey(prev) ? tr('ch.yesterday') : new Date(k + 'T12:00').toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { weekday: 'short', day: 'numeric', month: 'short' });
+    setHTML('daySeg', days.map((k) => `<button data-do="day:${k}" aria-pressed="${k === chronDay}" class="${k === chronDay ? 'on' : ''}">${label(k)}</button>`).join(''));
+    setHTML('chronRange', chronRanges.map(([min, max], i) => `<button data-do="range:${i}" aria-pressed="${i === chronRange}" class="${i === chronRange ? 'on' : ''}">${i ? clock(min) + '–' + clock(max) : tr('ch.full')}</button>`).join(''));
+    const tk = chronDay + ':' + chronRange + ':' + Math.floor(Date.now() / 15000);
+    if ($('tline')._k !== tk) {
+      $('tline')._k = tk;
+      setHTML('tline', timelineSVG(chronDay, chronRanges[chronRange]));
+      setHTML('story', story(chronDay).lines.map((l) => `<p>${esc(l)}</p>`).join(''));
+    }
+    const log = $('eventLog'), entries = ledger.days[chronDay]?.ev;
+    const logKey = [chronDay, chronRange, chronHour, chronBin].join(':');
+    if (log._k !== logKey || log._last !== entries?.at(-1)) {
+      log._k = logKey; log._last = entries?.at(-1);
+      const range = chronRanges[chronRange], size = (range[1] - range[0]) / 6;
+      const filtered = chronBin == null ? range : [range[0] + chronBin * size, range[0] + (chronBin + 1) * size];
+      setHTML('eventAxis', eventMarkers(chronDay, range, chronBin));
+      $('clearBin').hidden = chronBin == null;
+      setHTML('eventLog', chronicleEvents(chronDay, filtered, chronHour));
+    }
   }
   if (tab === 'settings') {
     setHTML('cost', row('cost.frame', perf.ms.toFixed(1) + ' ms') + row('cost.rate', perf.fps + ' fps')
@@ -560,45 +624,63 @@ function updateAlmanacLive() {
 }
 // In the docked app the window grows inward while the Almanac is open and the
 // drawer fills exactly that new space, flush against the strip.
-const EXPAND = { h: 308, v: 360 };
+const EXPAND = { h: 432, v: 428 };
 let stripRect = null, stripEdge = 'bottom';
-export function placeAlmanac(r, edge) {
+let panelTimer;
+export function resizeAlmanac(edge) {
+  if (!almanacOpen || !app.prefs) return;
+  app.expand(edge === 'left' || edge === 'right' ? EXPAND.v : EXPAND.h);
+  clearTimeout(panelTimer);
+  panelTimer = setTimeout(() => placeAlmanac(stripRect, stripEdge, true), 650);
+}
+export function placeAlmanac(r, edge, fallback = false) {
   stripRect = r; stripEdge = edge;
   const el = $('almanac');
-  if (!app.prefs || !almanacOpen || !r) return;
+  if (!almanacOpen || !r) return;
+  if (!app.prefs) {
+    el.className = 'open float ' + (innerWidth < 600 || innerHeight < 330 ? 'vv' : 'h');
+    el.style.cssText = '';
+    return;
+  }
   let x = 0, y = 0, w = innerWidth, h = innerHeight;
   if (edge === 'bottom') h = r.y;
   if (edge === 'top') { y = r.h; h = innerHeight - r.h; }
   if (edge === 'left') { x = r.w; w = innerWidth - r.w; }
   if (edge === 'right') w = r.x;
+  const constrained = h < 145 || w < 180;
+  if (constrained && fallback) {
+    el.className = 'open float vv';
+    el.style.cssText = '';
+    return;
+  }
   Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', maxHeight: '' });
-  const vert = edge === 'left' || edge === 'right';
-  el.className = 'open dock from-' + edge + (vert ? ' vv' : ' h');
-  el.style.visibility = h < 100 || w < 200 ? 'hidden' : 'visible';   // until the window has grown
+  el.className = 'open dock from-' + edge + (w < 600 ? ' vv' : ' h');
+  el.style.visibility = constrained ? 'hidden' : 'visible';
 }
 export function toggleAlmanac(force) {
   const was = almanacOpen;
   almanacOpen = force ?? !almanacOpen;
   const el = $('almanac');
+  $('almanacBtn').setAttribute('aria-expanded', almanacOpen);
+  document.body.classList.toggle('panel-open', almanacOpen);
   if (almanacOpen) {
     if (!el.innerHTML) buildAlmanac();
     refreshAlmanac(); updateAlmanacLive();
     closeCard();
-    if (app.prefs) {
-      if (!was) app.expand(stripEdge === 'left' || stripEdge === 'right' ? EXPAND.v : EXPAND.h);
-      placeAlmanac(stripRect, stripEdge);
-      return;
-    }
-    el.className = 'open float ' + (innerWidth < 560 ? 'vv' : 'h');
-    Object.assign(el.style, { width: '', height: '', maxHeight: '', visibility: 'visible' });
-    const r = el.getBoundingClientRect();
-    el.style.left = Math.max(12, (innerWidth - r.width) / 2) + 'px';
-    el.style.top = Math.max(12, (innerHeight - r.height) / 2) + 'px';
+    if (!was && app.prefs) resizeAlmanac(stripEdge);
+    placeAlmanac(stripRect, stripEdge);
   } else {
+    clearTimeout(panelTimer);
     el.className = '';
+    if (was && el.contains(document.activeElement)) $('almanacBtn').focus({ preventScroll: true });
     if (app.prefs && was) app.expand(0);
   }
 }
 export function isAlmanacOpen() { return almanacOpen; }
 export function toggleLensUI() { setLens(!lens.on); updateHUD(); }
 export function showTab(k) { if (!TABS.includes(k)) return; tab = k; if (almanacOpen) { refreshAlmanac(); updateAlmanacLive(); } }
+export function showToday() {
+  chronDay = dayKey(); chronRange = 0; chronHour = chronBin = null;
+  showTab('chronicle');
+  toggleAlmanac(true);
+}

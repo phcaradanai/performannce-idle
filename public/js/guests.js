@@ -780,20 +780,22 @@ function begin(k, o = {}) {
     m.to = [cam.W * (cam.view === 'top' ? 0.5 : rand(0.35, 0.65)), cam.H * 0.5];
   }
   if (!['knock', 'morning', 'night'].includes(k)) gl.last = Date.now();
+  note('glass', k);
   G.m = m;
 }
 export function glassDebug(k) { if (k === 'photo') G.shotReq = { x: 22, z: 0, by: 'tourist', flash: true }; else begin(k, k === 'knock' ? { away: 47 * 60000 } : {}); }
-export function updateGlass(dt) {
+export function updateGlass(dt, spectacle = false) {
   if (G.flash > 0) G.flash = Math.max(0, G.flash - dt * 2.2);
   if (G.knockAt) { G.knockAt.t += dt; if (G.knockAt.t > 1.6) G.knockAt = null; }
-  if (G.pend && performance.now() > G.pend.at && !G.m) { begin(G.pend.k, G.pend.o); G.pend = null; }
+  if (G.pend && performance.now() > G.pend.at && !G.m && !spectacle) { begin(G.pend.k, G.pend.o); G.pend = null; }
   if (G.m) { G.m.t += dt; if (G.m.t > G.m.dur) G.m = null; }
   // now and then, unprompted (first one a few minutes in, then every half hour or so)
   G.rand -= dt;
   if (G.rand <= 0) {
+    if (G.m || spectacle) { G.rand = 20; return; }
     const gl = S.glass, n = gl.n || {}, fresh = !n.peek && !n.washer && !n.plane;
     G.rand = fresh ? 360 : rand(1500, 3000);
-    if (G.m || document.hidden || (!fresh && Date.now() - (gl.last || 0) < 15 * 60000)) return;
+    if (!fresh && Date.now() - (gl.last || 0) < 15 * 60000) return;
     const opts = ['peek', 'washer', 'plane'];
     const least = Math.min(...opts.map((k) => n[k] || 0));
     begin(pick(opts.filter((k) => (n[k] || 0) <= least + 1)));
@@ -815,18 +817,23 @@ export function updateGlass(dt) {
 const easeIO = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
 function bubble(ctx, x, y, text, maxW, fs = 12) {
   ctx.font = `600 ${fs}px "Segoe UI", "Leelawadee UI", sans-serif`;
-  const lines = wrap(ctx, text, maxW);
-  const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 18, h = lines.length * (fs + 4) + 10;
+  const limit = Math.min(maxW, cam.W - 26);
+  if (limit < 20) return;
+  const lines = wrap(ctx, text, limit);
+  const w = Math.min(limit, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 18, h = lines.length * (fs + 4) + 10;
   const bx = clamp(x - w / 2, 4, cam.W - w - 4), by = clamp(y - h, 4, cam.H - h - 4);
   ctx.fillStyle = alpha(PAL.cream, 0.96); ctx.beginPath(); ctx.roundRect(bx, by, w, h, 10); ctx.fill();
   ctx.strokeStyle = alpha(PAL.ink, 0.15); ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + 6 + i * (fs + 4)));
+  lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + 6 + i * (fs + 4), limit));
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 // word wrap that also works for Thai (no spaces between words)
 export function wrap(ctx, text, maxW) {
-  G.seg ||= typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(lang === 'th' ? 'th' : 'en', { granularity: 'word' }) : null;
+  if (G.segmentLang !== lang) {
+    G.segmentLang = lang;
+    G.seg = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(lang, { granularity: 'word' }) : null;
+  }
   const parts = G.seg ? [...G.seg.segment(text)].map((p) => p.segment) : text.split(/(\s+)/);
   const out = []; let cur = '';
   for (const p of parts) {

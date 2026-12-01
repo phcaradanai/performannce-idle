@@ -9,6 +9,7 @@ import { t as tr, nameOf } from './i18n.js';
 import * as Life from './moments.js';
 import * as Gs from './guests.js';
 import { lensWanted, recent, culprit } from './insight.js';
+import { collectCommissions, drawWonders } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 
@@ -569,6 +570,7 @@ function collect(t) {
   projectItems(t, night);
   Life.collectLife({ add, light, hit, hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
   Gs.collectGuests({ add, light, hit }, t, night);
+  collectCommissions({ add }, t, night);
   // decor
   for (const o of decor) {
     if (staticLayer(o)) continue;
@@ -1111,14 +1113,22 @@ function drawBubbles(ctx) {
     const q = P(v.x, v.z, (v.h || 1) * 1.9);
     const u = b.t / b.life;
     const a = Math.min(1, b.t * 5, (1 - u) * 5);
-    const w = ctx.measureText(b.text).width + 14, h = fs + 9;
-    let x = clamp(q[0], w / 2 + 2, cam.W - w / 2 - 2), y = Math.max(h + 2, q[1] - 4 * Math.sin(Math.min(1, b.t * 4) * Math.PI / 2));
+    const maxW = Math.min(220, cam.W - 24);
+    if (maxW < 24) continue;
+    const lines = Gs.wrap(ctx, b.text, maxW);
+    if (!lines.length) continue;
+    const row = fs + 4, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 14, h = row * lines.length + 7;
+    const x = clamp(q[0], w / 2 + 3, cam.W - w / 2 - 3);
+    const floor = cam.H - 9;
+    const y = clamp(q[1] - 4, Math.min(floor, h + (cam.view === 'top' ? 103 : cam.W <= 465 ? 70 : 42)), floor);
+    const tip = clamp(q[0], x - w / 2 + 8, x + w / 2 - 8);
     ctx.globalAlpha = a;
     ctx.fillStyle = alpha(PAL.cream, 0.92);
     ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(q[0] - 4, y - 1); ctx.lineTo(q[0], y + 5); ctx.lineTo(q[0] + 4, y - 1); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(tip - 4, y - 1); ctx.lineTo(tip, y + 5); ctx.lineTo(tip + 4, y - 1); ctx.fill();
     ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.stroke();
-    ctx.fillStyle = PAL.ink; ctx.fillText(b.text, x, y - 6);
+    ctx.fillStyle = PAL.ink;
+    lines.forEach((line, i) => ctx.fillText(line, x, y - h + fs + 3 + i * row, maxW));
     ctx.globalAlpha = 1;
   }
 }
@@ -1163,27 +1173,33 @@ function drawLens(ctx) {
     ctx.font = F_T; const tw = ctx.measureText(tx.title).width;
     ctx.font = F_V; const vw = ctx.measureText(tx.val).width;
     ctx.font = F_S; const sw = tx.sub && !small ? ctx.measureText(tx.sub).width : 0;
-    const spark = recent[L.k] && recent[L.k].length > 2 && !small;
-    const w = Math.ceil(Math.max(tw + vw + 28 + (spark ? 48 : 0), sw + 22)), h = tx.sub && !small ? 34 : 22;
+    const spark = recent[L.k]?.some(v => v != null) && !small;
+    const w = Math.min(cam.W - 12, Math.ceil(Math.max(tw + vw + 28 + (spark ? 48 : 0), sw + 22))), h = tx.sub && !small ? 36 : 24;
     boxes.push({ L, tx, a, w, h, x: a[0] - w / 2, y: a[1] - h - 14, spark });
   }
   // keep the labels inside the strip and off each other
   // stay clear of the HUD pills along the top (they stack higher on side strips)
-  const minY = cam.view === 'top' ? 92 : 40;
-  const clampB = (b) => { b.x = clamp(b.x, 4, cam.W - b.w - 4); b.y = clamp(b.y, minY, Math.max(minY, cam.H - b.h - 4)); };
-  boxes.forEach(clampB);
-  for (let it = 0; it < 10; it++) {
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      const A = boxes[i], Q = boxes[j];
-      const ox = Math.min(A.x + A.w, Q.x + Q.w) - Math.max(A.x, Q.x) + 4, oy = Math.min(A.y + A.h, Q.y + Q.h) - Math.max(A.y, Q.y) + 4;
-      if (ox <= 0 || oy <= 0) continue;
-      if (ox < oy) { const d = ox / 2 * (A.x < Q.x ? 1 : -1); A.x -= d; Q.x += d; }
-      else { const d = oy / 2 * (A.y < Q.y ? 1 : -1); A.y -= d; Q.y += d; }
+  const minY = cam.view === 'top' ? 104 : cam.W <= 465 ? 71 : 44;
+  const placed = [];
+  for (const b of boxes) {
+    const low = cam.H - b.h - 5, right = cam.W - b.w - 5;
+    if (low < minY || right < 5) continue;
+    const xs = [clamp(b.x, 5, right), 5, right];
+    const ys = [clamp(b.y, minY, low), minY, low];
+    for (const p of placed) {
+      xs.push(clamp(p.x - b.w - 5, 5, right), clamp(p.x + p.w + 5, 5, right));
+      ys.push(clamp(p.y - b.h - 5, minY, low), clamp(p.y + p.h + 5, minY, low));
     }
-    boxes.forEach(clampB);
+    let distance = Infinity, best = null;
+    for (const x of xs) for (const y of ys) {
+      if (placed.some(p => x < p.x + p.w + 4 && x + b.w + 4 > p.x && y < p.y + p.h + 4 && y + b.h + 4 > p.y)) continue;
+      const delta = Math.abs(x - b.x) + Math.abs(y - b.y);
+      if (delta < distance) { best = [x, y]; distance = delta; }
+    }
+    if (best) { [b.x, b.y] = best; placed.push(b); }
   }
   ctx.globalAlpha = lensA;
-  for (const b of boxes) {
+  for (const b of placed) {
     const col = PAL[b.L.col];
     // a thread from the label to the thing it describes
     const cx = clamp(b.a[0], b.x + 8, b.x + b.w - 8), cy = b.a[1] < b.y ? b.y : b.y + b.h;
@@ -1196,14 +1212,22 @@ function drawLens(ctx) {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.font = F_T; ctx.fillStyle = alpha(PAL.ink, 0.62); ctx.fillText(b.tx.title, b.x + 18, b.y + 11.5);
     const tw = ctx.measureText(b.tx.title).width;
-    ctx.font = F_V; ctx.fillStyle = PAL.ink; ctx.fillText(b.tx.val, b.x + 24 + tw, b.y + 11.5);
-    if (b.spark) {
+    ctx.font = F_V; ctx.fillStyle = PAL.ink;
+    const spark = b.spark && b.w >= 145;
+    ctx.fillText(b.tx.val, b.x + 24 + tw, b.y + 11.5, Math.max(10, b.w - tw - 29 - (spark ? 48 : 0)));
+    if (spark) {
       const sp = recent[b.L.k], sx = b.x + b.w - 50, sy = b.y + 5, sw = 42, sh = 12;
       ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath();
-      sp.forEach((v, i) => { const px = sx + (i / Math.max(1, sp.length - 1)) * sw, py = sy + sh - clamp(v) * sh; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      let previous = false;
+      sp.forEach((v, i) => {
+        if (v == null) { previous = false; return; }
+        const px = sx + (i / 59) * sw + (60 - sp.length) / 59 * sw, py = sy + sh - clamp(v) * sh;
+        if (previous) ctx.lineTo(px, py); else { ctx.moveTo(px, py); ctx.lineTo(px + .6, py); }
+        previous = true;
+      });
       ctx.stroke();
     }
-    if (b.h > 22) { ctx.font = F_S; ctx.fillStyle = alpha(PAL.ink, 0.6); ctx.fillText(b.tx.sub, b.x + 10, b.y + 25); }
+    if (b.h > 24) { ctx.font = F_S; ctx.fillStyle = alpha(PAL.ink, 0.76); ctx.fillText(b.tx.sub, b.x + 10, b.y + 26, b.w - 20); }
     hit(b.x, b.y, b.x + b.w, b.y + b.h, 'lens', b.L.k, b.tx.title);
   }
   ctx.textBaseline = 'alphabetic';
@@ -1261,6 +1285,7 @@ export function renderFrame(ctx, dt, t) {
   drawTexts(ctx);
   drawBubbles(ctx);
   drawLens(ctx);
+  drawWonders(ctx, hover);
 }
 
 export function hitTest(x, y) {

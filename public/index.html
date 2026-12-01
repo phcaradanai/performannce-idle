@@ -210,13 +210,6 @@
   .seg.dests button { flex: 1 1 auto; }
   .chron-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 4px; }
   .chron-head .seg button { padding: 2px 8px; }
-  .tline { width: 100%; height: 86px; display: block; overflow: visible; }
-  .tline .tk { stroke: var(--line); stroke-width: .4; }
-  .tline .bl { stroke: color-mix(in srgb, var(--p-ink) 25%, transparent); stroke-width: .5; }
-  .tline .tl { font: 600 4.2px var(--sans); fill: var(--ink2); text-anchor: middle; }
-  .tline .now { stroke: var(--p-gold); stroke-width: .7; stroke-dasharray: 1.5 1; }
-  .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 10.5px; color: var(--ink2); margin-top: 2px; }
-  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: 2px; }
   .story { font-family: var(--serif); font-size: 12.5px; line-height: 1.5; color: var(--ink); }
   .story p { margin: 0 0 3px; }
   .story p:first-child::first-letter { font-size: 1.5em; color: color-mix(in srgb, var(--p-wood) 70%, var(--p-ink)); }
@@ -321,6 +314,7 @@
   #intro p { font-family: var(--serif); font-size: clamp(13px, 1.6vw, 18px); margin: 8px 0 0; font-style: italic; opacity: .95; }
   #intro.gone { opacity: 0; }
 </style>
+<link rel="stylesheet" href="polish.css">
 </head>
 <body>
 <div id="desk">
@@ -353,23 +347,24 @@
       <button class="ibtn" id="lensBtn" data-i18n-title="hud.lens">
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6.3" cy="6.3" r="4.2"/><path d="M9.4 9.4 13.2 13.2"/><path d="M4.2 7.4 5.5 5.6 6.9 7 8.4 4.9" stroke-width="1.1"/></svg>
       </button>
-      <button class="ibtn" id="almanacBtn" title="Royal Almanac">
+      <button class="ibtn" id="almanacBtn" title="Royal Almanac" aria-controls="almanac" aria-expanded="false">
         <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 3.2C6.4 2 4 1.6 1.5 2v9.2c2.5-.4 4.9 0 6.5 1.2 1.6-1.2 4-1.6 6.5-1.2V2C12 1.6 9.6 2 8 3.2Zm0 0v9.2"/></svg>
         <span id="srcBadge"></span>
       </button>
     </div>
   </div>
   <div id="toasts"></div>
+  <button id="wonderRibbon" hidden><span aria-hidden="true">✦</span><strong id="wonderName"></strong></button>
   <div id="grip" data-i18n-title="hud.grip"></div>
 </div>
 
 <div id="dock">
-  <span class="lbl">Dock</span>
-  <button data-edge="top" title="Top edge — side view"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="2" width="18" height="4" fill="#a690b8"/></svg></button>
-  <button data-edge="bottom" title="Bottom edge — side view"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="10" width="18" height="4" fill="#a690b8"/></svg></button>
-  <button data-edge="left" title="Left edge — bird's-eye view"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="2" width="5" height="12" fill="#a690b8"/></svg></button>
-  <button data-edge="right" title="Right edge — bird's-eye view"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="15" y="2" width="5" height="12" fill="#a690b8"/></svg></button>
-  <button data-edge="showcase" title="Showcase — the whole diorama, up close"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="3" y="3" width="16" height="10" fill="#a690b8"/></svg></button>
+  <span class="lbl" data-i18n="alm.edge">Edge</span>
+  <button data-edge="top" data-i18n-title="edge.top"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="2" width="18" height="4" fill="#a690b8"/></svg></button>
+  <button data-edge="bottom" data-i18n-title="edge.bottom"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="10" width="18" height="4" fill="#a690b8"/></svg></button>
+  <button data-edge="left" data-i18n-title="edge.left"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="2" y="2" width="5" height="12" fill="#a690b8"/></svg></button>
+  <button data-edge="right" data-i18n-title="edge.right"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="15" y="2" width="5" height="12" fill="#a690b8"/></svg></button>
+  <button data-edge="showcase" data-i18n-title="edge.showcase"><svg width="22" height="16"><rect class="s" x="1" y="1" width="20" height="14" rx="2" fill="none" stroke="#7a6676"/><rect class="e" x="3" y="3" width="16" height="10" fill="#a690b8"/></svg></button>
 </div>
 
 <div id="almanac"></div>
