@@ -13,7 +13,8 @@ import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic }
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
 import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf } from './guests.js';
 import { lens, setLens, dayKey, dayList, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, clock, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
-import { beaconCost, commission, commissions, currentWonder, lightBeacon, wonderKeys } from './wonders.js';
+import { beaconCost, commission, commissions, lightBeacon, wonderKeys, wonderNotice } from './wonders.js';
+import { cameoLabel } from './cameos.js';
 
 const $ = (id) => document.getElementById(id);
 export const perf = { ms: 0, fps: 0, frames: 0 };
@@ -67,11 +68,20 @@ export function updateHUD() {
   const live_ = tele.mode === 'live';
   $('srcBadge').className = live_ ? 'live' : 'sim';
   $('almanacBtn').title = tr('alm.btn', { src: live_ ? tr('src.live') : tr('src.sim', { name: scenName(tele.scenario) }) });
-  const event = currentWonder(), ribbon = $('wonderRibbon');
-  const show = event && event.age >= 1 && event.age < event.time - 1;
-  ribbon.hidden = !show;
-  if (show) {
+  const event = wonderNotice(), ribbon = $('wonderRibbon');
+  ribbon.hidden = !event;
+  const status = $('wonderStatus');
+  const announcement = event?.rare ? tr('wonder.' + event.key) + ' · ' + cameoLabel(event, tr) : '';
+  if (status.textContent !== announcement) status.textContent = announcement;
+  if (event) {
     const title = tr('wonder.' + event.key);
+    const label = event.lane ? cameoLabel(event, tr) : '';
+    ribbon.dataset.lane = event.lane || '';
+    ribbon.classList.toggle('rare', !!event.rare);
+    const symbol = event.rare ? '★' : '✦';
+    if ($('wonderSymbol').textContent !== symbol) $('wonderSymbol').textContent = symbol;
+    if ($('wonderLane').textContent !== label) $('wonderLane').textContent = label;
+    $('wonderLane').hidden = !label;
     if ($('wonderName').textContent !== title) $('wonderName').textContent = title;
     ribbon.title = tr('wonder.' + event.key + '.d') + ' · ' + tr('wonder.open');
   }

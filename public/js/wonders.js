@@ -1,14 +1,16 @@
-import { cam, Pc } from './cam.js';
-import { S, daylight, season, roadZ, canAfford, pay } from './world.js';
-import { PAL, alpha, mixHex, clamp, lerp, smooth, rand, TAU } from './util.js';
+import { cam, Pc, LANE, ZMAX } from './cam.js';
+import { S, daylight, season, canAfford, pay } from './world.js';
+import { PAL, alpha, clamp, lerp, smooth, rand, TAU } from './util.js';
 import { note } from './insight.js';
+import { sfx } from './audio.js';
+import { cameos } from './cameos.js';
 import './wonders-text.js';
 
 const ambient = ['moths', 'kites', 'seeds'];
-const spectacles = ['skiff', 'tram', 'owls', 'wyrm', 'halo', 'comet', 'fish', 'biplane'];
+const spectacles = Object.keys(cameos);
 export const wonderKeys = [...spectacles, 'glassMoth'];
-const duration = { moths: 13, kites: 19, seeds: 15, skiff: 39, tram: 35, owls: 36, wyrm: 32, halo: 27, comet: 20, fish: 29, biplane: 28, glassMoth: 20 };
-const active = { ambient: null, show: null, smallIn: 31, showIn: 105, glassIn: 320 };
+const duration = { moths: 13, kites: 19, seeds: 15, glassMoth: 20 };
+const active = { ambient: null, show: null, notice: null, smallIn: 31, showIn: 55, glassIn: 320 };
 const scenery = [
   { key: 'wreath', cost: { gold: 5000, wood: 850 }, spots: [7.2, 35, 57.9] },
   { key: 'lantern', cost: { gold: 9500, stone: 1500 }, spots: [15, 39.8, 64.7] },
@@ -41,11 +43,18 @@ export function lightBeacon() {
   return true;
 }
 
-function choice(pool, recent, count = {}) {
-  const candidates = pool.filter(key => !recent.includes(key));
-  const eligible = candidates.length ? candidates : pool;
-  const weights = eligible.map(key => (count[key] ? 1 : 3) * (
-    ((key === 'comet' || key === 'fish') && daylight() < .55) ||
+function nextCameo(invited = false) {
+  const recent = S.showpieces.recent.filter(key => Object.hasOwn(cameos, key));
+  const lastRare = recent.findIndex(key => cameos[key].rare);
+  const rare = invited || (lastRare === -1 && recent.length === 5) ||
+    (recent.length >= 2 && lastRare !== 0 && lastRare !== 1 && Math.random() < .23);
+  const pool = spectacles.filter(key => !!cameos[key].rare === rare);
+  const fresh = pool.filter(key => !recent.includes(key));
+  const available = fresh.length ? fresh : pool;
+  const otherLane = available.filter(key => cameos[key].lane !== cameos[recent[0]]?.lane);
+  const eligible = otherLane.length ? otherLane : available;
+  const weights = eligible.map(key => (S.seen[key] ? 1 : 3) * (
+    ((key === 'comet' || key === 'fish' || key === 'saucer') && daylight() < .55) ||
     (key === 'halo' && S.day < .45) ||
     (key === 'wyrm' && season() === 2) ||
     (key === 'biplane' && season() === 1) ? 2.4 : 1));
@@ -53,49 +62,65 @@ function choice(pool, recent, count = {}) {
   return eligible.find((_, i) => (draw -= weights[i]) < 0) || eligible.at(-1);
 }
 const lightRecent = [];
-function start(key) {
+function start(key, invited = false) {
   const part = ambient.includes(key) ? 'ambient' : 'show';
-  const flow = { key, part, age: 0, time: duration[key], seed: rand(0, TAU), dir: Math.random() > .35 ? 1 : -1 };
+  const flow = { key, part, age: 0, time: duration[key], ...cameos[key], invited, seed: rand(0, TAU), dir: Math.random() < .5 ? 1 : -1 };
   active[part] = flow;
   if (part === 'ambient') {
     lightRecent.unshift(key);
     lightRecent.length = Math.min(lightRecent.length, 2);
-  } else {
-    S.seen[key] = (S.seen[key] || 0) + 1;
-    note('seen', key, 'wonder');
-    if (key !== 'glassMoth') S.showpieces.recent = [key, ...S.showpieces.recent.filter(k => k !== key)].slice(0, 5);
-  }
+  } else if (!flow.lane) record(flow);
   return flow;
 }
+function record(flow) {
+  S.seen[flow.key] = (S.seen[flow.key] || 0) + 1;
+  note('seen', flow.key, flow.lane ? 'cameo' : 'wonder');
+  if (flow.lane) {
+    if (flow.invited) S.showpieces.beacon = false;
+    S.showpieces.recent = [flow.key, ...S.showpieces.recent.filter(k => k !== flow.key)].slice(0, 5);
+    active.notice = { flow, remaining: flow.time - flow.age + (flow.rare ? 8 : 1) };
+    if (flow.rare) sfx('cameo');
+  }
+}
 export const currentWonder = () => active.show;
+export const wonderNotice = () => active.notice?.flow ||
+  (active.show?.key === 'glassMoth' && active.show.age >= 1 && active.show.age < active.show.time - 1 ? active.show : null);
 export const wonderDebug = {
-  start(key) { if (Object.hasOwn(duration, key)) return start(key); },
+  start(key) { if (Object.hasOwn(duration, key) || Object.hasOwn(cameos, key)) return start(key); },
   get active() { return active; },
 };
 
 // Timed against the visible session; hidden windows do not consume a paid invitation.
 export function updateWonders(dt, { busy = false, glass = false } = {}) {
   if (document.hidden) return;
+  if (active.notice && (active.notice.remaining -= dt) <= 0) active.notice = null;
   for (const part of ['ambient', 'show']) {
     const item = active[part];
-    if (item && (item.age += dt) >= item.time) active[part] = null;
+    if (!item) continue;
+    item.age += dt;
+    // Register the sighting when its silhouette has entered the canvas.
+    if (item.lane && !item.sighted && item.age >= item.time * entryProgress(cameoSize(item))) {
+      item.sighted = true;
+      record(item);
+    }
+    if (item.age >= item.time) active[part] = null;
   }
   active.smallIn -= dt; active.showIn -= dt; active.glassIn -= dt;
   if (busy || glass || active.show) return;
   if (S.showpieces.beacon && active.showIn <= 0) {
-    S.showpieces.beacon = false;
-    start(choice(spectacles, S.showpieces.recent, S.seen));
-    active.showIn = rand(200, 420);
+    start(nextCameo(true), true);
+    active.showIn = rand(150, 300);
   } else if (active.glassIn <= 0 && (!S.showpieces.glassAt || Date.now() - S.showpieces.glassAt >= 18 * 60000)) {
     S.showpieces.glassAt = Date.now();
     start('glassMoth');
     active.glassIn = rand(1500, 2600);
     active.showIn = Math.max(active.showIn, 85);
   } else if (active.showIn <= 0) {
-    start(choice(spectacles, S.showpieces.recent, S.seen));
-    active.showIn = Math.random() < .2 ? rand(460, 640) : rand(190, 420);
+    start(nextCameo());
+    active.showIn = Math.random() < .18 ? rand(320, 440) : rand(135, 280);
   } else if (!active.ambient && active.smallIn <= 0) {
-    start(choice(ambient, lightRecent));
+    const available = ambient.filter(key => !lightRecent.includes(key));
+    start(available[Math.floor(Math.random() * available.length)]);
     active.smallIn = rand(46, 115);
   }
 }
@@ -163,7 +188,6 @@ function wheel(g, x, t) {
   g.restore();
 }
 function tram(g, t, owl = false) {
-  oval(g, 0, .56, 1.63, .15, alpha(ink, .27));
   wheel(g, -.87, t); wheel(g, .91, t);
   shape(g, 'M-1.45 -.34 L-1.19 -.62H.96L1.47 -.22V.34H-1.45Z', paint(g, owl ? rose : '#87a28e', owl ? '#79596e' : '#456c66'));
   shape(g, 'M-1.52 -.54 Q-1.2 -.89 1.02 -.79 L1.33 -.49Z', paint(g, cream, '#ad7a61'));
@@ -214,40 +238,162 @@ function fish(g, t) {
   oval(g, .35, -.06, .042, .054, ink);
 }
 
-function position(key, u, t, flow, size) {
-  const vertical = cam.view === 'top';
-  const road = key === 'tram' || key === 'owls';
-  const progress = u + Math.sin(u * TAU) * .085;
-  const trip = flow.dir === 1 ? progress : 1 - progress;
-  if (road) {
-    const span = cam.W / cam.k;
-    const x = vertical ? lerp(-10, 108, trip) : cam.camX + (trip - .5) * (span + 12);
-    const p = Pc(x, roadZ(x) - .38, .1);
-    if (!vertical) p[1] = clamp(p[1], 70, cam.H - 30);
-    return p;
-  }
-  const bob = Math.sin(t * .5 + flow.seed) * Math.min(cam.H * .04, 14);
-  if (vertical) {
-    const side = cam.mirror ? .61 : .39;
-    return [cam.W * side + Math.sin(u * TAU) * cam.W * .14, lerp(cam.H + size * 2, -size * 2, trip) + bob];
-  }
-  const sky = cam.showcase ? .32 : .42;
-  const y = Math.max(size * 1.35 + 35, cam.H * sky);
-  const loop = key === 'biplane' ? Math.sin(u * TAU * 2) * Math.min(y * .16, 19) : Math.sin(u * Math.PI) * cam.H * .08;
-  return [lerp(-size * 2.6, cam.W + size * 2.6, trip), y + bob - loop];
+function motorbike(g, t) {
+  wheel(g, -.91, t * 1.6); wheel(g, .96, t * 1.6);
+  stroke(g, 'M-.91 .37L-.38 -.06H.34L.96 .37L.59 -.45H.36', '#615660', .13);
+  shape(g, 'M-1.28 -.15L-.56 -.29L-.23 -.13Q.28 -.59 .68 -.28L.8 .01L.23 .26H-.44L-.72 .05Z', paint(g, '#f18b66', '#9c3e49'));
+  stroke(g, 'M-.62 .16L-1.02 .14', cream, .076);
+  shape(g, 'M-.49 -.25Q-.37 -.73 .03 -.74L.25 -.56L-.01 -.24Z', paint(g, '#7f837f', '#33414d'));
+  stroke(g, 'M.02 -.59L.28 -.41L.53 -.42 M-.25 -.26L.15 .05L-.16 .19', '#47515d', .137);
+  oval(g, .16, -.81, .25, .22, '#e18a69', .21);
+  shape(g, 'M.13 -.91Q.39 -.96 .4 -.76L.19 -.76Z', '#3a4858', '');
+  lamp(g, .77, -.19, .11, cream, .55);
 }
-function streak(g, flow, t, size) {
-  const color = flow.key === 'biplane' ? '#f3bfb6' : flow.key === 'wyrm' ? '#cde7bd' : '#c7ebe6';
-  const u = flow.age / flow.time;
-  for (let i = 1; i <= 20; i++) {
-    const back = u - i * .008;
-    if (back < 0) break;
-    const [x, y] = position(flow.key, back, t - i * .07, flow, size);
-    const v = 1 - i / 21;
-    g.fillStyle = alpha(color, .74 * v);
-    oval(g, x, y + Math.sin(i * 2 + flow.seed) * i * .55, Math.max(1, size * .13 * v), Math.max(1, size * .085 * v), g.fillStyle);
+function coupe(g, t) {
+  wheel(g, -.95, t); wheel(g, .99, t);
+  shape(g, 'M-1.55 .24L-1.61 -.2L-1.01 -.32Q-.76 -.83 -.2 -.86H.32L.95 -.38Q1.56 -.31 1.64 .02V.24H1.27Q1.03 -.12 .74 .24H-.68Q-.98 -.12 -1.22 .24Z', paint(g, '#f0be78', '#9e594a'));
+  shape(g, 'M-.84 -.34Q-.58 -.74 -.18 -.74H.23L.73 -.36Z', paint(g, '#d3ede2', '#627c90'));
+  stroke(g, 'M-.18 -.73L-.24 -.34 M-1.48 -.12Q-.17 .04 1.45 -.09', cream, .05);
+  lamp(g, 1.52, -.04, .11, '#ffedb9', .55);
+  oval(g, -1.5, .03, .07, .085, '#a1454d');
+}
+function courier(g, t) {
+  wheel(g, -.8, t); wheel(g, .79, t);
+  g.save(); g.rotate(Math.sin(t * 8) * .045);
+  shape(g, 'M-1.31 -.49H.49L1.26 -.25L1.18 .27H-1.28Z', paint(g, '#cfac68', '#825955'));
+  shape(g, 'M-1.2 -.46Q-1.12 -1.25 -.47 -1.22Q.16 -1.29 .36 -.46Z', paint(g, '#f2c987', '#a96e78'));
+  stroke(g, 'M-.95 -.58Q-.89 -1.07 -.61 -1.15 M-.49 -.53Q-.43 -1 -.38 -1.15 M-1.17 .07H1.11', cream, .055);
+  shape(g, 'M.26 -.45L.32 -.78L.61 -.91L.84 -.64L.79 -.29Z', paint(g, '#88ae91', '#436d68'));
+  oval(g, .66, -.96, .2, .19, brass);
+  stroke(g, 'M.15 -.91L.24 -1.43 M.24 -1.41Q.56 -1.48 .72 -1.32L.25 -1.19', '#c86663', .07);
+  lamp(g, 1.04, -.28, .14, cream, .6);
+  g.restore();
+}
+function runner(g, t, creature) {
+  const phase = t * (creature ? 22 : 19);
+  const dark = creature ? '#29416c' : '#673849';
+  const body = creature ? '#457bb5' : '#bd4e4e';
+  const highlight = creature ? '#9ad5e3' : '#ffce88';
+  for (const side of [-1, 1]) {
+    const stride = Math.sin(phase) * side;
+    const knee = stride * .52;
+    const foot = stride * .86 - .24;
+    const lift = Math.max(0, Math.cos(phase) * side) * .54;
+    stroke(g, `M-.24 .04L${knee} .33L${foot} ${.53 - lift}`, side < 0 ? dark : body, .16);
+    stroke(g, `M${foot - .04} ${.53 - lift}h.25`, side < 0 ? body : highlight, .12);
+  }
+  if (creature) {
+    shape(g, 'M.42 -.52L.05 -1.06L-.17 -.73L-.78 -.92L-.67 -.52L-1.22 -.51L-.92 -.22L-1.31 -.12Q-.71 .47 .22 .14L.52 -.12Z', paint(g, highlight, body));
+    shape(g, 'M.13 -.35Q.58 -.43 .91 -.18Q.7 .04 .28 .02L.09 -.12Z', '#e9c9ac');
+    oval(g, .88, -.2, .105, .075, dark);
+    oval(g, .45, -.4, .074, .099, dark, .22);
+    stroke(g, 'M-.82 -.12Q-.35 .06 .13 -.08', '#596b9c', .095);
+  } else {
+    shape(g, 'M-.58 -.01Q-.54 -.47 .01 -.61L.4 -.48Q.33 -.12 -.18 .2Z', paint(g, '#e17f62', body));
+    shape(g, 'M.07 -.65Q.1 -1.04 .48 -1.04Q.79 -.99 .78 -.69L.58 -.55L.36 -.48Z', paint(g, '#ed986e', body));
+    stroke(g, 'M.38 -.84L.75 -.8', '#493f55', .12);
+    const swing = Math.sin(phase) * .24;
+    stroke(g, `M.05 -.42L${.33 - swing} -.18L${.68 - swing} -.42`, dark, .15);
+    stroke(g, 'M.05 -.55L-.19 -.3L-.04 -.32L-.34 -.06', highlight, .075);
+    shape(g, `M.25 -.53Q-.44 ${-.61 + swing} -1.23 -.72L-.95 -.5L-1.32 -.37Q-.56 -.32 .25 -.42Z`, paint(g, '#ffd280', '#bc5d54'), '');
   }
 }
+function helicopter(g, t) {
+  shape(g, 'M-1.74 -.23L-.45 -.34Q-.09 -.65 .44 -.59Q1.09 -.57 1.41 .02L1.2 .24H-.35L-.63 .02L-1.76 -.1L-1.93 -.56L-1.69 -.56Z', paint(g, '#eed7a7', '#b36158'));
+  shape(g, 'M.43 -.49Q1.01 -.48 1.28 -.04L.79 .02L.34 -.06Z', paint(g, '#c4e1da', '#597286'));
+  stroke(g, 'M-.32 .21L-.22 .44M.74 .22L.8 .44M-.53 .42Q.02 .54 1.15 .42 M.07 -.56V-.81', ink, .075);
+  const rotor = 1.17 + Math.sin(t * 41) * .52;
+  oval(g, .07, -.82, rotor, .055, alpha('#ebebd6', .7));
+  stroke(g, `M${.07 - rotor} -.82H${.07 + rotor}`, ink, .06);
+  oval(g, -1.76, -.24, .18, .046 + .11 * Math.abs(Math.sin(t * 35)), ink);
+  if (Math.sin(t * 7) > .1) lamp(g, -.45, .16, .081, '#ffb46f', .74);
+}
+function saucer(g, t, u) {
+  const pulse = smooth(clamp(1 - Math.abs(u - .56) * 6));
+  if (pulse > 0) {
+    const beam = g.createLinearGradient(0, .23, 0, 1.21);
+    beam.addColorStop(0, alpha('#b8ffe0', pulse * .53));
+    beam.addColorStop(1, alpha('#b8ffe0', 0));
+    shape(g, 'M-.4 .23H.4L.94 1.21H-.94Z', beam, '');
+  }
+  shape(g, 'M-.77 -.16Q-.59 -.85 0 -.84Q.6 -.83 .77 -.16Z', paint(g, '#e0ffdb', '#518d91'));
+  oval(g, -.19, -.53, .24, .08, alpha(cream, .65), -.34);
+  shape(g, 'M-1.65 .05Q-1.38 -.32 0 -.35Q1.4 -.32 1.65 .05Q1.27 .51 0 .49Q-1.26 .51 -1.65 .05Z', paint(g, '#c3d9b5', '#4f637e', -.36, .49));
+  stroke(g, 'M-1.51 .04Q0 .3 1.51 .04', '#c9f2d7', .065);
+  for (let i = -3; i <= 3; i++) lamp(g, i * .39, .29 - i * i * .011, .055, '#ccffb9', .37 + .42 * Math.max(0, Math.sin(t * 8 - i)));
+}
+function flyingHero(g, t) {
+  const ripple = Math.sin(t * 11) * .17;
+  shape(g, `M.52 -.27Q-.54 -.51 -1.99 ${-.49 + ripple}Q-1.49 -.1 -1.94 ${.25 + ripple}Q-.67 .33 .52 .03Z`, paint(g, '#eaae66', '#a15e63'));
+  stroke(g, 'M.23 -.17Q-.6 -.24 -1.64 -.27', alpha(cream, .63), .053);
+  shape(g, 'M-.95 .05Q-.24 -.38 .56 -.24L.79 .02Q.44 .45 -.2 .29L-.93 .31L-1.27 .25L-1.27 .11Z', paint(g, '#8fbbaa', '#3d6571'));
+  oval(g, .66, -.26, .25, .25, '#c48f71', .3);
+  shape(g, 'M.45 -.18Q.36 -.52 .68 -.55Q.88 -.55 .96 -.27L.77 -.24L.64 -.37Z', '#50506a');
+  shape(g, 'M.37 -.01L.69 -.04L1.47 -.15Q1.71 -.09 1.57 .08L.6 .21L.28 .15Z', paint(g, '#b4cbb0', '#627e92'));
+  stroke(g, 'M.09 .02L-.1 .18M1.35 -.11L1.39 .06', cream, .065);
+}
+
+function cameoSize(flow) {
+  const { W, H, ks } = cam;
+  const size = flow.rare ? Math.max(26, ks * 2.35) : Math.max(22, ks * 1.88);
+  return Math.min(size, flow.rare ? 65 : 52, W * .15, H * .15);
+}
+const entryProgress = size => 2.85 * size / (cam.W + 6 * size);
+function position(flow, u, size) {
+  const trip = flow.dir === 1 ? u : 1 - u;
+  const ground = flow.lane === 'ground';
+  const { W, H, view, groundY, baseY, k, depthF } = cam;
+  const horizon = groundY - ZMAX * k * depthF - 6;
+  let y;
+  if (view === 'top') {
+    // The overhead view has open space beyond the ends of the north–south road.
+    y = ground ? H - Math.max(8, size * .73) : Math.min(H * .14, baseY - LANE.max * k - size * .64);
+  } else {
+    y = ground ? H - Math.max(10, size * .82, H * .089) : Math.max(size * 1.12 + 2, horizon * .43);
+  }
+  const bob = ground ? 0 : Math.sin(flow.age * 1.8 + flow.seed) * size * .075;
+  return [lerp(-size * 3, W + size * 3, trip), y + bob];
+}
+function wake(g, flow, x, y, size, u) {
+  const ground = flow.lane === 'ground';
+  const fade = smooth(clamp((1 - u) * 10));
+  g.save(); g.translate(x, y); g.scale(size * flow.dir, size);
+  g.globalAlpha *= fade;
+  if (ground) {
+    for (let i = 0; i < 7; i++) {
+      const drift = (flow.age * 2.3 + i / 7) % 1;
+      oval(g, -1.22 - drift * 2.45, .56 - drift * .16 + Math.sin(i * 7) * .11,
+        .16 + drift * .29, .055 + drift * .10, alpha(PAL.cream, (1 - drift) * .36));
+    }
+  }
+  if (flow.rare || !ground) {
+    const strength = flow.rare ? .89 : .39;
+    for (let i = 0; i < (flow.rare ? 5 : 2); i++) {
+      const y = (i - 1) * .187 + Math.sin(flow.age * 7 + i) * .045;
+      const tip = -1.15 - (i % 3) * .33, end = tip - (flow.rare ? 3.15 : 1.65) + (i % 2) * .64;
+      const taper = g.createLinearGradient(end, 0, tip, 0);
+      taper.addColorStop(0, alpha(flow.color, 0));
+      taper.addColorStop(.64, alpha(flow.color, strength * .55));
+      taper.addColorStop(1, alpha(flow.color, strength));
+      shape(g, `M${end} ${y}Q${tip - .6} ${y - .12} ${tip} ${y - .045}L${tip - .13} ${y + .078}Z`, taper, '');
+    }
+    if (flow.key === 'boltRunner') {
+      stroke(g, 'M-1.3 -.48L-2.02 -.27L-1.85 -.08L-3.12 .17', alpha('#ffe398', .79), .07);
+    }
+  }
+  g.restore();
+}
+const cameoArt = {
+  redline: motorbike, coupe, courier,
+  tram, owls: (g, t) => tram(g, t, true),
+  quill: (g, t) => runner(g, t, true), boltRunner: (g, t) => runner(g, t, false),
+  skiff: airship, wyrm: dragon, halo: angel, biplane: plane, fish,
+  whirlybird: helicopter, saucer, sundiver: flyingHero,
+  comet(g) {
+    shape(g, 'M-1.95 .08Q-.76 -.31 .29 -.26Q.77 -.13 .59 .16Q.23 .46 -1.95 .08Z', paint(g, '#c6eff5', '#7082bb'));
+    lamp(g, .32, .02, .23, '#effff2', .83);
+  },
+};
 function drawShow(g, flow, hover) {
   const { key, age: t, time, dir } = flow;
   const u = t / time, vertical = cam.view === 'top';
@@ -269,31 +415,22 @@ function drawShow(g, flow, hover) {
     g.restore();
     return;
   }
-  const size = clamp(cam.ks * (vertical ? 1.5 : 1.65), vertical ? 17 : 19, Math.min(44, cam.H * .15, cam.W * .14));
-  if (['comet', 'biplane', 'wyrm', 'halo', 'skiff'].includes(key)) streak(g, flow, t, size);
-  const count = key === 'owls' ? 3 : key === 'fish' ? 6 : 1;
-  const stagger = key === 'fish' ? .025 : .068;
+  const size = cameoSize(flow);
+  const ground = flow.lane === 'ground';
+  const count = flow.copies || 1;
+  const stagger = count > 1 ? Math.min(.12, size * (ground ? 3.5 : 1.7) / (cam.W + size * 6)) : 0;
   for (let i = count - 1; i >= 0; i--) {
     const f = (u - i * stagger) / (1 - (count - 1) * stagger);
     if (f < 0 || f > 1) continue;
-    const [x, y] = position(key, f, t, flow, size);
+    const [x, anchor] = position(flow, f, size);
+    const y = anchor + (key === 'fish' ? Math.sin(i * 2 + t * 1.7) * size * .4 : 0);
+    const sc = key === 'fish' ? size * (1.1 - i * .09) : size;
+    wake(g, flow, x, y, sc, f);
     g.save();
-    g.translate(x, y + (key === 'fish' ? Math.sin(i * 2) * size * .58 : 0));
-    if (vertical && (key === 'tram' || key === 'owls')) g.rotate(dir * -Math.PI / 2);
-    const sc = key === 'fish' ? size * (1.14 - i * .09) : size;
-    g.scale(sc * (vertical && (key === 'tram' || key === 'owls') ? 1 : dir), sc);
+    g.translate(x, y); g.scale(sc * dir, sc);
     g.lineJoin = 'round'; g.lineCap = 'round';
-    if (key === 'skiff') airship(g, t);
-    else if (key === 'tram' || key === 'owls') tram(g, t + i, key === 'owls');
-    else if (key === 'wyrm') dragon(g, t);
-    else if (key === 'halo') angel(g, t);
-    else if (key === 'biplane') plane(g, t);
-    else if (key === 'fish') { lamp(g, 0, 0, .31, '#bde7e2', .35); fish(g, t + i); }
-    else {
-      g.rotate(.22);
-      shape(g, 'M -1.8 0 Q-1 -.34 .19 -.22 Q .65 0 .18 .2 Q-.92 .32 -1.8 0Z', paint(g, '#bbdce1', '#7184b5'), '');
-      lamp(g, .18, 0, .18, '#effff2', .8);
-    }
+    if (ground) oval(g, 0, .57, 1.49, .14, alpha(ink, .28));
+    cameoArt[key](g, t + i, f);
     g.restore();
   }
 }
@@ -318,9 +455,12 @@ function drawAmbient(g, flow) {
   }
   g.restore();
 }
+export function drawCameo(ctx) {
+  if (active.show?.lane) drawShow(ctx, active.show);
+}
 export function drawWonders(ctx, hover) {
   if (active.ambient && !active.show) drawAmbient(ctx, active.ambient);
-  if (active.show) drawShow(ctx, active.show, hover);
+  if (active.show?.key === 'glassMoth') drawShow(ctx, active.show, hover);
 }
 
 export function collectCommissions({ add }, t, night) {

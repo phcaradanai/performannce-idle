@@ -9,6 +9,7 @@
 import { tele } from './telemetry.js';
 import { clamp } from './util.js';
 import { t as tr, lang } from './i18n.js';
+import { cameos, cameoLabel } from './cameos.js';
 import './chronicle-text.js';
 
 const B5 = 288;                       // five-minute buckets in a day
@@ -250,16 +251,19 @@ export function timelineSVG(k, range = chronRanges[0]) {
   }).join('')}<div class="graph-axis" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<span>${clock(start + span * i / 4)}</span>`).join('')}</div></div>`;
 }
 const categories = { elite: 'pressure', herald: 'pressure', proj: 'progress', relic: 'progress', fest: 'progress', rank: 'progress', decor: 'progress', market: 'progress' };
-const symbols = { pressure: '▲', progress: '◆', wonder: '✦' };
-const categoryOf = (event) => categories[event[1]] || 'wonder';
-const renderSymbol = (kind) => `<span class="event-symbol ${kind}" aria-label="${tr('ch.' + kind)}">${symbols[kind]}</span>`;
+const symbols = { pressure: '▲', progress: '◆', wonder: '✦', rare: '★' };
+const cameoOf = ([, kind, key, source]) => kind === 'seen' && source === 'cameo' && Object.hasOwn(cameos, key) ? cameos[key] : null;
+const wonderSources = new Set(['wonder', 'cameo']);
+const categoryOf = (event) => cameoOf(event)?.rare ? 'rare' : categories[event[1]] || 'wonder';
+const renderSymbol = (kind) => `<span class="event-symbol ${kind}" aria-label="${tr(kind === 'rare' ? 'wonder.rare' : 'ch.' + kind)}">${symbols[kind]}</span>`;
 export function eventMarkers(k, [from, to], selected) {
   const step = (to - from) / 6, events = ledger.days[k]?.ev || [];
   return Array.from({ length: 6 }, (_, i) => {
     const start = from + i * step, end = start + step;
     const bin = events.filter(e => e[0] >= start && e[0] < end);
     const kinds = [...new Set(bin.map(categoryOf))];
-    const label = `${clock(start)}–${clock(end)} · ${tr('ch.eventCount', { n: bin.length })}`;
+    const label = `${clock(start)}–${clock(end)} · ${tr('ch.eventCount', { n: bin.length })}` +
+      (kinds.includes('rare') ? ' · ' + tr('wonder.rare') : '');
     return !bin.length ? '<span aria-hidden="true"></span>' : `<button data-do="bin:${i}" aria-pressed="${i === selected}" title="${label}" aria-label="${label}">${kinds.map(renderSymbol).join('')}</button>`;
   }).join('');
 }
@@ -278,7 +282,10 @@ export function chronicleEvents(k, range, hour) {
   const chosen = groups.get(hour);
   const rows = (chosen || events).slice().reverse().sort((a, b) => b[0] - a[0]);
   return `${marks ? `<div class="scen">${tr('ch.eventsHint')}</div><div class="event-filters seg"><button class="mini${chosen ? '' : ' on'}" data-do="hour:all" aria-pressed="${!chosen}">${tr('ch.allEvents')}</button>${marks}</div>` : ''}
-    ${rows.length ? `<ol class="event-log">${rows.map(e => `<li>${renderSymbol(categoryOf(e))}<time>${clock(e[0])}</time><div><b>${escapeHTML(evTitle(e))}</b><span>${escapeHTML(evEffect(e))}</span></div></li>`).join('')}</ol>` : `<div class="scen">${tr('ch.emptyEvents')}</div>`}`;
+    ${rows.length ? `<ol class="event-log">${rows.map(e => {
+      const cameo = cameoOf(e);
+      return `<li${cameo?.rare ? ' class="rare"' : ''}>${renderSymbol(categoryOf(e))}<time>${clock(e[0])}</time><div><b>${escapeHTML(evTitle(e))}</b>${cameo ? `<small>${escapeHTML(cameoLabel(cameo, tr))}</small>` : ''}<span>${escapeHTML(evEffect(e))}</span></div></li>`;
+    }).join('')}</ol>` : `<div class="scen">${tr('ch.emptyEvents')}</div>`}`;
 }
 function evTitle(e) {
   const [, kind, a, b] = e;
@@ -286,7 +293,7 @@ function evTitle(e) {
   if (kind === 'herald') return tr('h.t.' + a) + (b ? ' · ' + b : '');
   if (kind === 'proj') return tr('proj.' + a + (a !== 'spire' && +b > 1 ? '.2' : '')) + (a === 'spire' ? ' · ' + b : '');
   if (kind === 'relic') return tr('relic.' + a);
-  if (kind === 'seen') return tr((b === 'cr' ? 'cr.' : b === 'g' ? 'g.' : b === 'wonder' ? 'wonder.' : 's.') + a);
+  if (kind === 'seen') return tr((b === 'cr' ? 'cr.' : b === 'g' ? 'g.' : wonderSources.has(b) ? 'wonder.' : 's.') + a);
   if (kind === 'fest') return tr('fest.' + a);
   if (kind === 'market') return tr('ch.market');
   if (kind === 'rank') return tr('rank.' + a);
@@ -296,7 +303,7 @@ function evTitle(e) {
 }
 function evEffect([, kind, a, b]) {
   if (kind === 'proj') return tr('perk.' + a + (+b > 1 && a !== 'spire' && a !== 'keep' ? '.2' : ''));
-  if (kind === 'seen' && b === 'wonder') return tr('wonder.' + a + '.d');
+  if (kind === 'seen' && wonderSources.has(b)) return tr('wonder.' + a + '.d');
   if (kind === 'seen' && b === 'g') return tr('ch.effect.guest');
   if (kind === 'decor') return tr('decor.' + a + '.d');
   if (kind === 'market') return tr('ch.effect.market', { gold: a, wood: b });

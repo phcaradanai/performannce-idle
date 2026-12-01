@@ -9,7 +9,7 @@ import { t as tr, nameOf } from './i18n.js';
 import * as Life from './moments.js';
 import * as Gs from './guests.js';
 import { lensWanted, recent, culprit } from './insight.js';
-import { collectCommissions, drawWonders } from './wonders.js';
+import { collectCommissions, drawCameo, drawWonders } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 
@@ -1279,6 +1279,7 @@ export function renderFrame(ctx, dt, t) {
   drawRain(ctx, t);
   Life.drawWeatherLife(ctx, t);
   if (!document.body.classList.contains('app')) drawVignette(ctx);
+  drawCameo(ctx);
   // moments on the glass itself (someone peeks out, a window-washer, a letter)
   Gs.drawGlass(ctx, t);
   // 5) readable overlays

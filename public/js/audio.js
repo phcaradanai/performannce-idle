@@ -54,6 +54,7 @@ export function sfx(name) {
     case 'crash': noise(0.7, 0.5, 300, 0.6); break;
     case 'zap': tone(880, 0.18, 'sawtooth', 0.04, 2.2); break;
     case 'build': [392, 494, 587].forEach((f, i) => tone(f, 0.5, 'triangle', 0.08, 0, i * 0.07)); break;
+    case 'cameo': tone(587, .34, 'sine', .075); tone(880, .55, 'sine', .065, 0, .095); break;
     case 'horn': tone(146, 1.2, 'sawtooth', 0.05, 1.02); tone(110, 1.2, 'triangle', 0.08, 1.0, 0.05); break;
     case 'thunder': noise(1.1, 0.6, 160, 0.5); noise(0.15, 0.4, 3000, 1); break;
   }
