@@ -16,6 +16,8 @@ export const COMPANIONS = {
   turtle: { x: 12, span: 6, w: 0.03, ph: 1.7, size: 0.6 },
   raven: { x: 19, span: 8, w: 0.05, ph: 4.4, size: 0.55 },
   paperCrane: { x: 24, span: 24, w: 0.032, ph: 0.2, size: 0.55, air: 3.2 },
+  cloudLamb: { x: 16, span: 15, w: 0.042, ph: 1.4, size: 0.62 },
+  starOwl: { x: 29, span: 22, w: 0.048, ph: 2.3, size: 0.58, air: 2.9 },
 };
 export function companionPose(kind, t) {
   const c = COMPANIONS[kind];
@@ -139,6 +141,26 @@ export function drawCompanion(g, kind, u, t, o) {
     g.fillStyle = '#fbe0e4'; poly(g, [[u * 0.0, -u * 0.04], [u * 0.3, -u * (0.52 + fl * 0.3)], [u * 0.18, -u * 0.06]]); g.fill(); rim(g, '#e8b0b8', 1);
     g.fillStyle = '#fff5ec'; poly(g, [[u * 0.42, -u * 0.02], [u * 0.66, -u * 0.18], [u * 0.52, -u * 0.04]]); g.fill(); rim(g, '#e8b0b8', 1);
     g.fillStyle = '#e8566c'; circ(g, u * 0.64, -u * 0.17, u * 0.025); g.fill();
+  } else if (kind === 'cloudLamb') {
+    const bob = m ? Math.abs(Math.cos(ph)) * u * 0.045 : Math.sin(t * 2) * u * 0.01;
+    g.translate(0, -bob);
+    g.strokeStyle = '#6b564a'; g.lineWidth = u * 0.07;
+    for (const k of [-0.22, -0.06, 0.14, 0.28]) { g.beginPath(); g.moveTo(u * k, -u * 0.16); g.lineTo(u * k + step * u * (k > 0 ? -0.06 : 0.06), 0); g.stroke(); }
+    g.fillStyle = '#fffaf2';
+    for (const [cx, cy, cr] of [[-0.22, -0.32, 0.22], [0, -0.38, 0.25], [0.18, -0.3, 0.2], [-0.08, -0.25, 0.22]]) { circ(g, cx * u, cy * u, cr * u); g.fill(); }
+    rim(g, '#e6dcd0', u * 0.02);
+    g.fillStyle = '#f0d9c8'; circ(g, u * 0.34, -0.36 * u, u * 0.15); g.fill(); rim(g, '#d8baa4', u * 0.02);
+    g.fillStyle = '#e49bb0'; circ(g, u * 0.24, -0.52 * u, u * 0.06); g.fill();
+    eye(g, u * 0.39, -0.38 * u, u * 0.03);
+  } else if (kind === 'starOwl') {
+    const fl = Math.sin(t * 7.5) * 0.35;
+    drawGlow(g, 0, -u * 0.3, u * (0.9 + nightGlow * 1.2), '#f5d878', 0.22 + nightGlow * 0.45);
+    g.fillStyle = '#e8dcc8'; ell(g, 0, -u * 0.28, u * 0.32, u * 0.22, -0.15); g.fill(); rim(g, '#b8a894', u * 0.02);
+    g.fillStyle = '#8e86c9'; g.save(); g.translate(-u * 0.05, -u * 0.34); g.rotate(fl);
+    ell(g, -u * 0.08, -u * 0.16, u * 0.26, u * 0.11, -0.4); g.fill(); g.restore();
+    g.fillStyle = '#e8dcc8'; circ(g, u * 0.28, -u * 0.4, u * 0.16); g.fill(); rim(g, '#b8a894', u * 0.02);
+    g.fillStyle = '#f5d878'; circ(g, u * 0.33, -u * 0.42, u * 0.045); g.fill();
+    g.fillStyle = '#d9a45b'; poly(g, [[u * 0.42, -u * 0.4], [u * 0.52, -u * 0.37], [u * 0.42, -u * 0.34]]); g.fill();
   }
   g.restore();
 }
@@ -146,7 +168,7 @@ export function drawCompanion(g, kind, u, t, o) {
 // ------------------------------------------------------------------ ambience
 // env: { P(x,z,y)->[sx,sy], light(x,y,r,col,a), night: 0..1, view: 'side'|'top', showcase }
 let aur = null, aurT = -1;
-export const AMBIENCE_LIST = ['petals', 'butterflies', 'skyLanterns', 'aurora', 'starfall', 'goldenMotes'];
+export const AMBIENCE_LIST = ['petals', 'butterflies', 'skyLanterns', 'aurora', 'starfall', 'goldenMotes', 'fireflySymphony', 'prismVeil'];
 const PETAL_COLS = ['#f4bac6', '#fbe3e6', '#eea0b4', '#fff1f2'];
 const BFLY_COLS = ['#f4b25a', '#9ac4ef', '#e88fb4', '#f6e27a', '#b9a0e8'];
 export function drawAmbience(g, kind, t, env) {
@@ -233,5 +255,35 @@ export function drawAmbience(g, kind, t, env) {
       g.fillStyle = alpha('#ffe29a', a * tw * 0.8); g.beginPath(); g.arc(x, y, 1 + (i % 3) * 0.5, 0, TAU); g.fill();
       if (i % 5 === 0) drawGlow(g, x, y, 10, '#ffd88a', 0.3 * tw * a);
     }
+  } else if (kind === 'fireflySymphony') {
+    const a = 0.35 + night * 0.65;
+    for (let i = 0; i < 28; i++) {
+      const x = 6 + ((i * 3.7 + Math.sin(t * 0.28 + i) * 3.2) % 88), z = Math.sin(i * 2.3 + t * 0.18) * 3.5, y = 0.7 + ((i * 0.7) % 2.8) + Math.sin(t * 0.9 + i * 1.3) * 0.4;
+      const q = env.P(x, z, y);
+      if (q[0] < -20 || q[0] > W + 20) continue;
+      const tw = 0.35 + 0.65 * Math.sin(t * 2.4 + i * 2.1);
+      const col = i % 3 === 0 ? '#7fe0b8' : i % 3 === 1 ? '#ffe88a' : '#f5b8d0';
+      drawGlow(g, q[0], q[1], 11, col, 0.42 * tw * a);
+      g.fillStyle = alpha('#fffef0', 0.9 * tw * a); g.beginPath(); g.arc(q[0], q[1], 1.4, 0, TAU); g.fill();
+    }
+  } else if (kind === 'prismVeil') {
+    if (env.view === 'top') return;
+    const cols = ['#f5b8d0', '#ffe498', '#92d8e8', '#c6a8e8'];
+    g.save();
+    for (let r = 0; r < 4; r++) {
+      const y0 = H * (0.14 + r * 0.08);
+      const gr = g.createLinearGradient(0, y0 - 18, 0, y0 + 26);
+      gr.addColorStop(0, alpha(cols[r], 0));
+      gr.addColorStop(0.5, alpha(cols[r], 0.14 + day * 0.08));
+      gr.addColorStop(1, alpha(cols[r], 0));
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(0, y0 - 16);
+      for (let x = 0; x <= W; x += 32) g.lineTo(x, y0 - 14 + Math.sin(x * 0.008 + t * 0.25 + r * 1.1) * 14);
+      for (let x = W; x >= 0; x -= 32) g.lineTo(x, y0 + 20 + Math.cos(x * 0.009 - t * 0.2 + r) * 12);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
   }
 }

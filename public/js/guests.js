@@ -779,28 +779,59 @@ function drawKeepsake(id, ctx, x, y, s, t, night, light) {
   }
 }
 const STILL = { u: 0.5, face: 1, moving: false, st: {} };
-export function collectGuests({ add, light, hit }, t, night) {
+function drawStarSparkle(ctx, x, y, r, col, a) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = alpha(col, a);
+  ctx.beginPath();
+  ctx.moveTo(0, -r); ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r); ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.fill();
+  ctx.restore();
+}
+export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night) {
   const v = V.cur;
   // the visitor of the moment
   if (v) {
     const e = E[v.k], sc = e.sc || 1;
+    const unGreeted = !v.st?.greeted;
     if (e.pond) {
       if (onScreenX(POND.x, 6)) add(POND.x, POND.z, (ctx) => {
-        drawSerpentAt(ctx, t, v.u, light);
         const q = P(POND.x, POND.z, 0);
+        if (isHover?.(v.k)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.9, PAL.gold, t);
+        drawSerpentAt(ctx, t, v.u, light);
+        if (unGreeted) {
+          const sy = q[1] - cam.ks * 1.7 + Math.sin(t * 3.1) * cam.ks * 0.14;
+          drawStarSparkle(ctx, q[0] - cam.ks * 1.1, sy, cam.ks * 0.28, PAL.gold, 0.72 + 0.25 * Math.sin(t * 4));
+        }
         hit(q[0] - cam.ks * 2.6, q[1] - cam.ks * 1.6, q[0] + cam.ks * 1.6, q[1] + cam.ks * 0.4, 'guest', v.k, tr('g.' + v.k));
-      }, 0.3);
+      }, 0.35);
     } else if (onScreenX(v.x, 8)) add(v.x, v.z, (ctx) => {
       // a giant shrinks to stay inside a short strip (it is far away, after all)
       const q = Pc(v.x, v.z, v.y || 0), s = e.fit ? Math.min(cam.ks * sc, Math.max(4, q[1] - 4) / e.fit) : cam.ks * sc;
       if (e.air) { const gq = P(v.x, v.z, 0); v.gy = gq[1]; if (v.y > 0.2) shadow(ctx, gq[0], gq[1], s * 0.8 * clamp(1 - v.y / 20), 0.12); }
+      // subtle warm shimmer underfoot so visiting wanderers never blend into villagers
+      if (!e.air) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+        ctx.save(); ctx.translate(q[0], q[1]); ctx.scale(1, cam.view === 'side' ? 0.28 : 0.55);
+        ctx.fillStyle = alpha(PAL.gold, (unGreeted ? 0.16 : 0.08) + pulse * 0.06);
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.95, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      if (isHover?.(v.k)) hoverRing?.(ctx, q[0], q[1], Math.max(12, e.box[0] * s * 0.85), PAL.gold, t);
       ctx.save();
       e.draw(ctx, q[0], q[1], s, t, v);
       ctx.restore();
+      if (unGreeted) {
+        const sy = q[1] - (e.box[1] + 0.45) * s + Math.sin(t * 3.2) * s * 0.12;
+        if (sy > 8) drawStarSparkle(ctx, q[0], sy, clamp(s * 0.28, 3.5, 7), PAL.gold, 0.72 + 0.25 * Math.sin(t * 4.5));
+        light(q[0], q[1] - s * 0.9, s * 2.1, PAL.gold, 0.22 + night * 0.35);
+      }
       if (e.glow && night > 0.2) light(q[0], q[1] - s, s * 3, e.glow, night * 0.6);
       const [bw, bh] = e.box;
       hit(q[0] - bw * s, q[1] - bh * s, q[0] + bw * s, q[1] + 0.2 * s, 'guest', v.k, tr('g.' + v.k));
-    }, e.air ? 0.2 : 0);
+    }, e.air ? 0.35 : 0.35);
   }
   // keepsakes
   for (const k of GUEST_KEYS) {

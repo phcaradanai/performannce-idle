@@ -10,7 +10,7 @@ import { updateLife, lifeDebug } from './moments.js';
 import './realms-text.js';
 import './living-text.js';
 import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
-import { setArtModeHook, setPaintLite } from './watercolor.js';
+import { setArtModeHook, setPaintLite, setArtMode } from './watercolor.js';
 import { startRoster, setRosterPower } from './roster.js';
 import './cosmetics-text.js';
 import { setCosmeticsHook } from './cosmetics.js';
@@ -20,7 +20,12 @@ import { updateSkyEvents, skyEventDebug } from './sky-events.js';
 import { updateRifts, applyLook, setTravelHook, summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS } from './rifts.js';
 import './guests-text.js';
 import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest } from './guests.js';
-import { updateWonders, wonderDebug, currentWonder } from './wonders.js';
+import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wonders.js';
+import { updateCelebrations, celebrationDebug } from './celebrations.js';
+import { updatePasture, pastureDebug, animalName } from './pasture.js';
+import { isArranging, beginDrag, moveDrag, endDrag, undoLayout, layoutDebug } from './layout.js';
+import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, focusWorldX, cycleFocusSpot, focusDebug } from './focus.js';
+import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
@@ -253,11 +258,24 @@ document.documentElement.addEventListener('pointerleave', sleepSoon);
 sleepSoon();
 
 // ------------------------------------------------------------------ input
-let manualCamUntil = 0, drag = null;
+let manualCamUntil = 0, drag = null, arrangeDrag = false;
 function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+function sceneHit(x, y) {
+  if (!isArranging()) {
+    const fh = hitTestFocus(x, y);
+    if (fh) return fh;
+  }
+  const [sx, sy] = screenToScene(x, y);
+  return (!isArranging() && (hitTestWonder(sx, sy) || hitTestSpectacle(sx, sy))) || hitTest(sx, sy);
+}
 cv.addEventListener('pointermove', (ev) => {
   const [x, y] = localXY(ev);
   hover.x = x; hover.y = y;
+  if (arrangeDrag) {
+    moveDrag(x, y);
+    cv.className = 'pointer';
+    return;
+  }
   if (drag && cam.view === 'side' && cam.showcase) {
     const dx = ev.clientX - drag.x;
     if (Math.abs(dx) > 4) drag.moved = true;
@@ -265,24 +283,43 @@ cv.addEventListener('pointermove', (ev) => {
     manualCamUntil = performance.now() + 9000;
   }
   pointerAt(x, y);
-  const h = hitTest(x, y);
+  const h = sceneHit(x, y);
   hover.item = h;
   cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : '';
-  UI.showTip(ev.clientX, ev.clientY, h);
+  UI.showTip(ev.clientX, ev.clientY, isArranging() ? null : h);
 });
 cv.addEventListener('pointerleave', () => { hover.x = hover.y = -1; hover.item = null; pointerGone(); UI.showTip(0, 0, null); });
 // coming back to the window after a while: someone may notice (throttled to one check a second)
 let touchT = 0;
 document.addEventListener('pointermove', () => { const n = performance.now(); if (n - touchT > 1000) { touchT = n; touch(); } });
-cv.addEventListener('pointerdown', (ev) => { drag = { x: ev.clientX, cam: cam.camX, moved: false }; });
+cv.addEventListener('pointerdown', (ev) => {
+  if (isArranging()) {
+    const [x, y] = localXY(ev);
+    if (beginDrag(hitTest(x, y), x, y)) {
+      arrangeDrag = true;
+      UI.syncArrangeUI();
+      return;
+    }
+  }
+  drag = { x: ev.clientX, cam: cam.camX, moved: false };
+});
 addEventListener('pointerup', (ev) => {
+  if (arrangeDrag) {
+    arrangeDrag = false;
+    endDrag();
+    UI.syncArrangeUI();
+    drag = null;
+    return;
+  }
   const d = drag; drag = null;
-  if (!d || d.moved || ev.target !== cv) return;
+  if (!d || d.moved || ev.target !== cv || isArranging()) return;
   const [x, y] = localXY(ev);
-  UI.clickWorld(ev.clientX, ev.clientY, hitTest(x, y));
+  UI.clickWorld(ev.clientX, ev.clientY, sceneHit(x, y));
 });
 document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target) && !ev.target.closest('#almanac')) UI.closeCard(); });
 $('almanacBtn').onclick = () => UI.toggleAlmanac();
+$('focusBtn').onclick = () => UI.toggleFocusUI();
+$('arrangeBtn').onclick = () => UI.toggleArrangeUI();
 $('wonderRibbon').onclick = UI.showToday;
 // the Lens: hover its button to peek, click to pin
 $('lensBtn').onclick = () => UI.toggleLensUI();
@@ -295,9 +332,28 @@ $('smiteChip').onclick = () => {
   W.S.lastInput = W.S.t;
 };
 addEventListener('keydown', (ev) => {
-  if (ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (ev.isComposing || ev.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'z' || ev.key === 'Z') && isArranging()) {
+    ev.preventDefault();
+    if (undoLayout()) UI.syncArrangeUI();
+    return;
+  }
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.repeat) return;
-  if (ev.key === 'Escape' && !UI.closeCard()) UI.toggleAlmanac(false);
+  if (ev.key === 'Escape') {
+    if (isArranging()) { UI.toggleArrangeUI(false); return; }
+    if (isFocused()) { UI.toggleFocusUI(false); return; }
+    if (!UI.closeCard()) UI.toggleAlmanac(false);
+    return;
+  }
+  if (isFocused() && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+    ev.preventDefault();
+    cycleFocusSpot(ev.key === 'ArrowRight' ? 1 : -1);
+    UI.syncFocusUI();
+    return;
+  }
+  if (ev.key === 'f' || ev.key === 'F') UI.toggleFocusUI();
+  if (ev.key === 'm' || ev.key === 'M') UI.toggleArrangeUI();
   if (ev.key === 'a' || ev.key === 'A') UI.toggleAlmanac();
   if (ev.key === 'l' || ev.key === 'L') UI.toggleLensUI();
   const map = { 1: 'top', 2: 'bottom', 3: 'left', 4: 'right', 5: 'showcase' };
@@ -306,9 +362,14 @@ addEventListener('keydown', (ev) => {
 
 // ------------------------------------------------------------------ boot
 W.setSfx(sfx);
+W.setLayoutHook(invalidateStatic);
 W.setViewHook(() => cam.view);
-W.setFocusHook((x) => { if (cam.showcase && performance.now() > manualCamUntil) cam.targetX = x; });
+W.setFocusHook((x) => { if (cam.showcase && !isFocused() && performance.now() > manualCamUntil) cam.targetX = x; });
 W.init();
+bindFocusWorld({
+  S: W.S, live: W.live, GATE_X: W.GATE_X, CORE_X: W.CORE_X, coreZ: W.coreZ,
+  toast: W.toast, burst: W.burst, roadZ: W.roadZ, ensureFarm: pastureDebug.ensureFarm, animalName,
+});
 initGuests();
 startRoster();   // the village's working citizens come from the machine's apps
 await W.syncFromServer();
@@ -350,19 +411,28 @@ if (!back) {
 setTimeout(() => intro.isConnected && intro.remove(), 5000);
 if (cam.showcase) { cam.camX = 85; cam.targetX = 40; }
 const qaParam = params.get('qa');
+const dayParam = params.get('day');
+if (dayParam != null && dayParam !== '' && Number.isFinite(+dayParam)) W.S.day = clamp(+dayParam, 0, 1);
 if (qaParam) {
   setTimeout(() => {
-    const entries = qaParam.split(',').map((p) => { const i = p.indexOf(':'); return i >= 0 ? [p.slice(0, i), p.slice(i + 1)] : [p, '']; });
-    let qaDest = null, qaStage = null, qaTab = null;
+    const entries = qaParam.split(',').map((p) => { const i = p.search(/[:=]/); return i >= 0 ? [p.slice(0, i), p.slice(i + 1)] : [p, '']; });
+    let qaDest = null, qaStage = null, qaTab = null, qaAge = 0;
     for (const [k, v] of entries) {
-      if (k === 'lang' && v) setLang(v);
+      if (k === 'lang' && v) { setLang(v); W.live.bubbles.length = 0; }
+      if (k === 'art' && (v === 'classic' || v === 'watercolor')) setArtMode(v);
       if (k === 'loc' && LOC_KEYS.includes(v)) { (W.S.locs ||= {})[v] = 1; travel(v, true); }
       if (k === 'day' && Number.isFinite(+v)) W.S.day = clamp(+v, 0, 1);
+      if (k === 't' && Number.isFinite(+v)) qaAge = Math.max(0, +v);
+      if (k === 'crop' && v) { pastureDebug.selectCrop(0, v); pastureDebug.selectCrop(1, v); }
     }
     for (const [k, v] of entries) {
       if (k === 'guest' && v) guestDebug.start(v);
-      if (k === 'cameo' && v) wonderDebug.start(v);
+      if (k === 'cameo' && v) wonderDebug.start(v, qaAge);
       if (k === 'event' && v) skyEventDebug.start(v);
+      if (k === 'celeb' && v) celebrationDebug.start(v);
+      if (k === 'spectacle' && v) spectacleDebug.start(v);
+      if (k === 'arrange' && v) UI.toggleArrangeUI(v === '1' || v === 'true');
+      if (k === 'focus' && v) UI.toggleFocusUI(v);
       if (k === 'exp' && v) qaDest = v;
       if (k === 'stage' && v) qaStage = v;
       if (k === 'tab' && v) qaTab = v;
@@ -378,8 +448,12 @@ let lastTick = performance.now(), nextTick = lastTick, timer;
 let hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = lastTick;
 function step(dt) {
   const n = UI.settings.speed;
-  for (let i = 0; i < n; i++) { W.update(dt); updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt); }
+  for (let i = 0; i < n; i++) {
+    W.update(dt); updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt);
+    updateCelebrations(dt); updatePasture(dt);
+  }
   updateWorks(dt);
+  updateSpectacles(dt, !!(currentGuest() || currentWonder() || glassBusy()));
 }
 function targetFps() {
   if (document.hidden) return 0;
@@ -405,9 +479,13 @@ function tick() {
     const wonder = currentWonder();
     updateGlass(dt, !!wonder);
     updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
-    if (cam.showcase && now > manualCamUntil) cam.targetX = W.live.focusX;
+    if (cam.showcase) {
+      if (isFocused() && focusWorldX() != null) cam.targetX = focusWorldX();
+      else if (now > manualCamUntil) cam.targetX = W.live.focusX;
+    }
     fitKingdom(false);
     updateCam(dt);
+    updateFocus(dt);
     ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
     setPaintLite(UI.settings.performanceMode === 'power');
     setRosterPower(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
@@ -449,4 +527,10 @@ document.addEventListener('visibilitychange', rescheduleRendering);
 rescheduleRendering();
 addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
 // debugging / testing handle
-window.CD = { W, tele, cam, setEdge, UI, app, life: lifeDebug, rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS }, guests: guestDebug, wonders: wonderDebug, works: worksDebug, pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; } };
+window.CD = {
+  W, tele, cam, setEdge, UI, app, life: lifeDebug,
+  rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },
+  guests: guestDebug, wonders: wonderDebug, works: worksDebug,
+  celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug,
+  pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; },
+};

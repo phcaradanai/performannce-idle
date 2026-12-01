@@ -17,13 +17,15 @@ const MIN = 60000;
 const MOON_X = GATE_X + 7.6;   // between the first two archer towers past the wall
 // requirement kinds: met = visitors greeted, done = grand works finished, rank = kingdom rank
 export const WORKS = [
-  // three open in a row by building; the gardens and kites ask you to greet visitors; the moon gate crowns it all
-  { k: 'lanterns', cost: { gold: 20000, wood: 1200 }, mins: 8, req: ['rank', 1], styles: [['ember', 'emberHot', 'gold'], ['rose', 'coral', 'peach'], ['teal', 'sky', 'lavender']] },
-  { k: 'road', cost: { gold: 90000, stone: 5000 }, mins: 40, req: ['done', 1], styles: [['#e6c590', '#b8925f'], ['#c6cad6', '#8d91a8'], ['#e4bcb0', '#b5867c']] },
-  { k: 'dress', cost: { gold: 150000, wood: 4000, stone: 4000 }, mins: 70, req: ['done', 2], styles: [['teal', 'gold'], ['rose', 'gold'], ['lavender', 'cream']] },
-  { k: 'gardens', cost: { gold: 40000, wood: 2500 }, mins: 15, req: ['met', 2], styles: [['rose', 'coral', 'cream'], ['lavender', 'sky', 'cream'], ['mustard', 'peach', 'cream']] },
-  { k: 'kites', cost: { gold: 60000, wood: 3500 }, mins: 25, req: ['met', 3], styles: [['coral', 'teal', 'mustard', 'lavender'], ['rose', 'lavender', 'peach', 'sky'], ['teal', 'sky', 'cream', 'sage']] },
-  { k: 'moongate', cost: { gold: 250000, stone: 8000 }, mins: 120, req: ['done', 4], req2: ['met', 5], styles: [['core', 'mist'], ['peach', 'gold'], ['lavender', 'sage']] },
+  // three open in a row by building; gardens, kites, waterway and archways dress the whole diorama
+  { k: 'lanterns', cost: { gold: 18000, wood: 1100 }, mins: 2, req: ['rank', 1], styles: [['ember', 'emberHot', 'gold'], ['rose', 'coral', 'peach'], ['teal', 'sky', 'lavender']] },
+  { k: 'gardens', cost: { gold: 32000, wood: 2000 }, mins: 3, req: ['met', 2], styles: [['rose', 'coral', 'cream'], ['lavender', 'sky', 'cream'], ['mustard', 'peach', 'cream']] },
+  { k: 'kites', cost: { gold: 48000, wood: 2800 }, mins: 5, req: ['met', 3], styles: [['coral', 'teal', 'mustard', 'lavender'], ['rose', 'lavender', 'peach', 'sky'], ['teal', 'sky', 'cream', 'sage']] },
+  { k: 'waterway', cost: { gold: 36000, wood: 2200, stone: 1200 }, mins: 6, req: ['rank', 3], styles: [['gold', 'rose', 'cream'], ['core', 'teal', 'cream'], ['lavender', 'peach', 'cream']] },
+  { k: 'road', cost: { gold: 65000, stone: 3800 }, mins: 6, req: ['done', 1], styles: [['#e6c590', '#b8925f'], ['#c6cad6', '#8d91a8'], ['#e4bcb0', '#b5867c']] },
+  { k: 'archways', cost: { gold: 85000, wood: 4200, stone: 3400 }, mins: 10, req: ['done', 3], styles: [['gold', 'rose', 'moss'], ['teal', 'cream', 'sage'], ['lavender', 'gold', 'blossom']] },
+  { k: 'dress', cost: { gold: 120000, wood: 3500, stone: 3500 }, mins: 10, req: ['done', 2], styles: [['teal', 'gold'], ['rose', 'gold'], ['lavender', 'cream']] },
+  { k: 'moongate', cost: { gold: 180000, stone: 6500 }, mins: 14, req: ['done', 4], req2: ['met', 5], styles: [['core', 'mist'], ['peach', 'gold'], ['lavender', 'sage']] },
 ];
 export const WORK_KEYS = WORKS.map((w) => w.k);
 // palette families, earned (the first three are always open)
@@ -94,6 +96,8 @@ function site(k) {
   if (k === 'lanterns') return [30, roadZ(30) + 1.4];
   if (k === 'gardens') { const h = S.houses.find((v) => v.lvl > 0); return h ? [h.x + 1.6, h.z - 0.8] : [12, -1]; }
   if (k === 'kites') return [11.5, -4.2];
+  if (k === 'waterway') return [5.2, -4.6];
+  if (k === 'archways') return [24.0, roadZ(24.0)];
   if (k === 'road') return [38, roadZ(38) - 1.4];
   if (k === 'dress') return [CORE_X + 3.6, 1.2];
   return [MOON_X, roadZ(MOON_X) + 2.2];
@@ -108,6 +112,8 @@ export function collectWorks({ add, light, hit }, t, night) {
   if (shown('lanterns')) lanterns(add, light, t, night);
   if (shown('gardens')) gardens(add, t);
   if (shown('kites')) kites(add, t);
+  if (shown('waterway')) waterway(add, light, t, night);
+  if (shown('archways')) archways(add, light, t, night);
   if (shown('moongate')) moongate(add, light, t, night);
   const b = S.showpieces.build;
   if (b) scaffold(add, hit, b, t);
@@ -234,6 +240,45 @@ export function castleDress(ctx, px, py, k, m, t, night, light) {
     ctx.fillStyle = i % 2 ? c1 : c2; ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s * 1.6); ctx.fill();
   }
   if (night > 0.2) { light(px - k * 2, py - k * 2, k * 6, c2, night * 0.45); light(px + k * 2, py - k * 2, k * 6, c1, night * 0.45); }
+}
+
+// floating lotus lanterns on the duck pond
+function waterway(add, light, t, night) {
+  const cs = styleOf('waterway').map(col);
+  for (let i = 0; i < 6; i++) {
+    const a = t * 0.14 + i * 1.05;
+    const x = 5.2 + Math.cos(a) * 2.1, z = -4.6 + Math.sin(a) * 0.78;
+    if (!onScreenX(x, 4)) continue;
+    add(x, z, (ctx) => {
+      const p = Pc(x, z, 0), k = cam.ks, r = mx(2.2, k * 0.22);
+      ctx.fillStyle = PAL.moss; ell(ctx, p[0], p[1], r * 1.45, r * 0.75);
+      ctx.fillStyle = cs[i % 2]; ell(ctx, p[0], p[1] - r * 0.55, r * 0.9, r * 0.85);
+      ctx.fillStyle = cs[2]; ell(ctx, p[0], p[1] - r * 0.9, r * 0.45, r * 0.4);
+      if (night > 0.12) light(p[0], p[1] - r * 0.7, k * 2.2, cs[0], 0.35 + night * 0.65);
+    }, -0.1);
+  }
+}
+
+// gilded vine-wreathed promenade arches spanning the road
+function archways(add, light, t, night) {
+  const [c1, c2, c3] = styleOf('archways').map(col);
+  for (const x of [15.5, 29.0, 41.5]) {
+    if (!onScreenX(x, 6)) continue;
+    const z = roadZ(x);
+    add(x, z - 1.05, (ctx) => {
+      const k = cam.ks, L = Pc(x, z - 1.15, 0), R = Pc(x, z + 1.15, 0);
+      const h = mx(14, k * 2.4), mxX = (L[0] + R[0]) / 2, topY = Math.min(L[1], R[1]) - h;
+      ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = mx(1.8, k * 0.15);
+      ctx.beginPath(); ctx.moveTo(L[0], L[1]); ctx.lineTo(L[0], topY + h * 0.25);
+      ctx.quadraticCurveTo(mxX, topY - h * 0.2, R[0], topY + h * 0.25); ctx.lineTo(R[0], R[1]); ctx.stroke();
+      for (let i = 0; i <= 6; i++) {
+        const u = i / 6, qx = lerp(L[0], R[0], u), qy = lerp(topY + h * 0.25, topY + h * 0.25, u) - Math.sin(u * Math.PI) * h * 0.24;
+        ctx.fillStyle = i % 2 ? c3 : c2; ell(ctx, qx, qy, mx(1.8, k * 0.18), mx(1.6, k * 0.15));
+      }
+      ctx.fillStyle = c1; ell(ctx, mxX, topY + h * 0.04, mx(2.2, k * 0.2), mx(2.2, k * 0.2));
+      if (night > 0.2) light(mxX, topY + h * 0.1, k * 2.6, c1, night * 0.7);
+    }, 0.2);
+  }
 }
 
 // a round moon gate by the road just past the walls: the veil inside shimmers, brightest at night

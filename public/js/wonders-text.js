@@ -30,6 +30,9 @@ const worlds = {
   clockworkOwl: ['The Brass Nightwatch', 'A ticking clockwork owl beat golden wings overhead to wind the dusk stars.', 'นกฮูกกลไกทองเหลือง', 'นกฮูกไขลานปีกทองเหลืองกระพือปีกดังกิ๊กกั๊กข้ามฟ้าในยามสนธยา'],
   fireflyWhale: ['The Sky-Lantern Whale', 'A gentle cerulean whale drifted through high mist carrying four warm lanterns.', 'วาฬโคมหิ่งห้อย', 'วาฬสีฟ้าครามแหวกว่ายม่านเมฆอย่างเชื่องช้าพร้อมดวงไฟหิ่งห้อยสี่ดวง'],
   moonRabbit: ['The Mooncake Voyager', 'A snow-white rabbit rode a crescent skiff across the quiet sky.', 'กระต่ายน้อยเรือเสี้ยวจันทร์', 'กระต่ายขาวตัวจิ๋วพายเรือเสี้ยวจันทร์สีทองลอยเอื่อยผ่านนภาอันเงียบสงบ'],
+  pinkDoor: ['The Rose Portal', 'A mysterious pink doorway opened on the path. A nervous boy in a yellow shirt noticed you watching, peeked at the kingdom, and slipped quietly back inside.', 'ประตูสีชมพูพิศวง', 'ประตูสีชมพูปรากฏกลางทาง เด็กชายเสื้อเหลืองเดินออกมาตัวสั่นนิดๆ สบตากับคุณผ่านหน้าจอ ก่อนจะมองสำรวจอาณาจักรแล้วกลับเข้าไปอย่างสุภาพ'],
+  batNoble: ['The Velvet Count', 'A bat transformed into a plum-caped noble, bowed to the viewer, then flew straight into the glass with a dizzy crack.', 'เคานต์ค้างคาวกำมะหยี่', 'ค้างคาวน้อยแปลงร่างเป็นขุนนางผ้าคลุมม่วงคำนับผู้ชม ก่อนจะบินชนกระจกหน้าจอจนร้าวแล้วค่อยๆ บินจากไปอย่างงุนงง'],
+  rivalDuel: ['The Meadow Showdown', 'Two rivals in white and scarlet traded spinning kicks and fiery uppercuts before clashing and blasting apart in opposite arcs.', 'ศึกประลองริมทุ่ง', 'สองยอดฝีมือชุดขาวและแดงดวลเพลงหมัดกลางทุ่ง ทั้งลูกเตะหมุนตัวและอัปเปอร์คัตเพลิง ก่อนจะปะทะกันจนกระเด็นแยกไปคนละทิศ'],
   glassMoth: ['The Glass Moth', 'A moon moth leaned against the glass and followed your movement.', 'ผีเสื้อจันทร์ที่กระจก', 'ผีเสื้อจันทร์เกาะกระจกและมองตามการเคลื่อนไหวของคุณ'],
 };
 const collection = {
@@ -48,6 +51,14 @@ const en = {
   'wonder.lane.ground': 'Meadow lane', 'wonder.lane.sky': 'Sky lane', 'wonder.rare': 'Rare sighting',
   'glass.peek': 'A wave at the glass', 'glass.knock': 'A welcome back', 'glass.morning': 'A morning greeting',
   'glass.night': 'The night watch', 'glass.washer': 'The window washer', 'glass.plane': 'A letter through the glass',
+  'eg.tip': 'Click to react',
+  'eg.pinkDoor.look': 'Eek! Someone is watching…',
+  'eg.pinkDoor.click': 'Oh! A shy wave — he dropped +{n} lucky gold!',
+  'eg.batNoble.look': 'Ah… an audience!',
+  'eg.batNoble.dazed': '…Nothing happened.',
+  'eg.batNoble.click': 'The startled Count bows awkwardly! (+{n} gold)',
+  'eg.rivalDuel.clash': 'HYAA!!',
+  'eg.rivalDuel.click': 'Cheers fuel their spirit! (+{n} gold)',
 };
 const th = {
   'decor.title': 'งานประดับเมือง', 'decor.note': 'ใช้ทรัพยากรในคลังสั่งทำของประดับถาวร เลือกจัดแสดงได้ตามใจ',
@@ -57,6 +68,14 @@ const th = {
   'wonder.lane.ground': 'แนวทุ่ง', 'wonder.lane.sky': 'แนวฟ้า', 'wonder.rare': 'การพบเห็นหายาก',
   'glass.peek': 'โบกมือที่กระจก', 'glass.knock': 'ต้อนรับกลับบ้าน', 'glass.morning': 'คำทักทายยามเช้า',
   'glass.night': 'ยามเฝ้าราตรี', 'glass.washer': 'คนเช็ดกระจก', 'glass.plane': 'จดหมายผ่านกระจก',
+  'eg.tip': 'คลิกเพื่อทักทาย',
+  'eg.pinkDoor.look': 'เอ๊ะ… มีคนแอบดูอยู่เหรอ?',
+  'eg.pinkDoor.click': 'เขาโบกมือให้เบาๆ แล้วทำเหรียญหล่นไว้ +{n} ทอง!',
+  'eg.batNoble.look': 'โอ้… มีผู้ชมเสียด้วย!',
+  'eg.batNoble.dazed': '…เมื่อกี้ไม่มีอะไรเกิดขึ้น',
+  'eg.batNoble.click': 'ท่านเคานต์สะดุ้งเล็กน้อยแล้วยิ้มแก้เขิน (+{n} ทอง)',
+  'eg.rivalDuel.clash': 'ย้ากก!!',
+  'eg.rivalDuel.click': 'เสียงเชียร์ปลุกใจนักสู้ทั้งสอง! (+{n} ทอง)',
 };
 for (const [group, entries] of [['wonder', worlds], ['decor', collection]]) {
   for (const [key, [name, desc, thai, thaiDesc]] of Object.entries(entries)) {

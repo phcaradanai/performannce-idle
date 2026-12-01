@@ -4,6 +4,7 @@ import { PAL, alpha, clamp, lerp, smooth, rand, TAU } from './util.js';
 import { note } from './insight.js';
 import { sfx } from './audio.js';
 import { cameos } from './cameos.js';
+import { drawStagedRoad, drawStagedOverlay, drawStagedLabels, hitTestStaged, interactStaged } from './easter-eggs.js';
 import './wonders-text.js';
 
 const ambient = ['moths', 'kites', 'seeds'];
@@ -53,18 +54,21 @@ function nextCameo(invited = false) {
   const available = fresh.length ? fresh : pool;
   const otherLane = available.filter(key => cameos[key].lane !== cameos[recent[0]]?.lane);
   const eligible = otherLane.length ? otherLane : available;
-  const weights = eligible.map(key => (S.seen[key] ? 1 : 3) * (
-    ((key === 'comet' || key === 'fish' || key === 'saucer' || key === 'fireflyWhale' || key === 'moonRabbit' || key === 'broomWitch') && daylight() < .55) ||
-    (key === 'halo' && S.day < .45) ||
-    ((key === 'wyrm' || key === 'kiteDragon') && season() === 2) ||
-    ((key === 'biplane' || key === 'paperBoat') && season() === 1) ? 2.4 : 1));
+  const weights = eligible.map(key => {
+    const base = S.seen[key] ? (cameos[key].staged ? 0.55 : 1) : (cameos[key].staged ? 1.25 : 3);
+    const mod = ((key === 'comet' || key === 'fish' || key === 'saucer' || key === 'fireflyWhale' || key === 'moonRabbit' || key === 'broomWitch') && daylight() < .55) ||
+      (key === 'halo' && S.day < .45) ||
+      ((key === 'wyrm' || key === 'kiteDragon') && season() === 2) ||
+      ((key === 'biplane' || key === 'paperBoat') && season() === 1) ? 2.4 : 1;
+    return base * mod;
+  });
   let draw = Math.random() * weights.reduce((a, b) => a + b, 0);
   return eligible.find((_, i) => (draw -= weights[i]) < 0) || eligible.at(-1);
 }
 const lightRecent = [];
-function start(key, invited = false) {
+function start(key, invited = false, startAge = 0) {
   const part = ambient.includes(key) ? 'ambient' : 'show';
-  const flow = { key, part, age: 0, time: duration[key], ...cameos[key], invited, seed: rand(0, TAU), dir: Math.random() < .5 ? 1 : -1 };
+  const flow = { key, part, age: startAge, time: duration[key], ...cameos[key], invited, seed: rand(0, TAU), dir: Math.random() < .5 ? 1 : -1 };
   active[part] = flow;
   if (part === 'ambient') {
     lightRecent.unshift(key);
@@ -87,7 +91,7 @@ export const wonderOnGlass = () => !!(active.show || active.ambient);
 export const wonderNotice = () => active.notice?.flow ||
   (active.show?.key === 'glassMoth' && active.show.age >= 1 && active.show.age < active.show.time - 1 ? active.show : null);
 export const wonderDebug = {
-  start(key) { if (Object.hasOwn(duration, key) || Object.hasOwn(cameos, key)) return start(key); },
+  start(key, startAge = 0) { if (Object.hasOwn(duration, key) || Object.hasOwn(cameos, key)) return start(key, false, startAge); },
   get active() { return active; },
 };
 
@@ -100,7 +104,7 @@ export function updateWonders(dt, { busy = false, glass = false } = {}) {
     if (!item) continue;
     item.age += dt;
     // Register the sighting when its silhouette has entered the canvas.
-    if (item.lane && !item.sighted && item.age >= item.time * entryProgress(cameoSize(item))) {
+    if (item.lane && !item.sighted && (item.staged ? item.age >= 0.4 : item.age >= item.time * entryProgress(cameoSize(item)))) {
       item.sighted = true;
       record(item);
     }
@@ -587,12 +591,25 @@ function drawAmbient(g, flow) {
   }
   g.restore();
 }
-export function drawCameo(ctx, lane) {
-  if (active.show?.lane === lane) drawShow(ctx, active.show);
+export function drawCameo(ctx, lane, hover) {
+  if (active.show?.lane === lane) {
+    if (active.show.staged) { if (lane === 'ground') drawStagedRoad(ctx, active.show, hover); }
+    else drawShow(ctx, active.show);
+  }
 }
 export function drawWonders(ctx, hover) {
   if (active.ambient && !active.show) drawAmbient(ctx, active.ambient);
-  if (active.show?.key === 'glassMoth') drawShow(ctx, active.show, hover);
+  if (active.show?.staged) drawStagedOverlay(ctx, active.show, hover);
+  else if (active.show?.key === 'glassMoth') drawShow(ctx, active.show, hover);
+}
+export function drawWonderLabels(ctx) {
+  drawStagedLabels(ctx);
+}
+export function hitTestWonder(x, y) {
+  return active.show?.staged ? hitTestStaged(active.show, x, y) : null;
+}
+export function interactWonder() {
+  return active.show?.staged ? interactStaged(active.show) : false;
 }
 
 export function collectCommissions({ add }, t, night) {

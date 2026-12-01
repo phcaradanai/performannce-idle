@@ -22,6 +22,30 @@ const PREFS_FILE = path.join(__dirname, PORT === 7777 ? 'prefs.json' : `prefs-${
 const ALBUM_FILE = path.join(__dirname, PORT === 7777 ? 'album.json' : `album-${PORT}.json`);
 const ALBUM_MAX = 24;
 const LOG_FILE = path.join(__dirname, 'core-defender.log');
+
+// Serialize writes per file with unique temp files so rapid autosaves never race on Windows.
+const writeQueues = new Map();
+let tmpSeq = 0;
+function atomicWrite(file, content, backup = false) {
+  const prev = writeQueues.get(file) || Promise.resolve();
+  const next = prev.then(async () => {
+    const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+    try {
+      await fs.promises.writeFile(tmp, content, 'utf8');
+      if (backup) {
+        try {
+          if (fs.existsSync(file)) await fs.promises.copyFile(file, `${file}.bak`);
+        } catch (_) {}
+      }
+      await fs.promises.rename(tmp, file);
+    } catch (e) {
+      try { await fs.promises.unlink(tmp); } catch (_) {}
+      throw e;
+    }
+  }).catch((e) => { log('atomicWrite failed', path.basename(file), e.message); });
+  writeQueues.set(file, next);
+  return next;
+}
 const APP = process.argv.includes('--app');
 const WIN = process.platform === 'win32';
 const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'];
@@ -235,7 +259,25 @@ const server = http.createServer((req, res) => {
     }
     if (req.method === 'PUT' || req.method === 'POST') {
       return readBody(req, (body) => {
-        try { JSON.parse(body); fs.writeFile(LEDGER_FILE + '.tmp', body, (e) => { if (!e) fs.rename(LEDGER_FILE + '.tmp', LEDGER_FILE, () => {}); }); json(res, 204); }
+        try {
+          const d = JSON.parse(body);
+          let out = body;
+          if (d && d.v === 2) {
+            const now = Date.now();
+            const cutoff = now - 5 * 3600 * 1000;
+            const bucketCutoff = cutoff - 5 * 60 * 1000;
+            const clean = {
+              v: 2,
+              updatedAt: now,
+              buckets: Array.isArray(d.buckets) ? d.buckets.filter((b) => b && b.t >= bucketCutoff && b.t <= now + 300000).slice(-60) : [],
+              peaks: Array.isArray(d.peaks) ? d.peaks.filter((p) => p && p.t >= cutoff && p.t <= now + 60000).slice(-30) : [],
+              ev: Array.isArray(d.ev) ? d.ev.filter((e) => Array.isArray(e) && e[0] >= cutoff && e[0] <= now + 60000).slice(-160) : [],
+            };
+            out = JSON.stringify(clean);
+          }
+          fs.promises && atomicWrite(LEDGER_FILE, out, false);
+          json(res, 204);
+        }
         catch (_) { json(res, 400); }
       });
     }
@@ -271,16 +313,33 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/api/save') {
     if (req.method === 'GET') {
-      fs.readFile(SAVE_FILE, 'utf8', (err, data) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }); res.end(err ? 'null' : data); });
+      fs.readFile(SAVE_FILE, 'utf8', (err, data) => {
+        if (!err && data) {
+          try { JSON.parse(data); res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }); return res.end(data); } catch (_) {}
+        }
+        fs.readFile(SAVE_FILE + '.bak', 'utf8', (err2, bak) => {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+          res.end(!err2 && bak ? bak : 'null');
+        });
+      });
       return;
     }
     if (req.method === 'PUT' || req.method === 'POST') {
       return readBody(req, (body) => {
-        try { JSON.parse(body); fs.writeFile(SAVE_FILE + '.tmp', body, (e) => { if (!e) fs.rename(SAVE_FILE + '.tmp', SAVE_FILE, () => {}); }); json(res, 204); }
+        try {
+          const d = JSON.parse(body);
+          if (!d || d.v !== 1 || !d.res || typeof d.res !== 'object') return json(res, 400);
+          atomicWrite(SAVE_FILE, body, true);
+          json(res, 204);
+        }
         catch (_) { json(res, 400); }
       });
     }
-    if (req.method === 'DELETE') { fs.unlink(SAVE_FILE, () => {}); return json(res, 204); }
+    if (req.method === 'DELETE') {
+      fs.unlink(SAVE_FILE, () => {});
+      fs.unlink(SAVE_FILE + '.bak', () => {});
+      return json(res, 204);
+    }
   }
   if (p === '/api/prefs') {
     if (req.method === 'GET') return json(res, 200, { ...prefs, app: APP && WIN, windowReady });

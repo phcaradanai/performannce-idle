@@ -20,11 +20,25 @@ import { invalidateStatic } from './render.js';
 import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
 import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf } from './guests.js';
-import { lens, setLens, dayKey, dayList, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, clock, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
-import { beaconCost, commission, commissions, lightBeacon, wonderKeys, wonderNotice } from './wonders.js';
+import { lens, setLens, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
+import { CELEBRATIONS, activeCelebration, celebCost, startCelebration, interactCelebration } from './celebrations.js';
+import {
+  CROPS, ANIMAL_SPECIES, ANIMAL_ACCS, BARN_COSTS, FARM_UPGRADES, farmHarmony,
+  animalName, barnSlots, ensureFarm, selectCrop, upgradeBarn, buyFarmUpgrade, adoptAnimal, customizeAnimal, petAnimal,
+} from './pasture.js';
+import {
+  ROAD_STYLES, PLACEABLE_PROPS, MAX_PROPS, ensureLayout,
+  isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
+} from './layout.js';
+import { FOCUS_SPOTS, isFocused, activeFocusId, setFocusSpot, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
+import {
+  SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
+  startSpectacle, setSkyCharm, interactSpectacle,
+} from './spectacles.js';
+import { beaconCost, commission, commissions, lightBeacon, wonderKeys, wonderNotice, interactWonder } from './wonders.js';
 import { cameoLabel } from './cameos.js';
 import { WORKS, workState, startWork, setStyle, toggleShow, progress, minutesLeft, missing, reqText, nextWork, themeOpen, themeReq, shown as workShown } from './works.js';
-import { COSMETIC_GROUPS, COLLECTIONS, bySlot, itemOf, equipped, isOwned, canBuy, reqMet, reqLabel, buyCosmetic, equipCosmetic, setPreview, clearPreview, previewState, collectionProgress, ownedCount, totalUnlockableCount, renderCosmeticThumb } from './cosmetics.js';
+import { COSMETIC_GROUPS, COLLECTIONS, bySlot, itemOf, equipped, isOwned, canBuy, reqMet, reqLabel, buyCosmetic, equipCosmetic, equipCollection, previewCollection, completedCollectionCount, setPreview, clearPreview, previewState, collectionProgress, ownedCount, totalUnlockableCount, renderCosmeticThumb } from './cosmetics.js';
 import { vitalLabel } from './vitals.js';
 import { hrPane, wireHR, updateHR, hrOpen, hrSelect } from './hr.js';
 import { crewLabel, appLabel } from './crew.js';
@@ -156,6 +170,13 @@ export function showTip(x, y, h) {
   else if (h.kind === 'keep' || h.kind === 'statue') hint = tr('tip.keep');
   else if (h.kind === 'vital') hint = tr('tip.vital');
   else if (h.kind === 'work') hint = tr('wk.tip');
+  else if (h.kind === 'animal') hint = tr('tip.pet');
+  else if (h.kind === 'celeb') hint = tr(h.ref === 'fireworks' ? 'celeb.fireTip' : h.ref === 'nightMarket' ? 'celeb.stallTip' : 'celeb.stageTip');
+  else if (h.kind === 'spectacle') hint = tr('spec.' + h.ref + '.desc');
+  else if (h.kind === 'easter') hint = tr('eg.tip');
+  else if (h.kind === 'barn') hint = tr('tip.manage');
+  else if (h.kind === 'spot') hint = tr('tip.focusSpot');
+  else if (h.kind === 'focusEco') hint = tr('tip.ecoCritter');
   else if (h.kind === 'adventure') hint = tr(h.ref === 'pane' ? 'adv.paneTip' : h.ref === 'open' ? 'adv.openTip' : 'adv.closeTip');
   else hint = tr('tip.inspect');
   tip.innerHTML = `${esc(h.label)}<small>${esc(hint)}</small>`;
@@ -204,7 +225,10 @@ const stat = (k, v) => `<div class="stat"><span>${tr(k)}</span><b>${v}</b></div>
 const sub = (s) => `<div class="sub">${s}</div>`;
 const projName = projTitle;
 const mmss = (sec) => { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
-const NEXT = { archer: [null, null, [13, 0.95], [20, 0.8]], mage: [null, null, [28, 2.6], [42, 3]] };
+const NEXT = {
+  archer: [null, null, [13, 0.95], [20, 0.8], [28, 0.72], [38, 0.65]],
+  mage: [null, null, [28, 2.6], [42, 3], [58, 2.5], [78, 2.2]],
+};
 
 export function openFor(x, y, h) {
   lastOpen = [x, y, h];
@@ -269,8 +293,10 @@ export function openFor(x, y, h) {
   if (k === 'farm' || k === 'lumber' || k === 'quarry') {
     const lvl = S.econ[k];
     const c = lvl < B.workers ? COSTS[k](lvl + 1) : null;
-    openCard(x, y, `<h3>${tr('card.' + k)}</h3>${sub(tr('card.' + k + '.sub', { n: lvl }))}<div class="acts">${c ? actBtn('h', tr('card.' + k + '.hire'), tr('card.workers', { a: lvl, b: lvl + 1 }), c) : sub(tr('card.staffed'))}</div>`,
-      (el) => wire(el, { h: () => act(k, null) }));
+    const spotId = k === 'farm' ? 'pasture' : null;
+    openCard(x, y, `<h3>${tr('card.' + k)}</h3>${sub(tr('card.' + k + '.sub', { n: lvl }))}<div class="acts">${c ? actBtn('h', tr('card.' + k + '.hire'), tr('card.workers', { a: lvl, b: lvl + 1 }), c) : sub(tr('card.staffed'))}
+      ${spotId ? `<button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.' + spotId)}</span></div></button>` : ''}</div>`,
+      (el) => wire(el, { h: () => act(k, null), inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; } }));
     return;
   }
   if (k === 'gate') {
@@ -278,16 +304,18 @@ export function openFor(x, y, h) {
     openCard(x, y, `<h3>${tr('card.gate', { n: S.gate.lvl })}</h3>${stat('card.integrity', `${Math.ceil(S.gate.hp)} / ${S.gate.max}`)}
       <div class="sub" style="margin-top:6px">${tr('card.gate.sub')}</div>
       <div class="acts">${c ? actBtn('g', tr(S.gate.lvl === 1 ? 'card.gate.stone' : 'card.gate.iron'), tr('card.integrityTo', { n: gateMax(S.gate.lvl + 1) }), c) : sub(tr('card.gate.max'))}
-      ${S.guards < B.guards ? actBtn('r', tr('card.hireGuard'), tr('card.guards', { a: S.guards, b: S.guards + 1 }), COSTS.guard(S.guards)) : ''}</div>`,
-      (el) => wire(el, { g: () => act('gate'), r: () => act('guard') }));
+      ${S.guards < B.guards ? actBtn('r', tr('card.hireGuard'), tr('card.guards', { a: S.guards, b: S.guards + 1 }), COSTS.guard(S.guards)) : ''}
+      <button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.gate')}</span></div></button></div>`,
+      (el) => wire(el, { g: () => act('gate'), r: () => act('guard'), inspect: () => { closeCard(); toggleFocusUI('gate'); return false; } }));
     return;
   }
   if (k === 'castle') {
     openCard(x, y, `<h3>${tr('card.castle')}</h3>${sub(tr('card.castle.sub'))}
       ${stat('card.core', `${Math.ceil(S.core.hp)} / ${S.core.max}`)}${stat('card.guardsN', `${S.guards} / ${B.guards}`)}
       <div class="acts">${S.guards < B.guards ? actBtn('r', tr('card.hireGuard'), tr('card.guards.d'), COSTS.guard(S.guards)) : ''}
-      <button class="act" data-a="p"><div><b>${tr('card.projects')}</b><span class="d">${tr('card.projects.d')}</span></div></button></div>`,
-      (el) => wire(el, { r: () => act('guard'), p: () => { closeCard(); tab = 'projects'; toggleAlmanac(true); refreshAlmanac(); updateAlmanacLive(); } }));
+      <button class="act" data-a="p"><div><b>${tr('card.projects')}</b><span class="d">${tr('card.projects.d')}</span></div></button>
+      <button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.keep')}</span></div></button></div>`,
+      (el) => wire(el, { r: () => act('guard'), p: () => { closeCard(); tab = 'projects'; toggleAlmanac(true); refreshAlmanac(); updateAlmanacLive(); }, inspect: () => { closeCard(); toggleFocusUI('keep'); return false; } }));
     return;
   }
   if (k === 'project') {
@@ -295,11 +323,14 @@ export function openFor(x, y, h) {
     const building = S.build && S.build.k === ref;
     const status = building ? tr('pj.building', { p: Math.floor(100 * S.build.t / S.build.total), t: mmss(S.build.total - S.build.t) })
       : lvl >= projMax(pj) ? tr('pj.done') : S.build ? tr('pj.busy', { name: projName(S.build.k, projLvl(S.build.k) + 1) }) : '';
+    const spotMap = { fountain: 'plaza', gardens: 'pond', market: 'market', amphitheater: 'market', observatory: 'gate', bell: 'market' };
+    const spotId = spotMap[ref] || null;
     openCard(x, y, `<h3>${projName(ref, building || !lvl ? lvl + 1 : lvl)}</h3>${sub(tr('projd.' + ref))}
       <div class="sub"><b>${tr('pj.perk')}</b> ${projPerk(ref, Math.min(projMax(pj), lvl + (building || lvl < projMax(pj) ? 1 : 0)))}</div>${status ? sub('<em>' + status + '</em>') : ''}
       <div class="acts">${c && !building ? actBtn('b', tr(lvl ? 'pj.upgrade' : 'pj.build'), tr('pj.time', { t: Math.round(pj.time[lvl] / 60) }), c, !S.build) : ''}
-      ${c && !building && S.pin !== ref ? `<button class="act" data-a="pin"><div><b>${tr('pj.pin')}</b><span class="d">${tr('pj.pin.d')}</span></div></button>` : ''}</div>`,
-      (el) => wire(el, { b: () => startProject(ref), pin: () => { S.pin = ref; return true; } }));
+      ${c && !building && S.pin !== ref ? `<button class="act" data-a="pin"><div><b>${tr('pj.pin')}</b><span class="d">${tr('pj.pin.d')}</span></div></button>` : ''}
+      ${spotId ? `<button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.' + spotId)}</span></div></button>` : ''}</div>`,
+      (el) => wire(el, { b: () => startProject(ref), pin: () => { S.pin = ref; return true; }, inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; } }));
     return;
   }
   const mean = tr('mean.' + ref);
@@ -316,6 +347,8 @@ function workIcon(k, cs) {
     road: `<rect x="1" y="6" width="26" height="10" rx="2" fill="${a}"/><g fill="${b}"><ellipse cx="5" cy="9" rx="2.5" ry="1.6"/><ellipse cx="11" cy="9" rx="2.5" ry="1.6"/><ellipse cx="17" cy="9" rx="2.5" ry="1.6"/><ellipse cx="23" cy="9" rx="2.5" ry="1.6"/><ellipse cx="8" cy="13" rx="2.5" ry="1.6"/><ellipse cx="14" cy="13" rx="2.5" ry="1.6"/><ellipse cx="20" cy="13" rx="2.5" ry="1.6"/></g>`,
     dress: `<path d="M5 2H13V17L9 14L5 17Z" fill="${a}" stroke="${b}"/><path d="M15 2H23V17L19 14L15 17Z" fill="${a}" stroke="${b}"/><circle cx="9" cy="8" r="1.6" fill="${b}"/><circle cx="19" cy="8" r="1.6" fill="${b}"/>`,
     moongate: `<circle cx="14" cy="10" r="6.5" fill="${b}" fill-opacity=".55"/><circle cx="14" cy="10" r="7.5" fill="none" stroke="var(--p-stone2)" stroke-width="2.6"/><circle cx="14" cy="2.5" r="1.4" fill="${a}"/><rect x="4" y="18" width="20" height="1.6" fill="var(--p-stone2)"/>`,
+    waterway: `<ellipse cx="14" cy="13" rx="11" ry="4" fill="${b}" fill-opacity=".45"/><ellipse cx="9" cy="12" rx="3.2" ry="2.2" fill="${a}"/><ellipse cx="18.5" cy="13.5" rx="2.8" ry="2" fill="${c}"/><circle cx="9" cy="10.8" r="1" fill="#fff"/>`,
+    archways: `<path d="M5 18V9A9 8 0 0 1 23 9V18" fill="none" stroke="${b}" stroke-width="2.6"/><path d="M8 18V10A6 5 0 0 1 20 10V18" fill="none" stroke="${a}" stroke-width="1.2"/><circle cx="14" cy="3" r="1.8" fill="${c}"/>`,
   }[k];
   return `<svg viewBox="0 0 28 20" width="34" height="24" aria-hidden="true">${body}</svg>`;
 }
@@ -323,6 +356,13 @@ export function clickWorld(x, y, h) {
   S.lastInput = S.t;
   if (!h) { closeCard(); return; }
   if (h.kind === 'enemy') { smite(h.ref); closeCard(); return; }
+  if (h.kind === 'animal') { petAnimal(h.ref); if (almanacOpen && tab === 'farm') updateAlmanacLive(); closeCard(); return; }
+  if (h.kind === 'celeb') { interactCelebration(h.ref, x, y); closeCard(); return; }
+  if (h.kind === 'spectacle') { interactSpectacle(h.ref, x, y); closeCard(); return; }
+  if (h.kind === 'easter') { interactWonder(x, y); closeCard(); return; }
+  if (h.kind === 'focusEco') { interactFocus(h); closeCard(); return; }
+  if (h.kind === 'spot') { closeCard(); toggleFocusUI(h.ref); return; }
+  if (h.kind === 'barn') { closeCard(); tab = 'farm'; toggleAlmanac(true); showTab('farm'); return; }
   if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
   // the expedition: its badge, interactive split-screen controls, or the party on the road
   if (h.kind === 'adventure') {
@@ -349,7 +389,7 @@ export function clickWorld(x, y, h) {
 
 // ------------------------------------------------------------------ almanac
 let almanacOpen = false, tab = 'kingdom';
-const TABS = ['kingdom', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+const TABS = ['kingdom', 'farm', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
 let atelierGrp = 'arch', atelierSlot = 'buildingStyle';
 let carvePick = null, album = null, albumAt = 0;
 const mobURL = new Map();
@@ -375,7 +415,7 @@ function loadAlbum() {
   fetch('/api/album', { cache: 'no-store' }).then((r) => r.json()).then((a) => { album = Array.isArray(a) ? a.reverse() : []; if (almanacOpen && tab === 'guests') updateAlmanacLive(); }).catch(() => {});
 }
 setAlbumHook(loadAlbum);
-let chronDay = null, chronRange = 0, chronHour = null, chronBin = null;
+let chronRange = 0, chronHour = null, chronBin = null;
 const SIGS = [
   { k: 'cpu', col: 'coral', m: () => tr('sig.cpu') + tr(tele.slow.cpu > 0.55 ? 'sig.cpu.hi' : 'sig.cpu.lo') },
   { k: 'gpu', col: 'lavender', m: () => tr('sig.gpu') + tr(tele.slow.gpu > 0.5 ? 'sig.gpu.hi' : 'sig.gpu.lo') },
@@ -403,6 +443,8 @@ onLang(() => {
     if (change) el.querySelector(`[data-lang="${lang}"]`).focus({ preventScroll: true });
   }
   closeCard();
+  syncArrangeUI();
+  syncFocusUI();
   updateHUD();
 });
 function buildAlmanac() {
@@ -423,6 +465,15 @@ function buildAlmanac() {
     <div><div class="sec">${tr('alm.play')}</div>
       ${tg('stewardBtn', 'alm.steward')}${tg('stewardPlusBtn', 'alm.stewardPlus')}${tg('soundBtn', 'alm.sound')}${tg('speedBtn', 'alm.speed')}
       <div class="scen">${tr('alm.stewardNote')}</div></div>
+    <div class="wide"><div class="sec">${tr('celeb.title')}</div><div class="scen">${tr('celeb.note')}</div><div id="celebBox"></div></div>
+    <div class="wide"><div class="sec">${tr('spec.title')}</div><div class="scen">${tr('spec.desc')}</div><div id="specBox"></div>
+      <div class="sec" style="margin-top:10px">${tr('spec.charmTitle')}</div><div class="scen">${tr('spec.charmDesc')}</div><div id="charmBox"></div></div>
+  </section>
+  <section class="pane" data-pane="farm">
+    <div class="wide"><div class="sec">${tr('farm.title')}</div><div class="scen">${tr('farm.note')}</div></div>
+    <div class="wide"><div class="sec">${tr('farm.crops')}</div><div id="farmCrops"></div></div>
+    <div class="wide"><div class="sec">${tr('farm.barn')}</div><div id="farmBarn"></div></div>
+    <div class="wide"><div class="sec">${tr('farm.herd')} <small class="cnt" id="farmHerdCnt"></small></div><div id="farmHerd"></div></div>
   </section>
   <section class="pane" data-pane="hr">${hrPane()}</section>
   <section class="pane" data-pane="projects">
@@ -431,7 +482,7 @@ function buildAlmanac() {
     <div class="wide commissions"><h2 class="sec">${tr('decor.title')}</h2><p class="scen">${tr('decor.note')}</p><div class="pgrid" id="decorGrid"></div><div id="beaconBox"></div></div>
   </section>
   <section class="pane" data-pane="atelier">
-    <div class="wide"><div class="phead"><h2 class="sec" style="margin:0;border:0;padding:0">${tr('cos.title')} <small class="cnt" id="cosCnt"></small></h2></div><p class="scen" style="margin:4px 0 8px">${tr('cos.note')}</p><div class="seg at-grps" id="atGrps"></div><div class="seg at-slots" id="atSlots"></div><div class="pgrid at-grid" id="atGrid"></div></div>
+    <div class="wide"><div class="phead"><h2 class="sec" style="margin:0;border:0;padding:0">${tr('cos.title')} <small class="cnt" id="cosCnt"></small></h2><button class="mini go" data-do="arrange">${tr('lay.title')}</button></div><p class="scen" style="margin:4px 0 8px">${tr('cos.note')}</p><div class="seg at-grps" id="atGrps"></div><div class="seg at-slots" id="atSlots"></div><div class="pgrid at-grid" id="atGrid"></div></div>
   </section>
   <section class="pane" data-pane="realms">
     <div class="wide"><div class="sec">${tr('rl.places')}</div><div class="pgrid" id="rlPlaces"></div><div class="scen">${tr('rl.placesNote')}</div></div>
@@ -457,10 +508,11 @@ function buildAlmanac() {
     <div class="wide2"><div class="sec">${tr('alm.relics')} <small class="cnt" id="relicCnt"></small></div><div class="relics" id="relics"></div></div>
     <div><div class="sec">${tr('alm.sights')}</div><div class="sights" id="sights"></div>
       <div class="sec" style="margin-top:8px">${tr('alm.creatures')}</div><div class="sights" id="creatures"></div><div class="scen" id="sightsNote"></div>
-      <div class="sec" style="margin-top:8px">${tr('wonder.sightings')}</div><div class="sights" id="wondersSeen"></div></div>
+      <div class="sec" style="margin-top:8px">${tr('wonder.sightings')}</div><div class="sights" id="wondersSeen"></div>
+      <div class="sec" style="margin-top:8px">${tr('spec.title')}</div><div class="sights" id="specsSeen"></div></div>
   </section>
   <section class="pane" data-pane="chronicle">
-    <header class="wide chron-head"><h2 class="sec">${tr('alm.chronicleTitle')}</h2><div class="seg" id="daySeg"></div></header>
+    <header class="wide chron-head"><h2 class="sec">${tr('alm.chronicleTitle')}</h2><span class="chron-badge">${tr('ch.windowBadge')}</span></header>
     <div class="chron-side"><h3 class="sec">${tr('ch.record')}</h3><div class="seg" id="chronRange" aria-label="${tr('ch.range')}"></div>
       <p class="scen">${tr('ch.gaps')}</p><div id="tline"></div><div class="event-axis" id="eventAxis"></div><div class="story" id="story"></div></div>
     <div class="chron-side"><div class="phead"><h3 class="sec">${tr('ch.events')}</h3><button class="mini" data-do="bin:all" id="clearBin" hidden>${tr('ch.allEvents')}</button></div><div id="eventLog"></div></div>
@@ -558,7 +610,18 @@ function buildAlmanac() {
     else if (d === 'rpopen') unlockPack(arg);
     else if (d === 'rpsum') summonPack(arg);
     else if (d === 'follow') toggleFollow(true);
-    else if (d === 'day') { chronDay = arg; chronHour = chronBin = null; }
+    else if (d === 'celeb') startCelebration(arg);
+    else if (d === 'spec') startSpectacle(arg);
+    else if (d === 'charm') setSkyCharm(arg);
+    else if (d === 'arrange') { toggleAlmanac(false); toggleArrangeUI(true); return; }
+    else if (d === 'crop') { const [fi, cid] = arg.split('.'); selectCrop(+fi, cid); }
+    else if (d === 'barnUp') upgradeBarn();
+    else if (d === 'fup') buyFarmUpgrade(arg);
+    else if (d === 'adopt') adoptAnimal(arg);
+    else if (d === 'pet') { const a = ensureFarm().animals.find((x) => x.id === +arg); if (a) petAnimal(a); }
+    else if (d === 'acoat') { const a = ensureFarm().animals.find((x) => x.id === +arg); if (a) customizeAnimal(a.id, 'coat', (a.coat || 0) + 1); }
+    else if (d === 'aacc') { const a = ensureFarm().animals.find((x) => x.id === +arg); if (a) { const nx = ANIMAL_ACCS[(ANIMAL_ACCS.indexOf(a.acc || 'none') + 1) % ANIMAL_ACCS.length]; customizeAnimal(a.id, 'acc', nx); } }
+    else if (d === 'arem') customizeAnimal(+arg, 'remove');
     else if (d === 'range') { chronRange = +arg; chronHour = chronBin = null; }
     else if (d === 'bin') { chronBin = arg === 'all' || +arg === chronBin ? null : +arg; chronHour = null; }
     else if (d === 'hour') chronHour = arg === 'all' || +arg === chronHour ? null : +arg;
@@ -576,6 +639,8 @@ function buildAlmanac() {
     else if (d === 'cosprev') { const it = itemOf(arg); if (it) setPreview(it.slot, it.id); }
     else if (d === 'cosbuy') buyCosmetic(arg);
     else if (d === 'coseq') { const it = itemOf(arg); if (it) equipCosmetic(it.slot, it.id); }
+    else if (d === 'coseqset') equipCollection(arg);
+    else if (d === 'cosprevset') previewCollection(arg);
     else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
     else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
     else if (d === 'em') S.banner.e = S.banner.e === arg ? null : arg;
@@ -663,7 +728,7 @@ const costLine = (c) => costHTML(c);
 function updateAlmanacLive() {
   hrOpen(tab === 'hr');
   if (tab === 'hr') updateHR();
-  $('almSub').textContent = tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
+  $('almSub').textContent = (S.realm ? S.realm + ' · ' : '') + tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
   const row = (k, v) => `<div><span>${tr(k)}</span><b>${v}</b></div>`;
   if (tab === 'signals') for (const s of SIGS) {
     let v, txt;
@@ -676,19 +741,106 @@ function updateAlmanacLive() {
   if (tab === 'kingdom') {
     const r = rates();
     setHTML('stats', row('st.waves', S.wave) + row('st.kills', S.stats.kills) + row('st.gold', Math.round(r.gold * 60)) + row('st.wood', Math.round(r.wood * 60))
-      + row('st.stone', Math.round(r.stone * 60)) + row('st.built', S.stats.built || 0) + row('st.relics', `${relicCount()} / 12`) + row('st.fests', S.festN || 0));
+      + row('st.stone', Math.round(r.stone * 60)) + row('st.built', S.stats.built || 0) + row('st.relics', `${relicCount()} / 12`) + row('st.fests', (S.festN || 0) + (S.celeb?.total || 0)));
     const sn = season();
     setHTML('seasonHead', `${tr('season.' + sn)} <small class="cnt">${tr('alm.seasonDay', { n: seasonDay(), m: SEASON_DAYS })}</small>`);
     setHTML('seasonNote', tr('season.' + sn + '.d'));
-    const fest = festActive()
+    const seaFest = S.fest && S.t < S.fest.until;
+    const actCeleb = activeCelebration();
+    const fest = seaFest
       ? `<div class="note"><b>${tr('fest.' + S.fest.season)}</b> · ${tr('alm.festOn', { t: mmss(S.fest.until - S.t) })}</div>`
       : `<div class="sec" style="margin-top:8px">${tr('alm.festival')}</div><div class="scen">${tr('alm.festNote', { name: tr('fest.' + sn) })}</div>
-        <button class="act" data-do="fest" ${festReady() && canAfford(FEST_COST) ? '' : 'disabled'}><div><b>${tr('alm.festHold')}</b><span class="d">${festReady() ? tr('alm.festPerk') : tr('alm.festWait', { t: mmss(S.fest.start + S.dayLen * 3 - S.t) })}</span></div>${costLine(FEST_COST)}</button>`;
+        <button class="act" data-do="fest" ${!festActive() && festReady() && canAfford(FEST_COST) ? '' : 'disabled'}><div><b>${tr('alm.festHold')}</b><span class="d">${actCeleb ? tr('celeb.active', { name: tr('celeb.' + actCeleb.id), t: mmss(actCeleb.until - S.t) }) : festReady() ? tr('alm.festPerk') : tr('alm.festWait', { t: mmss(S.fest.start + S.dayLen * 3 - S.t) })}</span></div>${costLine(FEST_COST)}</button>`;
     setHTML('festBox', fest);
+
+    const cBanner = actCeleb ? `<div class="note" style="margin-bottom:6px">✦ <b>${tr('celeb.active', { name: tr('celeb.' + actCeleb.id), t: mmss(actCeleb.until - S.t) })}</b></div>` : '';
+    const counts = S.celeb?.counts || {};
+    setHTML('celebBox', `${cBanner}<div class="celeb-grid">${CELEBRATIONS.map((c) => {
+      const cost = celebCost(c.id), isOn = actCeleb?.id === c.id, n = counts[c.id] || 0;
+      const aff = !actCeleb && canAfford(cost);
+      return `<div class="celeb-card${isOn ? ' live' : ''}">
+        <div class="celeb-head"><b><i class="celeb-dot" style="background:${c.col}"></i>${tr('celeb.' + c.id)}</b>${n ? `<small class="cnt">${tr('celeb.hosted', { n })}</small>` : ''}</div>
+        <span class="perk">${tr('celeb.' + c.id + '.d')}</span>
+        <span class="celeb-perk">✦ ${tr('celeb.' + c.id + '.perk')}</span>
+        <div class="pfoot">${costLine(cost)}<button class="mini go" data-do="celeb:${c.id}" ${aff ? '' : 'disabled'}>${tr('celeb.host')}</button></div>
+      </div>`;
+    }).join('')}</div>`);
+
+    const actSpec = activeSpectacle();
+    const sBanner = actSpec
+      ? `<div class="note" style="margin-bottom:6px">✦ <b>${tr(`spec.${actSpec.id}.name`)}</b> · ${tr('spec.running')} (${mmss(actSpec.dur - actSpec.t)})</div>`
+      : `<div class="scen" style="margin-bottom:6px">${tr('spec.nextIn', { m: Math.max(1, Math.ceil(nextSpectacleIn() / 60)) })}</div>`;
+    setHTML('specBox', `${sBanner}<div class="spec-grid">${SPECTACLE_KEYS.map((id) => {
+      const sp = SPECTACLES[id], isOn = actSpec?.id === id, aff = !actSpec && canAfford(sp.cost);
+      return `<div class="spec-card${isOn ? ' live' : ''}">
+        <div class="spec-head"><b>${tr(`spec.${id}.name`)}</b><span class="spec-tag">${tr(`spec.${id}.tag`)}</span></div>
+        <span class="perk">${tr(`spec.${id}.desc`)}</span>
+        <div class="pfoot">${costLine(sp.cost)}<button class="mini go" data-do="spec:${id}" ${aff ? '' : 'disabled'}>${isOn ? tr('spec.running') : tr('spec.sponsor')}</button></div>
+      </div>`;
+    }).join('')}</div>`);
+
+    const curCharm = S.skyCharm || 'none';
+    setHTML('charmBox', `<div class="charm-bar seg">${SKY_CHARMS.map((ch) => `<button data-do="charm:${ch.id}" class="${curCharm === ch.id ? 'on' : ''}">${tr('spec.charm.' + ch.id)}</button>`).join('')}</div>`);
+  }
+  if (tab === 'farm') {
+    const f = ensureFarm(), harm = farmHarmony();
+    const harmPill = `<div class="harmony-pill">✦ ${tr('farm.harmony', harm)}</div>`;
+    setHTML('farmCrops', harmPill + [0, 1].map((fi) => `<div style="margin-bottom:8px"><div class="sub2">${tr(fi === 0 ? 'farm.field1' : 'farm.field2')}</div><div class="crop-swatches">${CROPS.map((cr) => {
+      const own = !!f.cropsOwned[cr.id], on = f.crops[fi] === cr.id, aff = own || !cr.cost || canAfford(cr.cost);
+      return `<button class="crop-chip${on ? ' on' : ''}" data-do="crop:${fi}.${cr.id}" ${aff ? '' : 'disabled'} title="${own || !cr.cost ? tr('farm.plant') : tr('farm.unlockCrop')}">
+        <span class="crop-dot" style="background:linear-gradient(135deg,${cr.sw[0]},${cr.sw[1]})"></span>
+        <span>${tr('crop.' + cr.id)}</span>
+        ${on ? `<small>✓</small>` : !own && cr.cost ? costLine(cr.cost) : ''}
+      </button>`;
+    }).join('')}</div></div>`).join(''));
+
+    const bCost = f.barn < 3 ? BARN_COSTS[f.barn] : null;
+    const bSlots = barnSlots(f.barn);
+    const upCards = FARM_UPGRADES.map((up) => {
+      const built = !!f.upgrades[up.id];
+      return `<div class="farm-card${built ? ' done' : ''}">
+        <div class="farm-head"><b>${tr('fup.' + up.id)}</b>${built ? `<span class="pstate done">${tr('fup.built')}</span>` : ''}</div>
+        <span class="perk">${tr('fup.' + up.id + '.d')}</span>
+        ${built ? '' : `<div class="pfoot">${costLine(up.cost)}<button class="mini go" data-do="fup:${up.id}" ${canAfford(up.cost) ? '' : 'disabled'}>${tr('pj.build')}</button></div>`}
+      </div>`;
+    }).join('');
+    setHTML('farmBarn', `<div class="farm-card${f.barn >= 3 ? ' done' : ''}">
+        <div class="farm-head"><b>${f.barn ? tr('farm.barnLv', { n: f.barn }) : tr('farm.barnNone')}</b><small class="cnt">${f.animals.length} / ${bSlots}</small></div>
+        <span class="perk">${tr('farm.barnSub', { n: f.animals.length, max: bSlots })}</span>
+        <div class="pfoot">${bCost ? `${costLine(bCost)}<button class="mini go" data-do="barnUp" ${canAfford(bCost) ? '' : 'disabled'}>${tr('farm.barnUp')}</button>` : `<span class="pstate done">${tr('farm.barnMax')}</span>`}</div>
+      </div><div class="farm-grid">${upCards}</div>`);
+
+    setHTML('farmHerdCnt', `${f.animals.length} / ${bSlots} · ${tr('farm.pets', { n: f.pets || 0 })}`);
+    const canAdopt = f.animals.length < bSlots;
+    const adoptCards = ANIMAL_SPECIES.map((sp) => `<div class="farm-card">
+      <div class="farm-head"><b>${tr('ani.' + sp.id)}</b><span class="coat-sw" style="background:${sp.coats[0]}"></span></div>
+      <div class="pfoot">${costLine(sp.cost)}<button class="mini go" data-do="adopt:${sp.id}" ${canAdopt && canAfford(sp.cost) ? '' : 'disabled'}>${tr('farm.adopt')}</button></div>
+    </div>`).join('');
+    const herdCards = f.animals.map((a) => {
+      const sp = ANIMAL_SPECIES.find((x) => x.id === a.kind) || ANIMAL_SPECIES[0];
+      const coatCol = sp.coats[(a.coat || 0) % sp.coats.length];
+      return `<div class="animal-card">
+        <div class="farm-head"><b>${esc(animalName(a))}</b><span class="spec-tag">${tr('ani.' + a.kind)}</span></div>
+        <div class="animal-meta"><span class="coat-sw" style="background:${coatCol}"></span><span>${tr('farm.acc')}: ${tr('acc.' + (a.acc || 'none'))}</span></div>
+        <div class="animal-acts">
+          <button class="mini go" data-do="pet:${a.id}">♥ ${tr('farm.pet')}</button>
+          <button class="mini" data-do="acoat:${a.id}">${tr('farm.coat')}</button>
+          <button class="mini" data-do="aacc:${a.id}">${tr('farm.acc')}</button>
+          <button class="mini" data-do="arem:${a.id}">${tr('farm.release')}</button>
+        </div>
+      </div>`;
+    }).join('');
+    setHTML('farmHerd', `<div class="farm-grid">${herdCards}</div>
+      ${canAdopt ? `<div class="sub2" style="margin-top:10px">${tr('farm.adopt')}</div><div class="farm-grid">${adoptCards}</div>` : `<div class="scen" style="margin-top:8px">${tr('farm.full')}</div>`}`);
   }
   if (tab === 'projects') {
     setHTML('projHead', S.build ? tr('pj.head.busy', { name: projName(S.build.k, projLvl(S.build.k) + 1), p: Math.floor(100 * S.build.t / S.build.total), t: mmss(S.build.total - S.build.t) }) : tr('pj.head.free'));
-    setHTML('tradeBox', projLvl('market') ? `<span class="scen">${tr('trade.note')}</span>${['wood', 'stone'].map((k) => `<button class="mini go" data-do="trade:${k}" ${S.res.gold >= TRADE[k].gold ? '' : 'disabled'}>${tr('trade.' + k, { n: Math.round(TRADE[k].n * B.trade), g: TRADE[k].gold.toLocaleString() })}</button>`).join('')}` : '');
+    const buyBtns = ['wood', 'stone'].map((k) => `<button class="mini go" data-do="trade:${k}" ${S.res.gold >= TRADE[k].gold ? '' : 'disabled'}>${tr('trade.' + k, { n: Math.round(TRADE[k].n * B.trade), g: TRADE[k].gold.toLocaleString() })}</button>`).join('');
+    const sellBtns = projLvl('market') >= 2 ? ['sellWood', 'sellStone'].map((k) => {
+      const def = TRADE[k], resKey = k === 'sellWood' ? 'wood' : 'stone', need = def[resKey];
+      return `<button class="mini" data-do="trade:${k}" ${(S.res[resKey] || 0) >= need ? '' : 'disabled'}>${tr('trade.' + k, { g: Math.round(def.gold * B.trade).toLocaleString(), n: need })}</button>`;
+    }).join('') : '';
+    setHTML('tradeBox', projLvl('market') ? `<span class="scen">${tr('trade.note')}</span>${buyBtns}${sellBtns}` : '');
     setHTML('pgrid', PROJECTS.map((pj) => {
       const lvl = projLvl(pj.k), max = projMax(pj), c = projCost(pj), building = S.build && S.build.k === pj.k;
       const done = lvl >= max;
@@ -789,6 +941,7 @@ function updateAlmanacLive() {
     setHTML('sights', MOMENT_KEYS.map((k) => chip(k, 's.')).join(''));
     setHTML('creatures', CREATURE_KEYS.map((k) => chip(k, 'cr.')).join(''));
     setHTML('wondersSeen', wonderKeys.map((k) => chip(k, 'wonder.')).join(''));
+    setHTML('specsSeen', SPECTACLE_KEYS.map((k) => seen['spec:' + k] ? `<span class="got">✦ ${tr('spec.' + k + '.name')}</span>` : `<span>${tr('s.unknown')}</span>`).join(''));
     const all = MOMENT_KEYS.concat(CREATURE_KEYS);
     setHTML('sightsNote', tr('alm.sightsNote', { n: all.filter((k) => seen[k]).length, m: all.length }));
   }
@@ -846,29 +999,21 @@ function updateAlmanacLive() {
     }).join(''));
   }
   if (tab === 'chronicle') {
-    const days = dayList(), today = dayKey();
-    if (!days.includes(today)) days.unshift(today);
-    days.length = Math.min(days.length, 7);
-    if (!chronDay || !days.includes(chronDay)) { chronDay = today; chronHour = chronBin = null; }
-    const prev = new Date(); prev.setDate(prev.getDate() - 1);
-    const label = (k) => k === today ? tr('ch.today') : k === dayKey(prev) ? tr('ch.yesterday') : new Date(k + 'T12:00').toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', { weekday: 'short', day: 'numeric', month: 'short' });
-    setHTML('daySeg', days.map((k) => `<button data-do="day:${k}" aria-pressed="${k === chronDay}" class="${k === chronDay ? 'on' : ''}">${label(k)}</button>`).join(''));
-    setHTML('chronRange', chronRanges.map(([min, max], i) => `<button data-do="range:${i}" aria-pressed="${i === chronRange}" class="${i === chronRange ? 'on' : ''}">${i ? clock(min) + '–' + clock(max) : tr('ch.full')}</button>`).join(''));
-    const tk = chronDay + ':' + chronRange + ':' + Math.floor(Date.now() / 15000);
+    const win = chronRanges[chronRange] || 300;
+    setHTML('chronRange', chronRanges.map((min, i) => `<button data-do="range:${i}" aria-pressed="${i === chronRange}" class="${i === chronRange ? 'on' : ''}">${tr('ch.win.' + min)}</button>`).join(''));
+    const tk = win + ':' + Math.floor(Date.now() / 15000);
     if ($('tline')._k !== tk) {
       $('tline')._k = tk;
-      setHTML('tline', timelineSVG(chronDay, chronRanges[chronRange]));
-      setHTML('story', story(chronDay).lines.map((l) => `<p>${esc(l)}</p>`).join(''));
+      setHTML('tline', timelineSVG(win));
+      setHTML('story', story(win).lines.map((l) => `<p>${esc(l)}</p>`).join(''));
     }
-    const log = $('eventLog'), entries = ledger.days[chronDay]?.ev;
-    const logKey = [chronDay, chronRange, chronHour, chronBin].join(':');
+    const log = $('eventLog'), entries = ledger.ev;
+    const logKey = [win, chronHour, chronBin, Math.floor(Date.now() / 15000)].join(':');
     if (log._k !== logKey || log._last !== entries?.at(-1)) {
       log._k = logKey; log._last = entries?.at(-1);
-      const range = chronRanges[chronRange], size = (range[1] - range[0]) / 6;
-      const filtered = chronBin == null ? range : [range[0] + chronBin * size, range[0] + (chronBin + 1) * size];
-      setHTML('eventAxis', eventMarkers(chronDay, range, chronBin));
+      setHTML('eventAxis', eventMarkers(win, chronBin));
       $('clearBin').hidden = chronBin == null;
-      setHTML('eventLog', chronicleEvents(chronDay, filtered, chronHour));
+      setHTML('eventLog', chronicleEvents(win, chronBin, chronHour));
     }
   }
   if (tab === 'atelier') {
@@ -877,17 +1022,23 @@ function updateAlmanacLive() {
       + `<button data-do="cosgrp:collections" class="${atelierGrp === 'collections' ? 'on' : ''}">${tr('cos.grp.collections')}</button>`;
     setHTML('atGrps', grpBtns);
     if (atelierGrp === 'collections') {
-      setHTML('atSlots', '');
-      $('atSlots').style.display = 'none';
+      setHTML('atSlots', `<span class="splendor-pill">✦ ${tr('cos.splendor', { n: B.splendorPct || 0, c: completedCollectionCount() })}</span>`);
+      $('atSlots').style.display = '';
       setHTML('atGrid', COLLECTIONS.map((col) => {
         const pr = collectionProgress(col);
         const chips = col.items.map((k) => {
           const it = itemOf(k), ow = isOwned(k), eq = it && equipped(it.slot) === it.id;
           return `<span class="at-chip ${ow ? 'ow' : ''} ${eq ? 'eq' : ''}">${renderCosmeticThumb(it)}<span>${tr('cos.' + k)}</span></span>`;
         }).join('');
+        const pct = Math.round((100 * pr.have) / Math.max(1, pr.total));
         return `<div class="pcard at-col ${pr.done ? 'done' : ''}" style="border-top:3px solid ${col.tint}">
           <div class="phead"><b>${tr('cos.col.' + col.id)}</b><span class="badge">${pr.done ? tr('cos.colDone') : tr('cos.colProg', pr)}</span></div>
           <div class="at-chips">${chips}</div>
+          <div class="at-col-acts">
+            <button class="mini" data-do="cosprevset:${col.id}">${tr('cos.preview')}</button>
+            ${pr.done ? `<button class="mini go" data-do="coseqset:${col.id}">${tr('cos.equipSet')}</button>` : ''}
+          </div>
+          <i class="pbar" style="width:${pct}%;background:${col.tint}"></i>
         </div>`;
       }).join(''));
     } else {
@@ -980,7 +1131,118 @@ export function isAlmanacOpen() { return almanacOpen; }
 export function toggleLensUI() { setLens(!lens.on); updateHUD(); }
 export function showTab(k) { if (!TABS.includes(k)) return; tab = k; if (almanacOpen) { refreshAlmanac(); updateAlmanacLive(); } }
 export function showToday() {
-  chronDay = dayKey(); chronRange = 0; chronHour = chronBin = null;
+  chronRange = 0; chronHour = chronBin = null;
   showTab('chronicle');
   toggleAlmanac(true);
+}
+
+// ------------------------------------------------------------------ Arrange Mode floating toolbar
+export function syncArrangeUI() {
+  const on = isArranging();
+  const btn = $('arrangeBtn');
+  if (btn) {
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on);
+  }
+  const bar = $('arrangeBar');
+  if (!bar) return;
+  bar.hidden = !on;
+  if (!on) return;
+  const lay = ensureLayout();
+  const curTool = arrangeTool();
+  const propsCount = lay.props.length;
+  const roadBtns = ROAD_STYLES.map((st) => `<button data-arr="road:${st}" class="${lay.roadStyle === st ? 'on' : ''}">${tr('lay.road.' + st)}</button>`).join('');
+  const propBtns = PLACEABLE_PROPS.map((pr) => {
+    const active = curTool === 'place:' + pr.id;
+    const costTxt = ['gold', 'wood', 'stone'].filter((k) => pr.cost[k]).map((k) => `${pr.cost[k]}${k[0].toUpperCase()}`).join(' ');
+    return `<button data-arr="tool:place:${pr.id}" class="${active ? 'on' : ''}" ${propsCount >= MAX_PROPS || !canAfford(pr.cost) ? 'disabled' : ''} title="${esc(costTxt)}">${tr('prop.' + pr.id)}</button>`;
+  }).join('');
+  bar.innerHTML = `<div class="ab-row">
+      <span class="ab-grp">
+        <button data-arr="tool:move" class="${curTool === 'move' ? 'on' : ''}">${tr('lay.move')}</button>
+        <button data-arr="tool:erase" class="${curTool === 'erase' ? 'on' : ''}">${tr('lay.erase')}</button>
+      </span><i class="ab-sep"></i>
+      <span class="ab-grp"><span class="ab-lbl">${tr('lay.road')}</span>${roadBtns}</span><i class="ab-sep"></i>
+      <span class="ab-grp">
+        <span class="ab-lbl">${propsCount}/${MAX_PROPS}</span>
+        <button data-arr="undo" ${canUndo() ? '' : 'disabled'}>${tr('lay.undo')}</button>
+        <button data-arr="reset">${tr('lay.reset')}</button>
+        <button class="done" data-arr="done">${tr('lay.done')}</button>
+      </span>
+    </div>
+    <div class="ab-row"><span class="ab-grp">${propBtns}</span></div>`;
+  if (!bar._bound) {
+    bar._bound = true;
+    bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-arr]');
+      if (!b || b.disabled) return;
+      const val = b.dataset.arr;
+      if (val === 'done') toggleArrangeUI(false);
+      else if (val === 'undo') undoLayout();
+      else if (val === 'reset') resetLayout();
+      else if (val.startsWith('road:')) setRoadStyle(val.slice(5));
+      else if (val.startsWith('tool:')) setArrangeTool(val.slice(5));
+      syncArrangeUI();
+    });
+  }
+}
+
+export function toggleArrangeUI(force) {
+  const next = force ?? !isArranging();
+  setArranging(next);
+  if (next) {
+    closeCard();
+    if (isFocused()) { setFocusSpot(null); syncFocusUI(); }
+  }
+  syncArrangeUI();
+}
+
+// ------------------------------------------------------------------ Point-Focus inspection bar
+export function syncFocusUI() {
+  const on = isFocused();
+  const id = activeFocusId();
+  const btn = $('focusBtn');
+  if (btn) {
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on);
+  }
+  const bar = $('focusBar');
+  if (!bar) return;
+  bar.hidden = !on;
+  if (!on) return;
+  const sp = FOCUS_SPOTS.find((s) => s.id === id) || FOCUS_SPOTS[0];
+  const pills = FOCUS_SPOTS.map((s) => `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}">${tr(s.labelKey)}</button>`).join('');
+  bar.innerHTML = `<div class="fb-row">
+      <button data-foc="prev" title="${esc(tr('focus.prev'))}">◀</button>
+      ${pills}
+      <button data-foc="next" title="${esc(tr('focus.next'))}">▶</button>
+      <button class="fb-close" data-foc="close">${tr('focus.close')}</button>
+    </div>
+    <div class="fb-desc">${esc(tr(sp.descKey))}</div>`;
+  if (!bar._bound) {
+    bar._bound = true;
+    bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-foc]');
+      if (!b) return;
+      const val = b.dataset.foc;
+      if (val === 'close') setFocusSpot(null);
+      else if (val === 'prev') cycleFocusSpot(-1);
+      else if (val === 'next') cycleFocusSpot(1);
+      else if (val.startsWith('spot:')) setFocusSpot(val.slice(5));
+      syncFocusUI();
+    });
+  }
+}
+
+export function toggleFocusUI(arg) {
+  if (typeof arg === 'string') setFocusSpot(arg);
+  else if (typeof arg === 'boolean') setFocusSpot(arg ? (activeFocusId() || 'pond') : null);
+  else toggleFocusSpot();
+  if (isFocused()) {
+    closeCard();
+    if (isArranging()) { setArranging(false); syncArrangeUI(); }
+  }
+  syncFocusUI();
 }

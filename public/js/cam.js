@@ -49,10 +49,14 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false) {
   }
 }
 
-// The crossing runs in front of the combat lane, past the keep in overhead view.
+// The crossing runs along an elevated foreground terrace / cliffside promenade.
 export function foregroundY(u) {
-  const verge = cam.view === 'top' ? (cam.H - cam.baseY) * 0.47 : cam.H * 0.11;
-  return cam.H - verge * (1.04 + 0.18 * Math.sin(u * 9 - 0.8) + 0.12 * Math.cos(u * 17));
+  if (cam.view === 'top') {
+    const verge = Math.max(24, (cam.H - cam.baseY) * 0.52);
+    return cam.H - verge * (1.02 + 0.045 * Math.sin(u * 4.5 - 0.4));
+  }
+  const verge = cam.H * (cam.showcase ? 0.115 : 0.125);
+  return cam.H - verge * (1.02 + 0.055 * Math.sin(u * 5.2 - 0.5) + 0.03 * Math.cos(u * 10.5));
 }
 
 export function visibleSpan() {
@@ -92,6 +96,18 @@ export function P(x, z, y = 0) {
   return out;
 }
 export function Pc(x, z, y = 0) { const p = P(x, z, y); return [p[0], p[1]]; }
+
+export function screenToWorld(sx, sy) {
+  if (cam.view === 'side') {
+    const x = cam.camX + (sx - cam.sx - cam.W / 2) / Math.max(0.01, cam.k);
+    const z = (cam.groundY + cam.sy - sy) / Math.max(0.01, cam.k * cam.depthF);
+    return [x, z];
+  }
+  const zz = ((sx - cam.sx - cam.W / 2) / Math.max(0.01, cam.kz)) * (cam.mirror ? -1 : 1);
+  const z = TOP_Z_CENTER + zz;
+  const x = (cam.baseY + cam.sy - sy) / Math.max(0.01, cam.k);
+  return [x, z];
+}
 
 // sort key: draw far things first
 export function depthKey(x, z) {

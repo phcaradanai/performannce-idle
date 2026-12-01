@@ -1,8 +1,8 @@
 // Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
 // for day/night, additive lights, weather, then readable overlays on top.
 import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY, topShoreZ, TOP_Z_MIN, TOP_Z_MAX } from './cam.js';
-export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; }
-import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, groveSpot, coreZ } from './world.js';
+export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; terraceKey = ''; }
+import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { t as tr, nameOf } from './i18n.js';
@@ -15,13 +15,18 @@ import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
 import { drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
-import { collectCommissions, drawCameo, drawWonders, wonderOnGlass } from './wonders.js';
+import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
 import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
+import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
+import { collectPasture } from './pasture.js';
+import { collectLayoutProps, drawArrangeOverlay, layoutVersion } from './layout.js';
+import { drawSpectacles } from './spectacles.js';
+import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen } from './focus.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -233,56 +238,290 @@ function drawHills(ctx) {
   Rf.drawProvince(ctx, cam.W, hy, true);
 }
 
-// ------------------------------------------------------------------ ground
-function paintVerge(g) {
-  const r = mulberry(91), W = cam.W, top = cam.view === 'top', loc = Rf.location();
-  const half = clamp(cam.ks * 0.45, 4, 13);
-  const step = Math.max(6, W / 140);
-  // in top view, keep the grassy verge path and foreground clumps on dry land, clear of coast water
+// ------------------------------------------------------------------ elevated foreground promenade / terrace
+let terrace = null, terraceKey = '', terraceTop = 0;
+
+function paintEventTerrace(g) {
+  const r = mulberry(91), W = cam.W, H = cam.H, top = cam.view === 'top', loc = Rf.location(), wc = isWatercolor();
+  const half = top ? clamp((H - cam.baseY) * 0.24, 7, 13) : clamp(cam.ks * 0.62, 6, 15);
+  const deckBack = half * 0.88;
+  const deckFront = half * 0.72;
+  const curbH = Math.max(2.2, half * 0.28);
+  const ledgeH = Math.max(2.4, half * 0.3);
+  const step = Math.max(5, W / 120);
+
   let xMin = 0, xMax = W;
   if (top && loc !== 'vale') {
-    const shoreX = P(0, topShoreZ(0) - (loc === 'coast' ? 0.5 : 0.15), 0)[0];
+    const shoreX = P(0, topShoreZ(0) - (loc === 'coast' ? 0.45 : 0.12), 0)[0];
     if (cam.mirror) xMin = clamp(shoreX, 0, W);
     else xMax = clamp(shoreX, 0, W);
   }
-  if (xMax - xMin < 12) return;
+  if (xMax - xMin < 14) return H;
+
+  const fyAt = (x) => foregroundY(clamp(x / Math.max(1, W), 0, 1));
+  // Biome-harmonized stonework palette
+  const stoneBase = loc === 'dune' ? mixHex(PAL.road, '#dfc296', 0.52)
+    : loc === 'tundra' ? mixHex(PAL.stone, '#d8e3ee', 0.45)
+      : loc === 'coast' ? mixHex(PAL.stone, PAL.road, 0.45)
+        : mixHex(PAL.stone, PAL.road, 0.36);
+  const deckTopCol = tint(stoneBase, 0.16);
+  const deckBotCol = shade(stoneBase, 0.08);
+  const copingCol = tint(stoneBase, 0.28);
+  const wallTopCol = shade(stoneBase, 0.26);
+  const wallBotCol = shade(mixHex(stoneBase, PAL.ink, 0.25), 0.38);
+
+  const traceY = (xs, fn) => xs.forEach((x, i) => {
+    const y = fn(x);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  const xs = [];
+  for (let x = xMin - step; x <= xMax + step; x += step) xs.push(x);
+  const xsRev = [...xs].reverse();
+
+  let minTopY = H;
+  for (const x of xs) minTopY = Math.min(minTopY, fyAt(x) - deckBack - curbH - half * 1.4);
+
   g.save();
   if (top && loc !== 'vale') {
     g.beginPath();
-    g.rect(xMin, 0, xMax - xMin, cam.H);
+    g.rect(xMin - 2, 0, xMax - xMin + 4, H);
     g.clip();
   }
+
+  // 1) Valley depth shadow behind/below the elevated back parapet so the road reads clearly lifted above the kingdom
   g.beginPath();
-  for (let x = xMin - step; x <= xMax + step; x += step) {
-    g.lineTo(x, foregroundY(x / W) - half * (0.72 + noise1(x * 0.025, 18) * 0.26));
-  }
-  for (let x = xMax + step; x >= xMin - step; x -= step) {
-    g.lineTo(x, foregroundY(x / W) + half * (0.83 + noise1(x * 0.032, 20) * 0.23));
-  }
+  traceY(xs, (x) => fyAt(x) - deckBack - curbH - half * 1.35);
+  traceY(xsRev, (x) => fyAt(x) - deckBack + 1);
   g.closePath();
-  g.strokeStyle = alpha(PAL.grass3, 0.44); g.lineWidth = 2; g.stroke();
-  g.fillStyle = alpha(mixHex(PAL.road, PAL.grass2, 0.34), 0.67); g.fill();
-  for (let i = 0; i < Math.ceil((xMax - xMin) / 3); i++) {
-    const x = xMin + r() * (xMax - xMin), y = foregroundY(x / W) + (r() - 0.5) * half;
-    g.fillStyle = alpha(r() < 0.57 ? PAL.road2 : PAL.cream, 0.2 + r() * 0.35);
-    g.fillRect(x, y, 0.6 + r() * 2.2, 0.7 + r() * 0.75);
-  }
-  // Broken clumps along the verge give the crossing a readable near edge.
-  for (let i = 0; i < (xMax - xMin) / 24; i++) {
-    const x = xMin + r() * (xMax - xMin), side = r() < 0.38 ? -1 : 1;
-    const y = foregroundY(x / W) + side * half * (0.9 + r() * 0.65);
-    const h = half * (0.55 + r() * 1.05), lean = (r() - 0.38) * h;
-    g.fillStyle = i % 3 ? PAL.grass3 : PAL.moss;
-    g.beginPath(); g.moveTo(x - h * 0.22, y); g.quadraticCurveTo(x - h * 0.5, y - h * 0.6, x + lean, y - h);
-    g.quadraticCurveTo(x - h * 0.05, y - h * 0.25, x + h * 0.2, y);
-    g.quadraticCurveTo(x + h * 0.22, y - h * 0.55, x + h * 0.83, y - h * 0.65);
-    g.lineTo(x + h * 0.35, y); g.closePath(); g.fill();
-    if (i % 4 === 0 && y < cam.H - 2) {
+  const midFy = fyAt((xMin + xMax) / 2);
+  const dropG = g.createLinearGradient(0, midFy - deckBack - curbH - half * 1.35, 0, midFy - deckBack + 1);
+  dropG.addColorStop(0, alpha(PAL.ink, 0));
+  dropG.addColorStop(0.65, alpha(PAL.ink, 0.14));
+  dropG.addColorStop(1, alpha(PAL.ink, 0.32));
+  g.fillStyle = dropG;
+  g.fill();
+
+  // Soft cliffside foliage / mossy rock outcrops tucked under the back retaining edge
+  const backTuftCount = Math.max(4, Math.floor((xMax - xMin) / (top ? 36 : 42)));
+  for (let i = 0; i < backTuftCount; i++) {
+    const x = xMin + (i + 0.35 + r() * 0.45) * ((xMax - xMin) / backTuftCount);
+    const y = fyAt(x) - deckBack - curbH * 0.5;
+    const rad = half * (0.38 + r() * 0.45);
+    g.fillStyle = alpha(i % 2 ? PAL.grass3 : PAL.moss, 0.72);
+    g.beginPath();
+    g.ellipse(x, y, rad * 1.4, rad * 0.58, 0, 0, TAU);
+    g.fill();
+    if (i % 3 === 0) {
       g.fillStyle = [PAL.cream, PAL.blossom, PAL.wheatHead][i % 3];
-      g.beginPath(); g.arc(x + lean, y - h, Math.max(1, half * 0.17), 0, TAU); g.fill();
+      g.beginPath();
+      g.arc(x + (r() - 0.5) * rad, y - rad * 0.35, Math.max(1.1, half * 0.13), 0, TAU);
+      g.fill();
     }
   }
+
+  // 2) Cliff / stone retaining wall below the front overhanging cornice (fy + deckFront .. H)
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) + deckFront);
+  g.lineTo(xMax + step, H + 2);
+  g.lineTo(xMin - step, H + 2);
+  g.closePath();
+  const wallG = g.createLinearGradient(0, midFy + deckFront, 0, H);
+  wallG.addColorStop(0, wallTopCol);
+  wallG.addColorStop(0.55, wallBotCol);
+  wallG.addColorStop(1, shade(wallBotCol, 0.22));
+  g.fillStyle = wallG;
+  g.fill();
+
+  // Dressed ashlar masonry courses & subtle recessed viaduct arch shadows inside the retaining wall
+  g.save();
+  g.clip();
+  const wallSpan = Math.max(8, H - (midFy + deckFront));
+  const rowH = clamp(half * 0.58, 4.5, 9.5);
+  const blockW = clamp(half * 1.6, 14, 28);
+  const archSpan = clamp(half * 4.4, 38, 72);
+  for (let x = xMin + archSpan * 0.5; x < xMax; x += archSpan) {
+    const ay = fyAt(x) + deckFront + ledgeH + wallSpan * 0.28;
+    const ar = Math.min(archSpan * 0.28, wallSpan * 0.65);
+    if (ar > 4) {
+      g.fillStyle = alpha(PAL.ink, 0.2);
+      g.beginPath();
+      g.arc(x, H + 2, ar, Math.PI, 0);
+      g.fill();
+      g.strokeStyle = alpha(PAL.cream, 0.12);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(x, H + 2, ar + 1.5, Math.PI * 1.05, -0.05);
+      g.stroke();
+    }
+  }
+  g.strokeStyle = alpha(PAL.ink, wc ? 0.2 : 0.24);
+  g.lineWidth = 0.9;
+  for (let row = 0; row < 4; row++) {
+    const offY = ledgeH + row * rowH;
+    g.beginPath();
+    traceY(xs, (x) => fyAt(x) + deckFront + offY);
+    g.stroke();
+    const xShift = (row % 2) * (blockW * 0.5);
+    for (let x = xMin + xShift; x < xMax; x += blockW) {
+      const y0 = fyAt(x) + deckFront + offY;
+      g.beginPath();
+      g.moveTo(x, y0);
+      g.lineTo(x, y0 + rowH);
+      g.stroke();
+    }
+  }
+  // Deep cast shadow directly beneath the front cornice lip
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) + deckFront);
+  traceY(xsRev, (x) => fyAt(x) + deckFront + ledgeH + Math.max(3, half * 0.38));
+  g.closePath();
+  const lipShG = g.createLinearGradient(0, midFy + deckFront, 0, midFy + deckFront + ledgeH + half * 0.38);
+  lipShG.addColorStop(0, alpha(PAL.ink, 0.42));
+  lipShG.addColorStop(1, alpha(PAL.ink, 0));
+  g.fillStyle = lipShG;
+  g.fill();
   g.restore();
+
+  // 3) Elevated flagstone promenade deck (fy - deckBack .. fy + deckFront)
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) - deckBack);
+  traceY(xsRev, (x) => fyAt(x) + deckFront);
+  g.closePath();
+  const deckG = g.createLinearGradient(0, midFy - deckBack, 0, midFy + deckFront);
+  deckG.addColorStop(0, deckTopCol);
+  deckG.addColorStop(1, deckBotCol);
+  g.fillStyle = deckG;
+  g.fill();
+
+  g.save();
+  g.clip();
+  // Watercolor stone pigment variation washes
+  if (wc) {
+    const washCount = Math.max(6, Math.ceil((xMax - xMin) / 48));
+    for (let i = 0; i < washCount; i++) {
+      const wx = xMin + r() * (xMax - xMin), wy = fyAt(wx) + (r() - 0.5) * half * 0.8;
+      g.fillStyle = alpha(i % 2 ? copingCol : wallTopCol, 0.14);
+      g.beginPath();
+      g.ellipse(wx, wy, half * (1.5 + r() * 1.8), half * 0.5, 0, 0, TAU);
+      g.fill();
+    }
+  }
+  // Subtle perspective flagstone joints & pebbles on the walkway
+  const slabW = clamp(half * 1.45, 12, 24);
+  g.strokeStyle = alpha(PAL.ink, 0.14);
+  g.lineWidth = 0.85;
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) - deckBack * 0.12);
+  g.stroke();
+  for (let x = xMin + slabW * 0.5; x < xMax; x += slabW) {
+    const cy = fyAt(x);
+    g.beginPath();
+    g.moveTo(x - slabW * 0.08, cy - deckBack);
+    g.lineTo(x + slabW * 0.08, cy + deckFront);
+    g.stroke();
+  }
+  for (let i = 0; i < Math.ceil((xMax - xMin) / 9); i++) {
+    const px = xMin + r() * (xMax - xMin);
+    const py = fyAt(px) + (r() - 0.5) * half * 1.1;
+    g.fillStyle = alpha(r() < 0.55 ? PAL.cream : PAL.road2, 0.16 + r() * 0.22);
+    g.fillRect(px, py, 1 + r() * 2, 0.9);
+  }
+  g.restore();
+
+  // 4) Overhanging front cornice lip + bright stone top highlight
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) + deckFront - 0.6);
+  traceY(xsRev, (x) => fyAt(x) + deckFront + ledgeH);
+  g.closePath();
+  g.fillStyle = shade(copingCol, 0.06);
+  g.fill();
+  g.strokeStyle = alpha(PAL.ink, 0.26);
+  g.lineWidth = 1;
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) + deckFront + ledgeH);
+  g.stroke();
+  g.strokeStyle = alpha(PAL.cream, 0.45);
+  g.lineWidth = 1;
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) + deckFront - 0.6);
+  g.stroke();
+
+  // 5) Raised back stone parapet curb + carved miniature stone/harbor bollards
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) - deckBack - curbH);
+  traceY(xsRev, (x) => fyAt(x) - deckBack);
+  g.closePath();
+  g.fillStyle = copingCol;
+  g.fill();
+  g.strokeStyle = alpha(PAL.cream, 0.58);
+  g.lineWidth = 1;
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) - deckBack - curbH);
+  g.stroke();
+  g.strokeStyle = alpha(PAL.ink, 0.22);
+  g.beginPath();
+  traceY(xs, (x) => fyAt(x) - deckBack);
+  g.stroke();
+
+  // Spaced miniature bollards (coastal piers have rope swags; stone/tundra/dune have carved posts)
+  const bollardStep = clamp(half * 7.5, 58, 118);
+  const bW = Math.max(2.6, half * 0.26);
+  const bH = Math.max(4.5, half * 0.54);
+  let prevB = null;
+  for (let x = xMin + bollardStep * 0.45; x <= xMax - bollardStep * 0.35; x += bollardStep) {
+    const by = fyAt(x) - deckBack - curbH * 0.7;
+    if (loc === 'coast' && prevB) {
+      g.strokeStyle = alpha(PAL.wood2, 0.68);
+      g.lineWidth = Math.max(1, half * 0.09);
+      g.beginPath();
+      g.moveTo(prevB[0], prevB[1] - bH * 0.65);
+      g.quadraticCurveTo((prevB[0] + x) / 2, (prevB[1] + by) / 2 - bH * 0.15, x, by - bH * 0.65);
+      g.stroke();
+    }
+    g.fillStyle = alpha(PAL.ink, 0.2);
+    g.fillRect(x - bW * 0.55, by - bH + 1, bW * 1.35, bH);
+    g.fillStyle = loc === 'coast' ? PAL.wood : tint(copingCol, 0.1);
+    g.beginPath();
+    g.roundRect(x - bW * 0.5, by - bH, bW, bH, bW * 0.35);
+    g.fill();
+    g.strokeStyle = alpha(PAL.ink, 0.32);
+    g.lineWidth = 0.85;
+    g.stroke();
+    g.fillStyle = loc === 'tundra' ? '#f6fafd' : alpha(PAL.cream, 0.75);
+    g.fillRect(x - bW * 0.45, by - bH, bW * 0.9, Math.max(1.2, bH * 0.22));
+    prevB = [x, by];
+  }
+
+  // Shore pierhead cap in vertical top view on coastal/dune/tundra biomes
+  if (top && loc !== 'vale') {
+    const capX = cam.mirror ? xMin + 2 : xMax - 2;
+    const capY = fyAt(capX);
+    g.fillStyle = copingCol;
+    g.strokeStyle = alpha(PAL.ink, 0.32);
+    g.lineWidth = 1.1;
+    g.beginPath();
+    g.roundRect(capX - bW * 1.1, capY - deckBack - curbH - 2, bW * 2.2, deckBack + deckFront + curbH + ledgeH + 2, 2.5);
+    g.fill();
+    g.stroke();
+  }
+
+  g.restore();
+  return minTopY;
+}
+
+function drawEventTerrace(ctx) {
+  const key = groundKey + '|' + equipped('road') + '|' + (cam.showcase ? 's' : 'd');
+  if (key !== terraceKey) {
+    terraceKey = key;
+    terrace = terrace || document.createElement('canvas');
+    terrace.width = Math.round(cam.W * cam.dpr);
+    terrace.height = Math.round(cam.H * cam.dpr);
+    const tg = terrace.getContext('2d');
+    tg.setTransform(terrace.width / cam.W, 0, 0, terrace.height / cam.H, 0, 0);
+    tg.clearRect(0, 0, cam.W, cam.H);
+    terraceTop = paintEventTerrace(tg);
+  }
+  blitRows(ctx, terrace, terraceTop);
 }
 
 function buildGroundTex() {
@@ -402,7 +641,6 @@ function buildGroundTex() {
       g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
     }
   }
-  paintVerge(g);
 }
 
 let backdrop = null, backdropKey = '';
@@ -477,7 +715,7 @@ function drawCompanionLayer(ctx, t, night) {
 }
 function drawForeground(ctx) {
   if (cam.showcase || cam.view !== 'side') return;
-  const key = groundKey + '|' + cam.camX.toFixed(1) + '|' + equipped('tree') + ':' + equipped('flower');
+  const key = groundKey + '|' + cam.camX.toFixed(1) + '|' + equipped('tree') + ':' + equipped('flower') + ':' + layoutVersion();
   if (key !== foreKey) {
     foreKey = key;
     fore = fore || document.createElement('canvas');
@@ -493,7 +731,7 @@ function drawForeground(ctx) {
 function drawBackdrop(ctx) {
   // showcase pans constantly: draw live; strips: cache the static ground once
   if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); return; }
-  const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '') + '|' + equipped('tree') + ':' + equipped('flower') + ':' + equipped('road');
+  const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '') + '|' + equipped('tree') + ':' + equipped('flower') + ':' + equipped('road') + ':' + layoutVersion();
   if (key !== backdropKey) {
     backdropKey = key;
     backdrop = backdrop || document.createElement('canvas');
@@ -530,7 +768,8 @@ function drawRoad(ctx) {
           : rd === 'mosaic' ? mixHex(PAL.road, '#e7c9a4', 0.5)
             : rd === 'moonstone' ? mixHex(PAL.stone, '#cfd8ef', 0.55)
               : rd === 'goldDust' ? mixHex(PAL.road, '#efd6a0', 0.55)
-                : PAL.road;
+                : rd === 'starpath' ? mixHex('#5b648f', PAL.stone, 0.35)
+                  : PAL.road;
   ctx.fillStyle = roadCol; ctx.fill();
   // seen from above, the road keeps a crisp darker edge so it never melts into pale ground
   if (cam.view === 'top') { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.38); ctx.lineWidth = 1.8; }
@@ -562,7 +801,7 @@ function drawRoad(ctx) {
       ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.4, cam.ks * 0.11), Math.max(0.9, cam.ks * 0.06), i, 0, TAU); ctx.fill();
     }
   }
-  if (rd === 'mosaic' || rd === 'moonstone' || rd === 'goldDust') {
+  if (rd === 'mosaic' || rd === 'moonstone' || rd === 'goldDust' || rd === 'starpath') {
     ctx.save(); groundPoly(ctx, poly); ctx.clip();
     const tiles = ['#6aa6b0', '#e49bb0', '#f2e2c4', '#d1a05a'];
     for (let x = 4; x < 95; x += rd === 'moonstone' ? 2.2 : rd === 'mosaic' ? 0.9 : 1.1) {
@@ -574,6 +813,9 @@ function drawRoad(ctx) {
         } else if (rd === 'moonstone') {
           ctx.fillStyle = alpha(mixHex('#dde6fb', '#aebfe6', k / 4), 0.8); ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(3, cam.ks * 0.62), Math.max(1.6, cam.ks * 0.24), 0, 0, TAU); ctx.fill();
           ctx.strokeStyle = alpha('#8fa2cf', 0.6); ctx.lineWidth = 1; ctx.stroke();
+        } else if (rd === 'starpath') {
+          ctx.fillStyle = alpha(k === 0 ? '#fff0a8' : '#b7c4eb', k === 0 ? 0.9 : 0.45);
+          ctx.beginPath(); ctx.arc(q[0], q[1], k === 0 ? 1.8 : 1.1, 0, TAU); ctx.fill();
         } else {
           ctx.fillStyle = alpha(k % 2 ? '#fff0b8' : '#d1a05a', 0.7); ctx.fillRect(q[0], q[1], 1.4 + (k % 3) * 0.5, 1.2);
         }
@@ -624,47 +866,101 @@ function drawRoad(ctx) {
   // (the mine rail is drawn live with the disk reading, in vitals.js)
 }
 
-function drawField(ctx, f, t) {
+function drawField(ctx, f, t, crop = 'wheat') {
   const poly = [[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]];
   groundPoly(ctx, poly);
   ctx.fillStyle = mixHex(PAL.dirt, PAL.grass2, 0.25); ctx.fill();
   ctx.strokeStyle = alpha(PAL.wood2, 0.5); ctx.lineWidth = 1; ctx.stroke();
   const wind = S.weather.wind;
   const rows = 6;
+  const stemColA = crop === 'wheat' ? PAL.wheat : crop === 'pumpkin' || crop === 'berry' ? PAL.moss : PAL.sage;
+  const stemColB = crop === 'wheat' ? PAL.wheat2 : PAL.grass3;
+  const headCol = crop === 'lavender' ? PAL.lavender
+    : crop === 'sunflower' ? PAL.gold
+      : crop === 'pumpkin' ? PAL.ember
+        : crop === 'berry' ? PAL.rose
+          : crop === 'tulip' ? PAL.coral
+            : PAL.wheatHead;
+
   for (let r = 0; r < rows; r++) {
     const z = lerp(f.z1 + 0.25, f.z0 - 0.25, r / (rows - 1));
     ctx.beginPath();
-    for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.28) {
+    for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += crop === 'pumpkin' ? 0.65 : 0.28) {
       const p = P(x, z, 0);
-      const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
+      const h = cam.ks * (cam.view === 'side' ? (crop === 'pumpkin' ? 0.35 : 0.75) : 0.55);
       const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
       ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + sway, p[1] - h);
     }
-    ctx.strokeStyle = r % 2 ? PAL.wheat : PAL.wheat2;
+    ctx.strokeStyle = r % 2 ? stemColA : stemColB;
     ctx.lineCap = 'butt';
     ctx.lineWidth = Math.max(1, cam.ks * 0.07); ctx.stroke();
-    // grain heads
-    ctx.fillStyle = PAL.wheatHead;
+    // crop heads / blossoms / pumpkins
     ctx.beginPath();
-    for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += 0.56) {
+    const stepX = crop === 'pumpkin' ? 0.95 : crop === 'sunflower' ? 0.72 : 0.56;
+    for (let x = f.x0 + 0.25; x < f.x1 - 0.15; x += stepX) {
       const p = P(x, z, 0);
-      const h = cam.ks * (cam.view === 'side' ? 0.75 : 0.55);
+      const h = cam.ks * (cam.view === 'side' ? (crop === 'pumpkin' ? 0.12 : 0.75) : 0.55);
       const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
-      ctx.rect(p[0] + sway - 1, p[1] - h - 1.5, 2, 3);
+      if (crop === 'pumpkin') {
+        ctx.fillStyle = PAL.ember;
+        ctx.moveTo(p[0] + cam.ks * 0.2, p[1]);
+        ctx.ellipse(p[0], p[1] - cam.ks * 0.1, Math.max(2, cam.ks * 0.22), Math.max(1.5, cam.ks * 0.16), 0, 0, TAU);
+      } else if (crop === 'sunflower') {
+        ctx.fillStyle = PAL.gold;
+        ctx.moveTo(p[0] + sway + cam.ks * 0.18, p[1] - h);
+        ctx.arc(p[0] + sway, p[1] - h, Math.max(2, cam.ks * 0.18), 0, TAU);
+      } else if (crop === 'tulip') {
+        ctx.fillStyle = ((Math.round(x * 3) + r) % 2) ? PAL.coral : PAL.gold;
+        ctx.rect(p[0] + sway - 1.5, p[1] - h - 2.5, 3, 4);
+      } else {
+        ctx.fillStyle = headCol;
+        ctx.rect(p[0] + sway - 1, p[1] - h - 1.5, 2, crop === 'lavender' ? 4 : 3);
+      }
     }
     ctx.fill();
   }
 }
 
+function drawPastureGround(ctx) {
+  if (!onScreenX(21.2, 8)) return;
+  const top = cam.view === 'top';
+  const zBack = -5.3, zFront = -2.35;
+  const poly = [[15.2, zFront], [27.2, zFront], [27.2, zBack], [15.2, zBack]];
+  ctx.save();
+  groundPoly(ctx, poly);
+  ctx.fillStyle = alpha(mixHex(PAL.grassLight, PAL.wheat, 0.24), 0.34);
+  ctx.fill();
+  // Soft warm clearing edge + split-rail paddock fence along the front/back edge
+  const safeRailZ = top ? Math.min(zBack, topShoreZ(21) - 1.35) : zBack;
+  const posts = [15.4, 18.3, 21.2, 24.1, 27.0];
+  const s = cam.ks;
+  ctx.strokeStyle = alpha(PAL.wood2, 0.72);
+  ctx.lineWidth = Math.max(1.2, s * 0.08);
+  for (const ry of [0.22, 0.44]) {
+    ctx.beginPath();
+    posts.forEach((px, i) => {
+      const q = P(px, safeRailZ, 0);
+      i ? ctx.lineTo(q[0], q[1] - ry * s) : ctx.moveTo(q[0], q[1] - ry * s);
+    });
+    ctx.stroke();
+  }
+  for (const px of posts) {
+    const q = P(px, safeRailZ, 0);
+    ctx.fillStyle = PAL.woodDark;
+    ctx.fillRect(q[0] - Math.max(1, s * 0.05), q[1] - 0.54 * s, Math.max(2, s * 0.1), 0.54 * s);
+  }
+  ctx.restore();
+}
+
 // ------------------------------------------------------------------ pond with ducks (pure ambience)
-const POND = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
+export const POND = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
 const ducks = [{ ph: 0, sp: 0.038, r: 0.62 }, { ph: 2.4, sp: 0.032, r: 0.45 }, { ph: 4.1, sp: 0.046, r: 0.55, baby: true }];
 function pondPts(rx, rz, n = 28) {
   const pts = [];
   for (let i = 0; i < n; i++) { const a = (i / n) * TAU; pts.push([POND.x + Math.cos(a) * rx * (1 + 0.06 * Math.sin(a * 3)), POND.z + Math.sin(a) * rz]); }
   return pts;
 }
-function drawPond(ctx, t) {
+function drawPond(ctx, t, night = 0) {
   if (!onScreenX(POND.x, 4)) return;
   groundPoly(ctx, pondPts(POND.rx + 0.35, POND.rz + 0.25));
   ctx.fillStyle = alpha(mixHex(PAL.moss, PAL.dirt, 0.45), 0.72); ctx.fill();
@@ -675,6 +971,11 @@ function drawPond(ctx, t) {
   const g = ctx.createRadialGradient(c[0], c[1], 1, c[0], c[1], POND.rx * cam.k);
   g.addColorStop(0, PAL.waterDeep); g.addColorStop(1, PAL.water);
   ctx.fillStyle = g; ctx.fill();
+  if (isHover('pond')) {
+    ctx.strokeStyle = alpha(PAL.cream, 0.72 + 0.2 * Math.sin(t * 3));
+    ctx.lineWidth = Math.max(1.5, cam.ks * 0.12);
+    ctx.stroke();
+  }
   ctx.save(); ctx.clip();
   const depth = cam.view === 'top' ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF;
   const reflection = ctx.createLinearGradient(c[0], c[1] - depth, c[0], c[1] + depth);
@@ -702,12 +1003,16 @@ function drawPond(ctx, t) {
     }
   }
   ctx.restore();
+  // submerged pond koi & surface ripples under lily pads
+  drawFocusEcosystem(ctx, 'water', t, night);
   // lily pads
   for (const [dx, dz, r] of [[-1.6, 0.3, 0.32], [1.4, -0.4, 0.26], [0.9, 0.6, 0.2]]) {
     const q = P(POND.x + dx, POND.z + dz, 0);
     ctx.fillStyle = PAL.moss;
     ctx.beginPath(); ctx.ellipse(q[0], q[1], cam.ks * r, cam.ks * r * (cam.view === 'side' ? 0.35 : 0.65), 0, 0.3, TAU - 0.1); ctx.fill();
   }
+  // lotus flowers, shy pond frog & skimming dragonflies
+  drawFocusEcosystem(ctx, 'surface', t, night);
   // small reed tufts and bank pebbles along the pond margin
   for (const [dx, dz] of [[-2.7, 0.35], [2.5, -0.4], [-2.1, -0.95]]) {
     const q = P(POND.x + dx, POND.z + dz, 0), rh = cam.ks * 0.45;
@@ -724,8 +1029,8 @@ function drawPond(ctx, t) {
     const a = Pc(POND.x - 1.75, POND.z - 0.1, 0), b = Pc(POND.x + 1.75, POND.z + 0.1, 0);
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
     const arch = cam.view === 'top' ? 0 : cam.ks * 0.65;
-    const bCol = br === 'stoneBridge' ? PAL.stone2 : br === 'crimsonBridge' ? PAL.coral : br === 'vineBridge' ? PAL.moss : PAL.wood;
-    const rCol = br === 'crimsonBridge' ? PAL.gold : br === 'vineBridge' ? PAL.rose : shade(bCol, 0.25);
+    const bCol = br === 'stoneBridge' ? PAL.stone2 : br === 'crimsonBridge' ? PAL.coral : br === 'vineBridge' ? PAL.moss : br === 'jadeArch' ? PAL.teal : PAL.wood;
+    const rCol = br === 'crimsonBridge' || br === 'jadeArch' ? PAL.gold : br === 'vineBridge' ? PAL.rose : shade(bCol, 0.25);
     ctx.save();
     ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = Math.max(3, cam.ks * 0.45);
     ctx.beginPath(); ctx.moveTo(a[0], a[1] + 2); ctx.quadraticCurveTo(mx, my - arch * 0.5 + 3, b[0], b[1] + 2); ctx.stroke();
@@ -846,8 +1151,8 @@ function collectCosmetics({ add, light }, t, night) {
             ctx.fillStyle = i % 2 ? PAL.rose : PAL.cream; ctx.beginPath(); ctx.arc(qx, qy - s * 0.3, Math.max(1.6, s * 0.09), 0, TAU); ctx.fill();
           }
         } else {
-          const col = fn === 'picket' ? PAL.cream : fn === 'stoneWall' ? PAL.stone2 : fn === 'lacquerRail' ? PAL.coral : PAL.wood;
-          ctx.strokeStyle = shade(col, 0.2); ctx.lineWidth = Math.max(1.4, s * 0.12);
+          const col = fn === 'picket' ? PAL.cream : fn === 'stoneWall' ? PAL.stone2 : fn === 'lacquerRail' ? PAL.coral : fn === 'gildedIron' ? '#4f4858' : PAL.wood;
+          ctx.strokeStyle = fn === 'gildedIron' ? PAL.gold : shade(col, 0.2); ctx.lineWidth = Math.max(1.4, s * 0.12);
           ctx.beginPath(); ctx.moveTo(a[0], a[1] - s * 0.32); ctx.lineTo(b[0], b[1] - s * 0.32); ctx.stroke();
           if (fn === 'stoneWall') {
             ctx.strokeStyle = col; ctx.lineWidth = Math.max(2.5, s * 0.32);
@@ -856,6 +1161,7 @@ function collectCosmetics({ add, light }, t, night) {
             for (let i = 0; i <= 8; i++) {
               const u = i / 8, qx = lerp(a[0], b[0], u), qy = lerp(a[1], b[1], u);
               ctx.fillStyle = col; ctx.fillRect(qx - 1, qy - s * 0.48, Math.max(1.5, s * 0.09), s * 0.48);
+              if (fn === 'gildedIron' && i % 2 === 0) { ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(qx, qy - s * 0.52, Math.max(1.4, s * 0.07), 0, TAU); ctx.fill(); }
             }
           }
         }
@@ -875,6 +1181,10 @@ function collectCosmetics({ add, light }, t, night) {
         ctx.strokeStyle = alpha(PAL.road2, 0.55); ctx.lineWidth = 1;
         for (let dy = -0.18; dy <= 0.18; dy += 0.12) { ctx.beginPath(); ctx.moveTo(c[0] - 1.15 * s, c[1] + dy * s); ctx.lineTo(c[0] + 1.15 * s, c[1] + dy * s); ctx.stroke(); }
         ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.ellipse(c[0] - 0.3 * s, c[1], 0.28 * s, 0.18 * s, 0, 0, TAU); ctx.fill();
+      } else if (gd === 'crystalGreenhouse') {
+        ctx.fillStyle = PAL.moss; ctx.beginPath(); ctx.roundRect(c[0] - 1.2 * s, c[1] - 0.28 * s, 2.4 * s, 0.52 * s, 0.1 * s); ctx.fill();
+        ctx.fillStyle = alpha('#c8f6f2', 0.62); ctx.beginPath(); ctx.arc(c[0], c[1] - 0.22 * s, 0.85 * s, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = PAL.goldDark; ctx.lineWidth = 1.2; ctx.stroke();
       } else {
         ctx.fillStyle = PAL.moss; ctx.beginPath(); ctx.roundRect(c[0] - 1.2 * s, c[1] - 0.28 * s, 2.4 * s, 0.52 * s, 0.1 * s); ctx.fill();
         for (let i = -2; i <= 2; i++) {
@@ -966,7 +1276,7 @@ function collectCosmetics({ add, light }, t, night) {
     });
   }
 }
-const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], library: [4, 4], observatory: [3.2, 4.6], spire: [1.8, 1.6] };
+const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], conservatory: [3.6, 3.2], library: [4, 4], amphitheater: [3.8, 2.4], observatory: [3.2, 4.6], skyharbor: [2.6, 5.2], spire: [1.8, 1.6] };
 const builder = { cloth: 'mustard', cloth2: 'cream', skin: PAL.skin2, hair: '#6b4a3a', hat: 'cap', capc: 'coral', tool: 'hammer', facing: 1, phase: 0, seed: 23, moving: false, h: 1, role: 'builder' };
 function projectItems(t, night) {
   const sitesShown = (S.rank ?? 0) >= 3;
@@ -1051,13 +1361,23 @@ function collect(t) {
   const visitor = Gs.visitingActor();
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
-  Gs.collectGuests({ add, light, hit }, t, night);
+  Gs.collectGuests({ add, light, hit, isHover, hoverRing }, t, night);
   collectVitals({ add, light, hit }, t, night);
   collectWorks({ add, light, hit }, t, night);
   collectCosmetics({ add, light }, t, night);
   Rf.collectProvince({ add, light }, P, t, night);
   collectAdventure({ add, hit }, t);
   collectCommissions({ add }, t, night);
+  collectCelebrations({ add, light, hit, isHover, hoverRing }, t, night);
+  collectPasture({ add, light, hit, isHover, hoverRing }, t, night);
+  collectLayoutProps({ add, light, hit }, t, night);
+  // clickable castle pond area for point-focus inspection
+  if (onScreenX(POND.x, 4)) {
+    const pq = Pc(POND.x, POND.z, 0);
+    const prx = Math.max(18, (top ? POND.rz * cam.kz : POND.rx * cam.k) * 0.98);
+    const pry = Math.max(16, (top ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF) * 1.35);
+    hit(pq[0] - prx, pq[1] - pry, pq[0] + prx, pq[1] + pry, 'spot', 'pond', tr('focus.pond'));
+  }
   // decor
   for (const o of decor) {
     if (o.hide || staticLayer(o)) continue;
@@ -1093,6 +1413,7 @@ function collect(t) {
     const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
     A.blit(ctx, s, p[0], p[1], scale);
     spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'), scale);
+    if (isHover('castle')) hoverRing(ctx, p[0], p[1], k * 2.8, PAL.cream, t);
     const m = s.meta;
     // per-core braziers along the battlement: flame height = that core's load
     const cores = tele.cores.length ? tele.cores : [tele.s.cpu];
@@ -1133,8 +1454,8 @@ function collect(t) {
   }, -0.5);
   // houses
   for (const h of S.houses) {
-    if (!onScreenX(h.x)) continue;
     const hs = houseSpot(h);
+    if (!onScreenX(hs.x)) continue;
     add(hs.x, hs.z, (ctx) => {
       const p = Pc(hs.x, hs.z, 0);
       if (h.lvl <= 0) {
@@ -1168,6 +1489,7 @@ function collect(t) {
       const p = Pc(g.x, g.z, 0);
       const s = A.granarySprite();
       A.blit(ctx, s, p[0], p[1]);
+      if (isHover('farm')) hoverRing(ctx, p[0], p[1], cam.ks * 1.8, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'farm', 'farm', tr('lbl.granary'));
       // memory is read from the four silos beside it (vitals.js)
     });
@@ -1179,6 +1501,7 @@ function collect(t) {
       const p = Pc(m.x, m.z, 0);
       const s = A.windmillSprite();
       A.blit(ctx, s, p[0], p[1]);
+      if (isHover('mill')) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'farm', 'mill', tr('lbl.mill'));
       const hx = p[0] + s.meta.hub[0] * cam.ks, hy = p[1] + s.meta.hub[1] * cam.ks;
       ctx.save(); ctx.translate(hx, hy);
@@ -1223,6 +1546,7 @@ function collect(t) {
       const p = Pc(m.x, m.z, 0);
       const s = A.mineSprite();
       A.blit(ctx, s, p[0], p[1], top ? 0.86 : 1);
+      if (isHover('quarry')) hoverRing(ctx, p[0], p[1], cam.ks * 1.7, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'quarry', 'quarry', tr('lbl.mine'), top ? 0.86 : 1);
       const sc = top ? 0.86 : 1;
       const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
@@ -1276,9 +1600,10 @@ function collect(t) {
   }, top ? 0 : 0.5);
   // tower plots + towers
   S.towers.forEach((tw, i) => {
-    if (!onScreenX(tw.x)) return;
-    add(tw.x, tw.z, (ctx) => {
-      const p = Pc(tw.x, tw.z, 0);
+    const tp = towerSpot(tw);
+    if (!onScreenX(tp.x)) return;
+    add(tp.x, tp.z, (ctx) => {
+      const p = Pc(tp.x, tp.z, 0);
       if (!tw.type) {
         const s = A.plotSprite();
         A.blit(ctx, s, p[0], p[1]);
@@ -1620,7 +1945,8 @@ function drawTexts(ctx) {
   ctx.font = `700 ${fs}px "Palatino Linotype", Georgia, "Leelawadee UI", serif`;
   for (const tx of live.texts) {
     if (!onScreenX(tx.x)) continue;
-    const q = P(tx.x, tx.z, tx.y);
+    const raw = P(tx.x, tx.z, tx.y);
+    const q = sceneToScreen(raw[0], raw[1]);
     const u = tx.t / tx.life;
     const a = u < 0.15 ? u / 0.15 : 1 - smooth((u - 0.5) / 0.5) * (u > 0.5 ? 1 : 0);
     const col = tx.kind === 'gold' ? PAL.gold : tx.kind === 'wood' ? PAL.peach : PAL.stone;
@@ -1638,7 +1964,8 @@ function drawBubbles(ctx) {
   for (const b of live.bubbles) {
     const v = b.who;
     if (!onScreenX(v.x)) continue;
-    const q = P(v.x, v.z, (v.h || 1) * 1.9);
+    const raw = P(v.x, v.z, (v.h || 1) * 1.9);
+    const q = sceneToScreen(raw[0], raw[1]);
     const u = b.t / b.life;
     const a = Math.min(1, b.t * 5, (1 - u) * 5);
     const maxW = Math.min(220, cam.W - 24);
@@ -1646,7 +1973,7 @@ function drawBubbles(ctx) {
     const lines = Gs.wrap(ctx, b.text, maxW);
     if (!lines.length) continue;
     const row = fs + 5, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 16, h = row * lines.length + 10;
-    const x = clamp(q[0], w / 2 + 3, cam.W - w / 2 - 3);
+    const x = clamp(q[0], w / 2 + 8, cam.W - w / 2 - 8);
     const floor = cam.H - 9;
     const y = clamp(q[1] - 4, Math.min(floor, h + (cam.view === 'top' ? 108 : cam.W <= 465 ? 74 : 44)), floor);
     const tip = clamp(q[0], x - w / 2 + 8, x + w / 2 - 8);
@@ -1699,7 +2026,8 @@ function drawLens(ctx) {
   for (const L of LENS) {
     const [x, z, y] = L.at();
     if (!onScreenX(x, 2)) continue;
-    const a = Pc(x, z, y);
+    const rawA = Pc(x, z, y);
+    const a = sceneToScreen(rawA[0], rawA[1]);
     const tx = lensText(L.k);
     ctx.font = F_T; const tw = ctx.measureText(tx.title).width;
     ctx.font = F_V; const vw = ctx.measureText(tx.val).width;
@@ -1772,6 +2100,9 @@ export function renderFrame(ctx, dt, t) {
   items.sort((a, b) => a.k - b.k);
   const night = 1 - daylight();
   const top = cam.view === 'top';
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
+  applyFocusTransform(ctx);
   // 1) sky, clouds and the cached ground
   if (!top) drawSky(ctx, t);
   drawClouds(ctx, dt, t);
@@ -1781,11 +2112,13 @@ export function renderFrame(ctx, dt, t) {
   else drawSkyEventTopSea(ctx, t, P);
   drawHaze(ctx);
   drawCameo(ctx, 'sky');
+  drawSpectacles(ctx, 'sky', t, night, light);
   drawCloudShadows(ctx);
   Life.drawGroundShadows(ctx, t);
-  drawField(ctx, SITES.field1, t);
-  drawField(ctx, SITES.field2, t);
-  drawPond(ctx, t);
+  drawPastureGround(ctx);
+  drawField(ctx, SITES.field1, t, S.farm?.crops?.[0] || 'wheat');
+  drawField(ctx, SITES.field2, t, S.farm?.crops?.[1] || 'wheat');
+  drawPond(ctx, t, night);
   corruption(ctx);
   // 2) the diorama, far to near
   for (const it of items) it.fn(ctx);
@@ -1793,7 +2126,10 @@ export function renderFrame(ctx, dt, t) {
   drawSkyEventAir(ctx, t);
   drawForeground(ctx);
   drawCompanionLayer(ctx, t, night);
-  drawCameo(ctx, 'ground');
+  drawFocusEcosystem(ctx, 'air', t, night);
+  drawEventTerrace(ctx);
+  drawCameo(ctx, 'ground', hover);
+  drawSpectacles(ctx, 'ground', t, night, light);
   drawParticles(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
@@ -1824,7 +2160,7 @@ export function renderFrame(ctx, dt, t) {
   // 4) additive lights
   drawFireflies(ctx, t, night);
   { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, t, { P, night, view: cam.view }); }
-  if (equipped('road') === 'moonstone' && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, '#9fb8ff', (night - 0.25) * 0.8); } }
+  if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.8); } }
   ctx.globalCompositeOperation = 'lighter';
   const lightBoost = 0.24 + night * 0.76;
   for (const [x, y, r, c, a] of lights) { const v = Math.min(1, a) * lightBoost * 0.5; if (v > 0.035) A.drawGlow(ctx, x, y, r, c, v); }
@@ -1832,14 +2168,18 @@ export function renderFrame(ctx, dt, t) {
   drawRain(ctx, t);
   Life.drawWeatherLife(ctx, t);
   drawSkyEventWeather(ctx, t);
+  drawCelebrationAir(ctx, t, night, light);
+  ctx.restore();
   if (!document.body.classList.contains('app')) drawVignette(ctx);
   // 4b) watercolor: the whole finished scene is repainted in one pass (paper overlay only as a fallback)
   if (!paintScene(ctx, 0, 0, cam.W, cam.H)) drawPaperOverlay(ctx, cam.W, cam.H, 0.16);
   Gs.captureQueuedPhoto(ctx);
   // 5) readable overlays
+  drawFocusOverlay(ctx, t);
   drawTexts(ctx);
   drawBubbles(ctx);
   drawLens(ctx);
+  drawArrangeOverlay(ctx, t, hover);
   // Encounters at the glass sit in front of the kingdom and its labels; in watercolor they are
   // painted too, but only where they changed pixels, so the labels beneath stay crisp.
   const wc = isWatercolor();
@@ -1850,19 +2190,63 @@ export function renderFrame(ctx, dt, t) {
   if (wc) drawWonders(ctx, hover);
   Gs.drawGlass(ctx, t, hit);
   if (glassArt) endOverlayPaint(ctx);
+  drawWonderLabels(ctx);
+  drawHoverCue(ctx, t);
+}
+
+const HIT_PRIO = {
+  focusEco: 7,
+  adventure: 6, lens: 6, enemy: 6,
+  guest: 5, celeb: 5,
+  animal: 4, spot: 4,
+  villager: 3, guard: 3, keep: 3, statue: 3,
+  tower: 2, house: 2, gate: 2, castle: 2, barn: 2, project: 2, work: 2,
+  farm: 1, lumber: 1, quarry: 1, vital: 1, info: 1,
+};
+
+function drawHoverCue(ctx, t) {
+  const h = hover.item;
+  if (!h || !['animal', 'guest', 'celeb', 'spot', 'easter', 'spectacle', 'focusEco'].includes(h.kind)) return;
+  const rawX = h.x0 != null && h.x1 != null ? (h.x0 + h.x1) / 2 : hover.x;
+  const rawY = h.y0 != null ? h.y0 - 6 : hover.y - 10;
+  const screenAnchored = h.kind === 'focusEco' || h.kind === 'adventure' || h.kind === 'lens';
+  const pt = screenAnchored ? [rawX, rawY] : sceneToScreen(rawX, rawY);
+  const tx = clamp(pt[0], 12, cam.W - 12);
+  const ty = clamp(pt[1], 12, cam.H - 12);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+  const r = 4 + pulse * 1.4;
+  ctx.save();
+  ctx.translate(tx, ty);
+  ctx.fillStyle = alpha(PAL.cream, 0.92);
+  ctx.strokeStyle = alpha(PAL.goldDark || PAL.ink, 0.72);
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(0, -r); ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r); ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 
 export function hitTest(x, y) {
-  // later-drawn (front) items take priority; enemies first for smite friendliness
-  let best = null;
-  // beyond the kingdom's share of the strip only the expedition pane answers
+  // Prioritize small high-value interactive targets (enemies, guests, celebs, animals, spots)
+  // with comfortable minimum hit padding so they are never shadowed by large buildings behind them.
+  let best = null, bestScore = -1, bestDist = Infinity;
   const outside = x > cam.W || y > cam.H;
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     if (outside && h.kind !== 'adventure') continue;
-    if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) {
+    const prio = HIT_PRIO[h.kind] || 1;
+    const minBox = prio >= 3 ? 24 : 18;
+    const w = h.x1 - h.x0, hh = h.y1 - h.y0;
+    const px = Math.max(0, (minBox - w) * 0.5);
+    const py = Math.max(0, (minBox - hh) * 0.5);
+    if (x >= h.x0 - px && x <= h.x1 + px && y >= h.y0 - py && y <= h.y1 + py) {
       if (h.kind === 'enemy') return h;
-      if (!best) best = h;
+      const dist = Math.hypot(x - (h.x0 + h.x1) * 0.5, y - (h.y0 + h.y1) * 0.5);
+      if (prio > bestScore || (prio === bestScore && dist < bestDist)) {
+        best = h; bestScore = prio; bestDist = dist;
+      }
     }
   }
   return best;

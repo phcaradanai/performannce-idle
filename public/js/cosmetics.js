@@ -1,7 +1,7 @@
 // Mix-and-match Atelier cosmetics: 16 visual slots across architecture, paths & lighting,
 // flora & gardens, plaza landmarks, and villager fashion. Supports themed collections,
 // rare milestone pieces, resource crafting, and live kingdom preview.
-import { S, canAfford, pay, toast, rankOf } from './world.js';
+import { S, canAfford, pay, toast, rankOf, refreshBonus } from './world.js';
 import { t as tr } from './i18n.js';
 import './atelier-text.js';
 
@@ -23,6 +23,8 @@ export const COLLECTIONS = [
   { id: 'nocturne', tint: '#8e86c9', items: ['ambience.skyLanterns', 'ambience.aurora', 'companion.lanternSprite', 'road.moonstone', 'flower.moonbloom', 'tree.moonwillow', 'outfit.stargazer'] },
   { id: 'meadowfolk', tint: '#e9b86c', items: ['companion.cat', 'companion.ducklings', 'ambience.butterflies', 'flower.cosmos', 'tree.maple', 'outfit.harvest'] },
   { id: 'wayfarer', tint: '#7fb5a0', items: ['companion.parrot', 'companion.turtle', 'companion.foxKit', 'ambience.goldenMotes', 'road.goldDust', 'hair.laurel'] },
+  { id: 'pastoralHearth', tint: '#b8d4a0', items: ['companion.cloudLamb', 'companion.starOwl', 'ambience.fireflySymphony', 'garden.crystalGreenhouse'] },
+  { id: 'royalGala', tint: '#e8c468', items: ['buildingStyle.gildedPalace', 'roof.celestialDome', 'door.sunburstGate', 'window.roseGlass', 'road.starpath', 'fountain.clockworkFountain', 'ambience.prismVeil'] },
 ];
 
 const DEFAULT_EQ = {
@@ -42,6 +44,7 @@ export const COSMETICS = [
   mk('buildingStyle', 'coastal', { sw: ['#dce7ec', '#7198aa'], cost: { gold: 900, wood: 180 }, col: 'harbor', shape: 'house' }),
   mk('buildingStyle', 'manor', { sw: ['#d8d4dc', '#787388'], cost: { gold: 1800, stone: 380 }, req: ['rank', 2], shape: 'house' }),
   mk('buildingStyle', 'pavilion', { sw: ['#f8e8de', '#c96f6b'], cost: { gold: 3200, wood: 480, stone: 240 }, rare: true, col: 'komorebi', req: ['rank', 3], shape: 'pavilion' }),
+  mk('buildingStyle', 'gildedPalace', { sw: ['#faf3e4', '#d8a648'], cost: { gold: 12000, stone: 1300, wood: 900 }, rare: true, col: 'royalGala', req: ['celeb', 4], shape: 'house' }),
 
   // Architecture — Roofs
   mk('roof', 'default', { sw: ['#c87c76', '#859bb1'], shape: 'roof' }),
@@ -51,6 +54,7 @@ export const COSMETICS = [
   mk('roof', 'sakura', { sw: ['#e8aab8', '#b86d80'], cost: { gold: 2200, wood: 260 }, rare: true, col: 'komorebi', req: ['met', 2], shape: 'roof' }),
   mk('roof', 'slate', { sw: ['#7d88a8', '#4f5774'], cost: { gold: 2800, stone: 420 }, rare: true, col: 'astral', req: ['rank', 3], shape: 'roof' }),
   mk('roof', 'archipelago', { sw: ['#79c2cb', '#e8d7bd'], cost: { gold: 1900, stone: 200 }, rare: true, col: 'voyager', req: ['adv', 'coralChorus'], shape: 'roof' }),
+  mk('roof', 'celestialDome', { sw: ['#4a5b8c', '#efc96a'], cost: { gold: 9800, stone: 1100 }, rare: true, col: 'royalGala', req: ['rank', 4], shape: 'roof' }),
 
   // Architecture — Doors
   mk('door', 'default', { sw: ['#9e7758', '#684c3a'], shape: 'door' }),
@@ -58,6 +62,7 @@ export const COSMETICS = [
   mk('door', 'tealCarved', { sw: ['#6ea0a6', '#e9dec8'], cost: { gold: 680, wood: 120 }, col: 'harbor', shape: 'door' }),
   mk('door', 'roseArch', { sw: ['#c78d76', '#de7888'], cost: { gold: 1250, wood: 180 }, col: 'cottage', shape: 'door' }),
   mk('door', 'moonLattice', { sw: ['#6b6182', '#e8dca8'], cost: { gold: 2400, wood: 240, stone: 180 }, rare: true, col: 'astral', req: ['met', 3], shape: 'door' }),
+  mk('door', 'sunburstGate', { sw: ['#a67848', '#efc96a'], cost: { gold: 7800, wood: 850 }, rare: true, col: 'royalGala', req: ['rank', 4], shape: 'door' }),
 
   // Architecture — Windows
   mk('window', 'default', { sw: ['#9ab4c6', '#694e42'], shape: 'win' }),
@@ -65,6 +70,7 @@ export const COSMETICS = [
   mk('window', 'porthole', { sw: ['#99cad4', '#d1a85d'], cost: { gold: 780, wood: 110, stone: 70 }, col: 'harbor', shape: 'win' }),
   mk('window', 'shoji', { sw: ['#f8ebcf', '#8c6951'], cost: { gold: 1500, wood: 220 }, col: 'komorebi', shape: 'win' }),
   mk('window', 'stained', { sw: ['#d98ca8', '#8ea8d9'], cost: { gold: 2600, stone: 300 }, rare: true, col: 'astral', req: ['rank', 2], shape: 'win' }),
+  mk('window', 'roseGlass', { sw: ['#efc96a', '#de869b'], cost: { gold: 8200, stone: 900 }, rare: true, col: 'royalGala', req: ['met', 6], shape: 'win' }),
 
   // Paths & Lights — Roads
   mk('road', 'default', { sw: ['#dcc6a0', '#b89b72'], shape: 'road' }),
@@ -80,6 +86,7 @@ export const COSMETICS = [
   mk('fence', 'stoneWall', { sw: ['#a8a6aa', '#758b6f'], cost: { gold: 1100, stone: 260 }, shape: 'fence' }),
   mk('fence', 'ivyHedge', { sw: ['#6c966a', '#e49ab0'], cost: { gold: 1750, wood: 240 }, col: 'botanist', shape: 'fence' }),
   mk('fence', 'lacquerRail', { sw: ['#bd5a58', '#6a3940'], cost: { gold: 2700, wood: 340 }, rare: true, req: ['rank', 3], shape: 'fence' }),
+  mk('fence', 'gildedIron', { sw: ['#4f4858', '#efc96a'], cost: { gold: 6800, stone: 800 }, rare: true, req: ['rank', 4], shape: 'fence' }),
 
   // Paths & Lights — Pond Bridge
   mk('bridge', 'none', { sw: ['#8fb8c9', '#6e94a8'], shape: 'bridge' }),
@@ -87,6 +94,7 @@ export const COSMETICS = [
   mk('bridge', 'stoneBridge', { sw: ['#b8b3bc', '#857f8c'], cost: { gold: 1200, stone: 280 }, shape: 'bridge' }),
   mk('bridge', 'vineBridge', { sw: ['#8e9f76', '#e6a5b6'], cost: { gold: 2100, wood: 260 }, col: 'botanist', req: ['rank', 2], shape: 'bridge' }),
   mk('bridge', 'crimsonBridge', { sw: ['#ca625c', '#e6c27a'], cost: { gold: 3400, wood: 380, stone: 180 }, rare: true, col: 'komorebi', req: ['rank', 3], shape: 'bridge' }),
+  mk('bridge', 'jadeArch', { sw: ['#76b89e', '#efc96a'], cost: { gold: 8800, stone: 1050 }, rare: true, req: ['met', 5], shape: 'bridge' }),
 
   // Paths & Lights — Streetlights
   mk('lamp', 'default', { sw: ['#5a4d5c', '#f5c77e'], shape: 'lamp' }),
@@ -95,6 +103,7 @@ export const COSMETICS = [
   mk('lamp', 'brassLamp', { sw: ['#ddb76b', '#554958'], cost: { gold: 1850, stone: 190 }, req: ['rank', 2], shape: 'lamp' }),
   mk('lamp', 'crystalLamp', { sw: ['#9fe8e6', '#9a96b4'], cost: { gold: 3100, stone: 340 }, rare: true, col: 'astral', req: ['rank', 4], shape: 'lamp' }),
   mk('lamp', 'mirageLantern', { sw: ['#f6c873', '#b86f49'], cost: { gold: 1800, stone: 180 }, rare: true, col: 'voyager', req: ['adv', 'saffronSpring'], shape: 'lamp' }),
+  mk('lamp', 'moonChandelier', { sw: ['#fff0b8', '#c89b44'], cost: { gold: 7400, stone: 750 }, rare: true, req: ['rank', 4], shape: 'lamp' }),
 
   // Nature — Trees
   mk('tree', 'default', { sw: ['#88ac82', '#648562'], shape: 'tree' }),
@@ -120,6 +129,7 @@ export const COSMETICS = [
   mk('garden', 'sunflowerPlot', { sw: ['#e7ba58', '#849e6b'], cost: { gold: 950, wood: 160 }, shape: 'garden' }),
   mk('garden', 'zen', { sw: ['#dad6cb', '#7d9e77'], cost: { gold: 1600, wood: 120, stone: 220 }, req: ['rank', 2], shape: 'garden' }),
   mk('garden', 'roseGarden', { sw: ['#de7b92', '#688e66'], cost: { gold: 2500, wood: 240, stone: 140 }, rare: true, col: 'botanist', req: ['rank', 3], shape: 'garden' }),
+  mk('garden', 'crystalGreenhouse', { sw: ['#8ee4dc', '#7da879'], cost: { gold: 6800, wood: 650, stone: 650 }, rare: true, col: 'pastoralHearth', req: ['farm', 2], shape: 'garden' }),
 
   // Plaza & Folk — Fountains
   mk('fountain', 'default', { sw: ['#999aa8', '#c66f68'], shape: 'fountain' }),
@@ -128,6 +138,7 @@ export const COSMETICS = [
   mk('fountain', 'lionFountain', { sw: ['#e0c27d', '#c8c4cc'], cost: { gold: 2600, stone: 380 }, rare: true, req: ['rank', 3], shape: 'fountain' }),
   mk('fountain', 'starBasin', { sw: ['#82dedb', '#766b94'], cost: { gold: 4200, stone: 520 }, rare: true, col: 'astral', req: ['rank', 4], shape: 'fountain' }),
   mk('fountain', 'aethelBasin', { sw: ['#8ee4e0', '#e8c474'], cost: { gold: 3200, stone: 380 }, rare: true, col: 'voyager', req: ['adv', 'aethelSeed'], shape: 'fountain' }),
+  mk('fountain', 'clockworkFountain', { sw: ['#efc96a', '#7fd8e0'], cost: { gold: 13500, stone: 1400 }, rare: true, col: 'royalGala', req: ['rank', 5], shape: 'fountain' }),
 
   // Plaza & Folk — Courtyard Decor & Furniture
   mk('decor', 'none', { sw: ['#b0a496', '#8d8072'], shape: 'decor' }),
@@ -168,6 +179,7 @@ export const COSMETICS = [
   mk('road', 'mosaic', { sw: ['#e7c9a4', '#6aa6b0'], cost: { gold: 2100, stone: 300 }, req: ['rank', 2], shape: 'road' }),
   mk('road', 'moonstone', { sw: ['#cfd8ef', '#8ea6d8'], cost: { gold: 2600, stone: 260 }, rare: true, col: 'nocturne', req: ['adv', 'moleBazaar'], shape: 'road' }),
   mk('road', 'goldDust', { sw: ['#efd6a0', '#d1a05a'], cost: { gold: 1500, stone: 120 }, rare: true, col: 'wayfarer', req: ['adv', 'any'], shape: 'road' }),
+  mk('road', 'starpath', { sw: ['#7e89b8', '#f5da88'], cost: { gold: 11000, stone: 1200 }, rare: true, col: 'royalGala', req: ['rank', 5], shape: 'road' }),
   mk('flower', 'cosmos', { sw: ['#f2a6c4', '#f6d36a'], cost: { gold: 380, wood: 50 }, col: 'meadowfolk', shape: 'flower' }),
   mk('flower', 'iris', { sw: ['#8a7cd4', '#f0d070'], cost: { gold: 720, wood: 80 }, shape: 'flower' }),
   mk('flower', 'marigold', { sw: ['#f0a23a', '#c4562c'], cost: { gold: 900, wood: 90 }, rare: true, req: ['adv', 'emberBell'], shape: 'flower' }),
@@ -192,6 +204,8 @@ export const COSMETICS = [
   mk('companion', 'raven', { sw: ['#3e3a52', '#6b78b8'], cost: { gold: 1600 }, rare: true, req: ['prof', 6], shape: 'companion' }),
   mk('companion', 'turtle', { sw: ['#7fa889', '#e8c88a'], cost: { gold: 1800 }, rare: true, col: 'wayfarer', req: ['adv', 'coralChorus'], shape: 'companion' }),
   mk('companion', 'lanternSprite', { sw: ['#fff3d0', '#f6c873'], cost: { gold: 2200, stone: 100 }, rare: true, col: 'nocturne', req: ['met', 4], shape: 'companion' }),
+  mk('companion', 'cloudLamb', { sw: ['#fffaf2', '#e49bb0'], cost: { gold: 2400, wood: 180 }, col: 'pastoralHearth', req: ['farm', 1], shape: 'companion' }),
+  mk('companion', 'starOwl', { sw: ['#e8dcc8', '#8e86c9'], cost: { gold: 5200, stone: 380 }, rare: true, col: 'pastoralHearth', req: ['rank', 4], shape: 'companion' }),
 
   // Living World: ambience, the way the air itself feels
   mk('ambience', 'none', { sw: ['#e6e0d6', '#c8d6e0'], shape: 'ambience' }),
@@ -201,6 +215,8 @@ export const COSMETICS = [
   mk('ambience', 'skyLanterns', { sw: ['#ffe2a0', '#f5a85a'], cost: { gold: 1800 }, rare: true, col: 'nocturne', req: ['adv', 'lanternWalk'], shape: 'ambience' }),
   mk('ambience', 'starfall', { sw: ['#fffbe8', '#8ea6d8'], cost: { gold: 2400 }, rare: true, req: ['adv', 'starMosaic'], shape: 'ambience' }),
   mk('ambience', 'aurora', { sw: ['#7be8c0', '#a98bf0'], cost: { gold: 2600 }, rare: true, col: 'nocturne', req: ['adv', 'skyAlmanac'], shape: 'ambience' }),
+  mk('ambience', 'fireflySymphony', { sw: ['#ffe88a', '#7fe0b8'], cost: { gold: 3800, wood: 220 }, col: 'pastoralHearth', shape: 'ambience' }),
+  mk('ambience', 'prismVeil', { sw: ['#f5b8d0', '#92d8e8'], cost: { gold: 8500, stone: 550 }, rare: true, col: 'royalGala', req: ['celeb', 2], shape: 'ambience' }),
 ];
 
 const BY_KEY = Object.fromEntries(COSMETICS.map((c) => [c.key, c]));
@@ -251,6 +267,8 @@ export function reqMet(req) {
   if (kind === 'prof') return Object.keys(S.profSeen || {}).length >= val;
   if (kind === 'locs') return Object.values(S.locs || {}).filter(Boolean).length >= val;
   if (kind === 'seen') return Object.keys(S.seen || {}).length >= val;
+  if (kind === 'farm') return (S.farm?.barn || 0) >= val;
+  if (kind === 'celeb') return Object.keys(S.celeb?.counts || {}).filter((k) => S.celeb.counts[k] > 0).length >= val;
   if (kind === 'adv') {
     const discs = S.adv?.discoveries || {};
     return val === 'any' ? Object.keys(discs).length >= 1 || (S.adv?.completed || 0) >= 1 : !!discs[val];
@@ -293,9 +311,34 @@ export function buyCosmetic(key) {
   toast(tr('cos.unlocked', { name: tr('cos.' + key) }), 'win', tr('cos.equippedNote'));
   // finishing a set is a small moment of its own, remembered so it is celebrated only once
   const sets = (store().sets ||= {});
-  for (const col of COLLECTIONS) if (!sets[col.id] && collectionProgress(col).done) { sets[col.id] = 1; setTimeout(() => toast(tr('cos.setDone', { name: tr('cos.col.' + col.id) }), 'win', tr('cos.setDone.sub')), 1800); }
+  for (const col of COLLECTIONS) if (!sets[col.id] && collectionProgress(col).done) { sets[col.id] = 1; refreshBonus?.(); setTimeout(() => toast(tr('cos.setDone', { name: tr('cos.col.' + col.id) }), 'win', tr('cos.setDone.sub')), 1800); }
   changeHook(it.slot, it.id, false);
   return true;
+}
+
+export function equipCollection(colId) {
+  const col = COLLECTIONS.find((c) => c.id === colId);
+  if (!col || !collectionProgress(col).done) return false;
+  clearPreview();
+  for (const k of col.items) {
+    const it = itemOf(k);
+    if (it && isOwned(k)) store().eq[it.slot] = it.id;
+  }
+  changeHook('set', colId, false);
+  toast(tr('cos.colEquipped', { name: tr('cos.col.' + col.id) }), 'win');
+  return true;
+}
+
+export function previewCollection(colId) {
+  const col = COLLECTIONS.find((c) => c.id === colId);
+  if (!col) return false;
+  const first = itemOf(col.items[0]);
+  if (first) setPreview(first.slot, first.id);
+  return true;
+}
+
+export function completedCollectionCount() {
+  return COLLECTIONS.filter((col) => collectionProgress(col).done).length;
 }
 
 export function collectionProgress(col) {
@@ -330,6 +373,10 @@ const LIVING_THUMBS = {
   'ambience.skyLanterns': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#3a3568" opacity=".55"/><g stroke="#594754" stroke-width=".9"><rect x="7" y="14" width="7" height="9" rx="2.4" fill="#ffe2a0"/><rect x="19" y="7" width="6" height="8" rx="2.2" fill="#ffd48a"/><rect x="16" y="19" width="5" height="7" rx="2" fill="#ffe9b8"/></g><circle cx="10.5" cy="18.5" r="5.5" fill="#ffcf80" opacity=".3"/><circle cx="22" cy="11" r="5" fill="#ffcf80" opacity=".3"/>`,
   'ambience.aurora': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#2e2a5e" opacity=".6"/><path d="M4 22Q10 8 16 16T28 8V16Q22 24 16 22T4 28Z" fill="#7be8c0" opacity=".7"/><path d="M4 16Q10 4 16 11T28 5V10Q22 18 16 15T4 22Z" fill="#a98bf0" opacity=".6"/>`,
   'ambience.starfall': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#2e2a5e" opacity=".6"/><path d="M6 6L24 20" stroke="#fffbe8" stroke-width="2" stroke-linecap="round"/><path d="M6 6L16 13" stroke="#fffbe8" stroke-width="3.4" stroke-linecap="round" opacity=".35"/><path d="M24 20L25.4 17.4L27.6 20L25.4 22.4Z" fill="#fff2c0"/><circle cx="22" cy="7" r="1" fill="#fffbe8"/><circle cx="9" cy="23" r=".9" fill="#fffbe8"/><circle cx="14" cy="26" r=".7" fill="#fffbe8"/>`,
+  'companion.cloudLamb': `<circle cx="12" cy="18" r="6" fill="#fffaf2" stroke="${K}" stroke-width="1.2"/><circle cx="18" cy="17" r="6.5" fill="#fffaf2" stroke="${K}" stroke-width="1.2"/><circle cx="24" cy="15" r="4" fill="#f0d9c8" stroke="${K}" stroke-width="1.2"/><circle cx="25" cy="14.5" r=".9" fill="${K}"/><path d="M10 23V28M20 23V28" stroke="#6b564a" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="12" r="2" fill="#e49bb0"/>`,
+  'companion.starOwl': `<ellipse cx="16" cy="18" rx="6.5" ry="8" fill="#e8dcc8" stroke="${K}" stroke-width="1.2"/><circle cx="16" cy="11" r="5" fill="#e8dcc8" stroke="${K}" stroke-width="1.2"/><circle cx="14" cy="11" r="1.4" fill="#f5d878"/><circle cx="18" cy="11" r="1.4" fill="#f5d878"/><path d="M10 15Q16 20 22 15" fill="none" stroke="#8e86c9" stroke-width="1.6"/>`,
+  'ambience.fireflySymphony': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#2d4248" opacity=".55"/><circle cx="9" cy="12" r="2.2" fill="#ffe88a"/><circle cx="18" cy="9" r="1.8" fill="#7fe0b8"/><circle cx="22" cy="18" r="2.4" fill="#ffe88a"/><circle cx="12" cy="22" r="1.6" fill="#7fe0b8"/>`,
+  'ambience.prismVeil': `<rect x="3" y="4" width="26" height="24" rx="5" fill="#f7eef4" opacity=".8"/><path d="M4 22Q16 8 28 20" fill="none" stroke="#f5b8d0" stroke-width="3"/><path d="M4 18Q16 5 28 16" fill="none" stroke="#92d8e8" stroke-width="2.5"/><path d="M4 14Q16 2 28 12" fill="none" stroke="#ffe498" stroke-width="2"/>`,
 };
 
 // Inline illustrated SVG miniature so every item in the Atelier looks handcrafted

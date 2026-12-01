@@ -26,6 +26,9 @@ export const cameos = {
   clockworkOwl: { lane: 'sky', time: 7.6, color: '#e6be7e', rare: true },
   fireflyWhale: { lane: 'sky', time: 11.2, color: '#9edbe6', rare: true },
   moonRabbit: { lane: 'sky', time: 8.6, color: '#fff1ba', rare: true },
+  pinkDoor: { lane: 'ground', time: 13.5, color: '#f09bb4', rare: true, staged: true },
+  batNoble: { lane: 'ground', time: 15.0, color: '#8f6aa8', rare: true, staged: true },
+  rivalDuel: { lane: 'ground', time: 14.5, color: '#e68c64', rare: true, staged: true },
 };
 
 export function cameoLabel(cameo, tr) {

@@ -186,7 +186,14 @@ export function crewAI(v, dt, night) {
       else if (j.arch === 'keeper') { const w = W.siteAt('well'); v.carry = 'sack'; W.pathTo(v, w.x - 1.0, w.z + 0.4); }
       else { const hs = W.S.houses.filter((h) => h.lvl > 0), h = hs.length ? pick(hs) : null; const px = h ? h.x + 0.6 : W.CORE_X + 6; W.pathTo(v, px, W.roadZ(px) + 0.9); }
     } else if (Math.random() < breakOdds) {
-      const w = W.siteAt('well'); v.state = 'break'; v.wait = rand(4, 8); W.pathTo(v, w.x + rand(-1.2, 1.2), w.z + rand(0.2, 0.8));
+      const cel = W.S.celeb?.active && W.S.t < W.S.celeb.active.until ? W.S.celeb.active : null;
+      if (cel && ['nightMarket', 'dance', 'concert', 'fair', 'carnival'].includes(cel.id)) {
+        v.state = 'break'; v.wait = rand(5, 9);
+        const fx = W.celebFocusX ? W.celebFocusX() : 24;
+        W.pathTo(v, fx + rand(-3.5, 3.5), W.roadZ(fx) + rand(-0.9, 0.9));
+      } else {
+        const w = W.siteAt('well'); v.state = 'break'; v.wait = rand(4, 8); W.pathTo(v, w.x + rand(-1.2, 1.2), w.z + rand(0.2, 0.8));
+      }
     } else v.wait = rand(5, 10);
   }
   // an occasional word, in character (rare, and only when someone can see it)

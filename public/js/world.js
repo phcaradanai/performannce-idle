@@ -5,19 +5,24 @@ import { wavePool, MOB_BASE, packDef, recordKill } from './rifts.js';
 import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
 import { t as tr, tl } from './i18n.js';
+import './evolution-text.js';
 import { note, culprit, KIND_RES } from './insight.js';
-import { cam, onScreenX } from './cam.js';
+import { cam, onScreenX, topShoreZ } from './cam.js';
 import { bindCrew, syncCrew, crewAI } from './crew.js';
 import { PAL, clamp, rand, randi, pick, lerp, mulberry, invLerp, smooth } from './util.js';
 import {
   bindAdvWorld, ensureAdv, startJourney, tickAdventure, completeJourney,
-  journeyDuration, renownBonusPct, DESTS,
+  journeyDuration, renownBonusPct, DESTS, DEST_ORDER, routeOpen,
 } from './adventure-rpg.js';
+import { bindCelebWorld, ensureCeleb, celebEffect, celebFocusX } from './celebrations.js';
+import { bindPastureWorld, ensureFarm, feedScatter, farmHarmony } from './pasture.js';
+import { bindLayoutWorld, ensureLayout, roadOffset, layoutPos } from './layout.js';
+import { bindSpecWorld } from './spectacles.js';
 
 export const GATE_X = 46.5;
 export const CORE_X = 4;
 export const RIFT_X = 96;
-export const roadZ = (x) => 0.55 * Math.sin(x * 0.085) + (x < 8 ? 0 : 0);
+export const roadZ = (x) => roadOffset(x);
 
 const HOUSE_PLOTS = [
   { x: 12.0, z: 3.4, roof: 'roofRed', wall: 'plaster', style: 'cottage' },
@@ -35,9 +40,10 @@ export const SITES = {
   mill: { x: 34.8, z: 5.3 },
   forge: { x: 25.0, z: -3.3 },
   mine: { x: 44.0, z: 5.6 },
-  well: { x: 21.0, z: -1.9 },
+  well: { x: 19.2, z: -1.75 },
   logpile: { x: 18.0, z: 2.0 },
   stonepile: { x: 41.0, z: 3.0 },
+  barn: { x: 19.4, z: -4.8 },
   field1: { x0: 8.5, x1: 14.5, z0: -2.0, z1: -5.6 },
   field2: { x0: 28.0, x1: 34.0, z0: -2.0, z1: -5.6 },
 };
@@ -47,25 +53,44 @@ const TOP_SITES = {
   mine: { x: 44.0, z: 3.2 },
   stonepile: { x: 41.0, z: 2.5 },
   elder: { x: 16.2, z: 3.2 },
+  barn: { x: 19.4, z: -2.9 },
 };
 const TOP_PROJ = {
   gardens: { x: 2.2, z: 2.3 },
   library: { x: 8.4, z: 3.1 },
+  conservatory: { x: 13.8, z: 3.0 },
+  amphitheater: { x: 33.0, z: -3.2 },
   bell: { x: 41.8, z: -3.1 },
+  skyharbor: { x: 51.0, z: 3.1 },
   observatory: { x: 56.5, z: 3.2 },
   spire: { x: 66.5, z: 3.2 },
   keep: { x: CORE_X, z: 0.0 },
 };
 export function siteAt(k) {
-  if (cam.view === 'top' && TOP_SITES[k]) return TOP_SITES[k];
-  return k === 'elder' ? ELDER : SITES[k];
+  const base = (cam.view === 'top' && TOP_SITES[k]) ? TOP_SITES[k] : (k === 'elder' ? ELDER : SITES[k]);
+  if (!base || k === 'field1' || k === 'field2') return base;
+  const p = layoutPos('site:' + k, base.x, base.z);
+  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  return p;
 }
 export function projSpot(pj) {
-  if (cam.view === 'top' && TOP_PROJ[pj.k]) return TOP_PROJ[pj.k];
-  return pj;
+  const base = (cam.view === 'top' && TOP_PROJ[pj.k]) ? TOP_PROJ[pj.k] : pj;
+  const p = pj.k === 'keep' || pj.k === 'wards' ? base : layoutPos('proj:' + pj.k, base.x, base.z);
+  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  return p;
 }
 export function houseSpot(h) {
-  return cam.view === 'top' && h.z > 2.95 ? { x: h.x, z: 2.95 } : h;
+  const idx = S.houses.indexOf(h);
+  const p = idx >= 0 ? layoutPos('house:' + idx, h.x, h.z) : h;
+  if (cam.view === 'top') return { x: p.x, z: Math.min(p.z, 2.95, topShoreZ(p.x) - 1.25) };
+  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  return p;
+}
+export function towerSpot(tw) {
+  const idx = S.towers.indexOf(tw);
+  const p = idx >= 0 ? layoutPos('tower:' + idx, tw.x, tw.z) : tw;
+  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  return p;
 }
 export function groveSpot(t) {
   return cam.view === 'top' && t.z > 3.1 ? { x: t.x, z: 3.1 } : t;
@@ -91,20 +116,25 @@ function buildDecor() {
     if (x < 44 && rng() < 0.22) type = rng() < 0.5 ? 'cypress' : 'willow';
     add({ kind: 'tree', type, x, z, size: 0.8 + rng() * 0.5, seed: (rng() * 1000) | 0 });
   }
-  // front edge trees + bushes, framing the diorama
+  // front edge trees + bushes, framing the extreme wings while keeping pond, pasture, and plaza sightlines open
   for (let x = 0; x < 101; x += 3 + rng() * 4) {
     const z = -6.3 - rng() * 0.6;
     if (x > 47 && x < 74 && rng() < 0.5) continue;
-    if (rng() < 0.18) add({ kind: 'tree', type: x > 70 ? 'pine' : pick2(rng, ['oak', 'blossom', 'birch']), x, z, size: 0.7 + rng() * 0.4, seed: (rng() * 1000) | 0 });
-    else add({ kind: 'bush', x, z: z + 0.5, seed: (rng() * 100) | 0, col: rng() < 0.3 ? 'sage' : 'moss' });
+    const clearVista = x >= 2 && x <= 38;
+    if (!clearVista && rng() < 0.18 && (x < 1.5 || (x > 38 && x < 45) || x > 74)) {
+      add({ kind: 'tree', type: x > 70 ? 'pine' : pick2(rng, ['oak', 'blossom', 'birch']), x, z, size: 0.7 + rng() * 0.4, seed: (rng() * 1000) | 0 });
+    } else if (!clearVista || rng() < 0.35) {
+      add({ kind: 'bush', x, z: z + 0.5, seed: (rng() * 100) | 0, col: rng() < 0.3 ? 'sage' : 'moss' });
+    }
   }
-  // foreground framing: tall grass, flowers and bushes along the near edge
+  // foreground framing: low wildflowers in the central kingdom strip, trees only on outer flanks
   for (let x = -1; x < 102; x += 1.1 + rng() * 1.6) {
     const z = -7.4 - rng() * 1.8;
     const r = rng();
-    if (r < 0.35) add({ kind: 'bush', x, z, seed: (rng() * 100) | 0, col: rng() < 0.4 ? 'sage' : rng() < 0.5 ? 'moss' : 'grass2' });
+    const wing = x < 1.5 || (x >= 38 && x <= 45) || x > 74;
+    if (r < 0.35 && wing) add({ kind: 'bush', x, z, seed: (rng() * 100) | 0, col: rng() < 0.4 ? 'sage' : rng() < 0.5 ? 'moss' : 'grass2' });
     else if (r < 0.75) add({ kind: 'flowers', x, z, seed: (rng() * 100) | 0 });
-    else if (r < 0.8 && (x < 44 || x > 74)) add({ kind: 'tree', type: x > 70 ? 'pine' : pick2(rng, ['oak', 'blossom', 'birch']), x, z: z - 0.6, size: 0.8 + rng() * 0.4, seed: (rng() * 1000) | 0 });
+    else if (r < 0.8 && wing) add({ kind: 'tree', type: x > 70 ? 'pine' : pick2(rng, ['oak', 'blossom', 'birch']), x, z: z - 0.6, size: 0.8 + rng() * 0.4, seed: (rng() * 1000) | 0 });
   }
   // the wilds: thicker forest, rocks, ruins
   for (let i = 0; i < 26; i++) {
@@ -138,9 +168,12 @@ function buildDecor() {
   }
 }
 const pick2 = (rng, arr) => arr[Math.floor(rng() * arr.length)];
-// project footprints stay clear of random scenery (ellipses: x, z, rx, rz)
-const SITE_CLEAR = [[21.6, -4.4, 1.9, 1.0], [4.6, -2.4, 4.8, 0.8], [27.4, 1.9, 3.0, 0.8], [48.9, 1.9, 0.9, 0.6], [48.9, -1.9, 0.9, 0.6],
-  [38.4, 5.5, 1.9, 1.1], [22.4, 6.1, 2.6, 1.1], [58.8, 6.1, 2.7, 1.1], [68.4, 6.3, 1.9, 1.1]];
+// project & vista footprints stay clear of random scenery (ellipses: x, z, rx, rz)
+const SITE_CLEAR = [
+  [23.0, -1.55, 2.2, 1.0], [4.6, -2.4, 4.8, 0.8], [27.4, 1.9, 3.0, 0.8], [48.9, 1.9, 0.9, 0.6], [48.9, -1.9, 0.9, 0.6],
+  [38.4, 5.5, 1.9, 1.1], [22.4, 6.1, 2.6, 1.1], [37.8, -4.9, 2.4, 1.2], [58.8, 6.1, 2.7, 1.1], [68.4, 6.3, 1.9, 1.1],
+  [21.0, -4.2, 6.2, 1.7], [21.5, -1.6, 4.0, 1.2], [46.5, 0, 3.4, 2.2],
+];
 function clearSites() {
   for (let i = decor.length - 1; i >= 0; i--) {
     const o = decor[i];
@@ -151,7 +184,7 @@ function clearSites() {
 function clearPond() {
   for (let i = decor.length - 1; i >= 0; i--) {
     const o = decor[i];
-    if (((o.x - 5.2) / 3.6) ** 2 + ((o.z + 4.6) / 1.8) ** 2 < 1) decor.splice(i, 1);
+    if (((o.x - 5.2) / 4.1) ** 2 + ((o.z + 4.8) / 2.3) ** 2 < 1) decor.splice(i, 1);
   }
 }
 
@@ -176,6 +209,10 @@ export const S = {
   adv: null,                                   // living adventure RPG party, discoveries & chronicle
   profSeen: {},                                // trades that have really worked here (unlocks guild cosmetics)
   fest: null, festN: 0, stewardPlus: true,      // festivals; the Steward also funds projects & expeditions
+  celeb: null,                                 // repeatable kingdom celebrations
+  farm: null,                                  // livestock, custom crops & farmyard upgrades
+  layout: null,                                // personal kingdom layout & placed props
+  skyCharm: 'none',                            // persistent sky personalization
   gate: { lvl: 1, hp: 140, max: 140 },
   core: { hp: 200, max: 200 },
   guards: 1,
@@ -211,21 +248,25 @@ let nextId = 1;
 // Long-term goals that spend the treasury and visibly change the kingdom. Everything runs
 // on fixed clocks (never on computer load) and keeps going while the app is closed.
 // every project has a second tier that adds to the building and strengthens its gift
-const tier2 = (c, f = 4) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round(v * f / 100) * 100]));
-const two = (c, t) => ({ cost: [c, tier2(c)], time: [t, Math.round(t * 1.6)] });
+const tier2 = (c, f = 3.2) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round(v * f / 100) * 100]));
+const tier3 = (c, f = 5.8) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round(v * f / 100) * 100]));
+const three = (c, t) => ({ cost: [c, tier2(c), tier3(c)], time: [Math.round(t * 0.75), Math.round(t * 1.1), Math.round(t * 1.5)] });
 export const SPIRE_FLOORS = 10;
 export const PROJECTS = [
-  { k: 'fountain', ...two({ gold: 1500, stone: 300 }, 240), x: 21.6, z: -4.4 },
-  { k: 'gardens', ...two({ gold: 2200, wood: 500 }, 300), x: 4.6, z: -2.4 },
-  { k: 'market', ...two({ gold: 3200, wood: 900 }, 360), x: 27.4, z: 1.9 },
-  { k: 'wards', ...two({ gold: 2800, stone: 800 }, 360), x: 48.9, z: 0 },
-  { k: 'bell', ...two({ gold: 4500, stone: 1100, wood: 500 }, 480), x: 38.4, z: 5.5 },
-  { k: 'library', ...two({ gold: 6000, wood: 1400, stone: 700 }, 540), x: 22.4, z: 6.1 },
-  { k: 'observatory', ...two({ gold: 8000, stone: 1800 }, 600), x: 58.8, z: 6.1 },
-  { k: 'keep', cost: [{ gold: 12000, stone: 2500, wood: 1500 }, { gold: 24000, stone: 5000, wood: 3000 }], time: [720, 900], x: CORE_X, z: 0.6 },
+  { k: 'fountain', ...three({ gold: 1500, stone: 300 }, 200), x: 23.0, z: -1.55 },
+  { k: 'gardens', ...three({ gold: 2200, wood: 500 }, 240), x: 4.6, z: -2.4 },
+  { k: 'market', ...three({ gold: 3200, wood: 900 }, 280), x: 27.4, z: 1.9 },
+  { k: 'wards', ...three({ gold: 2800, stone: 800 }, 280), x: 48.9, z: 0 },
+  { k: 'bell', ...three({ gold: 4500, stone: 1100, wood: 500 }, 360), x: 38.4, z: 5.5 },
+  { k: 'conservatory', ...three({ gold: 5200, wood: 1200, stone: 800 }, 400), x: 13.8, z: 5.7 },
+  { k: 'library', ...three({ gold: 6000, wood: 1400, stone: 700 }, 420), x: 22.4, z: 6.1 },
+  { k: 'amphitheater', ...three({ gold: 7400, wood: 1600, stone: 1200 }, 450), x: 37.8, z: -4.9 },
+  { k: 'observatory', ...three({ gold: 8000, stone: 1800 }, 480), x: 58.8, z: 6.1 },
+  { k: 'skyharbor', ...three({ gold: 10500, wood: 2200, stone: 1600 }, 520), x: 51.0, z: 6.2 },
+  { k: 'keep', cost: [{ gold: 12000, stone: 2500, wood: 1500 }, { gold: 24000, stone: 5000, wood: 3000 }, { gold: 44000, stone: 8000, wood: 5800 }], time: [540, 680, 840], x: CORE_X, z: 0.6 },
   // the long goal: a tower raised one floor at a time until it touches the sky
-  { k: 'spire', cost: Array.from({ length: SPIRE_FLOORS }, (_, i) => ({ gold: Math.round(10000 * 1.45 ** i / 100) * 100, stone: Math.round(1500 * 1.3 ** i / 10) * 10, wood: Math.round(1200 * 1.3 ** i / 10) * 10 })),
-    time: Array.from({ length: SPIRE_FLOORS }, (_, i) => 480 + i * 90), x: 68.4, z: 6.3 },
+  { k: 'spire', cost: Array.from({ length: SPIRE_FLOORS }, (_, i) => ({ gold: Math.round(9000 * 1.30 ** i / 100) * 100, stone: Math.round(1200 * 1.20 ** i / 10) * 10, wood: Math.round(1100 * 1.20 ** i / 10) * 10 })),
+    time: Array.from({ length: SPIRE_FLOORS }, (_, i) => 360 + i * 65), x: 68.4, z: 6.3 },
 ];
 export const projDef = (k) => PROJECTS.find((p) => p.k === k);
 export const projLvl = (k) => (S.proj && S.proj[k]) || 0;
@@ -239,11 +280,11 @@ export const RELIC_SETS = {
 };
 export const setDone = (k) => RELIC_SETS[k].every((r) => (S.relics || {})[r]);
 export const relicCount = () => Object.values(RELIC_SETS).flat().filter((r) => (S.relics || {})[r]).length;
-export const festActive = () => !!(S.fest && S.t < S.fest.until);
+export const festActive = () => !!(S.celeb?.active && S.t < S.celeb.active.until) || !!(S.fest && S.t < S.fest.until);
 export const festReady = () => !S.fest || S.t >= S.fest.start + S.dayLen * 3;
-export const FEST_COST = { gold: 4000 };
+export const FEST_COST = { gold: 3200 };
 // expeditions and festivals spend gold only, so timber and stone go to building
-export function expCost() { return { gold: 600 + Math.min(S.expN || 0, 15) * 80 }; }
+export function expCost() { return { gold: 500 + Math.min(S.expN || 0, 15) * 65 }; }
 export const expTime = (dest = S.expDest || 'crown') => journeyDuration(dest, B.expSpeed);
 // seasons: six days each (a day is five minutes), so a year lasts two hours
 export const SEASON_DAYS = 6;
@@ -252,38 +293,70 @@ export const seasonDay = () => Math.floor(S.t / S.dayLen) % SEASON_DAYS + 1;
 
 function bonus() {
   const P = S.proj || {}, keep = P.keep || 0, L = (k) => P[k] || 0;
-  const all = (1 + keep * 0.05 + L('spire') * 0.03 + (festActive() ? 0.25 : 0)) * (1 + renownBonusPct() / 100);
+  const barn = S.farm?.barn || 0;
+  const cx = celebEffect() || {};
+  const seaFest = S.fest && S.t < S.fest.until ? 0.25 : 0;
+  const splendor = Math.min(0.22, Object.keys(S.cosmetics?.sets || {}).length * 0.02);
+  const harmony = farmHarmony().pct / 100;
+  const all = (1 + keep * 0.05 + L('spire') * 0.03 + seaFest + (cx.all || 0) + splendor) * (1 + renownBonusPct() / 100);
+  const workers = (keep >= 3 || barn >= 2) ? 8 : (keep >= 2 || L('conservatory') >= 1 || barn >= 1) ? 7 : keep >= 1 ? 6 : 4;
+  const guards = S.gate?.lvl >= 4 ? 8 : L('bell') >= 2 ? 7 : L('bell') >= 1 ? 6 : 5;
   return {
-    tax: (1 + L('fountain') * 0.15 + (setDone('crown') ? 0.1 : 0)) * all,
-    farm: (1 + L('gardens') * 0.1 + (setDone('star') ? 0.15 : 0)) * all,
-    wood: (1 + (setDone('wild') ? 0.2 : 0)) * all,
-    stone: (1 + (setDone('deep') ? 0.2 : 0)) * all,
-    reload: 1 - L('bell') * 0.1,
-    slow: [1, 0.75, 0.6][L('wards')],
-    gate: [0, 100, 250][L('wards')],
+    tax: (1 + L('fountain') * 0.15 + (setDone('crown') ? 0.1 : 0) + (cx.tax || 0)) * all,
+    farm: (1 + L('gardens') * 0.1 + L('conservatory') * 0.12 + (setDone('star') ? 0.15 : 0) + harmony + (cx.farm || 0)) * all,
+    wood: (1 + L('conservatory') * 0.06 + (setDone('wild') ? 0.2 : 0) + (cx.wood || 0)) * all,
+    stone: (1 + (setDone('deep') ? 0.2 : 0) + (cx.stone || 0)) * all,
+    reload: Math.max(0.55, (1 - L('bell') * 0.09) * (cx.reload || 1)),
+    slow: [1, 0.75, 0.6, 0.48][Math.min(3, L('wards'))],
+    gate: [0, 100, 250, 450][Math.min(3, L('wards'))],
     core: keep * 100,
-    expSpeed: [1, 1.25, 1.6][L('library')],
-    rare: [1, 2, 3][L('observatory')],
-    caravan: L('market'),
-    trade: L('market') >= 2 ? 1.25 : 1,
-    workers: keep >= 1 ? 6 : 4,
-    guards: L('bell') ? 6 : 5,
+    expSpeed: ([1, 1.25, 1.6, 1.95][Math.min(3, L('library'))] + (cx.expSpeed || 0)) * (1 + L('skyharbor') * 0.1),
+    rare: [1, 2, 3, 4][Math.min(3, L('observatory'))] * (cx.rare || 1),
+    caravan: L('market') + (cx.caravan || 0),
+    trade: [1, 1, 1.25, 1.5][Math.min(3, L('market'))] + (cx.trade || 0),
+    celebCost: [1, 0.85, 0.75, 0.65][Math.min(3, L('amphitheater'))],
+    splendorPct: Math.round(splendor * 100),
+    harmonyPct: Math.round(harmony * 100),
+    workers,
+    guards,
   };
 }
 export let B = bonus();
-export const gateMax = (lvl = S.gate.lvl) => [0, 140, 300, 520][lvl] + B.gate;
-function refreshBonus() {
+export const gateMax = (lvl = S.gate.lvl) => ([0, 140, 300, 520, 820, 1200][lvl] || 1200) + B.gate;
+export function refreshBonus() {
   B = bonus();
   S.gate.max = gateMax();
   S.core.max = 200 + B.core;
 }
 
-// localized names: tier two has its own name; the spire counts floors
+// localized names: tier two & three have their own names; the spire counts floors
 export function projTitle(k, lvl = Math.max(1, projLvl(k))) {
   if (k === 'spire') return tr('proj.spire') + ' · ' + tr('pj.floor', { n: Math.max(1, lvl) });
-  return tr('proj.' + k + (lvl > 1 ? '.2' : ''));
+  if (lvl >= 3) {
+    const k3 = 'proj.' + k + '.3';
+    const v3 = tr(k3);
+    if (v3 !== k3) return v3;
+  }
+  if (lvl >= 2) {
+    const k2 = 'proj.' + k + '.2';
+    const v2 = tr(k2);
+    if (v2 !== k2) return v2;
+  }
+  return tr('proj.' + k);
 }
-export const projPerk = (k, lvl = Math.max(1, projLvl(k))) => tr('perk.' + k + (lvl > 1 && k !== 'spire' && k !== 'keep' ? '.2' : ''));
+export function projPerk(k, lvl = Math.max(1, projLvl(k))) {
+  if (lvl >= 3 && k !== 'spire' && k !== 'keep') {
+    const k3 = 'perk.' + k + '.3';
+    const v3 = tr(k3);
+    if (v3 !== k3) return v3;
+  }
+  if (lvl >= 2 && k !== 'spire' && k !== 'keep') {
+    const k2 = 'perk.' + k + '.2';
+    const v2 = tr(k2);
+    if (v2 !== k2) return v2;
+  }
+  return tr('perk.' + k);
+}
 export function startProject(k) {
   const p = projDef(k), c = p && projCost(p);
   if (!c || S.build || !canAfford(c)) return false;
@@ -317,15 +390,22 @@ export function sendExpedition(dest) {
   return true;
 }
 export function suggestDest() {
-  // the set with the most relics still missing
-  return Object.keys(RELIC_SETS).sort((a, b) => missing(b) - missing(a))[0];
+  // first finish any relic set with missing pieces; once all relics are found, explore open routes with remaining discoveries
+  const byRelic = Object.keys(RELIC_SETS).sort((a, b) => missing(b) - missing(a));
+  if (missing(byRelic[0]) > 0) return byRelic[0];
+  const open = DEST_ORDER.filter((k) => routeOpen(k));
+  const discs = S.adv?.discoveries || {};
+  const needy = open.find((k) => (DESTS[k]?.discoveries || []).some((d) => !discs[d]));
+  if (needy) return needy;
+  return open.length ? open[(S.expN || 0) % open.length] : 'crown';
 }
 const missing = (k) => (RELIC_SETS[k] || []).filter((r) => !(S.relics || {})[r]).length;
 function finishExpedition() {
   const e = S.exp; S.exp = null;
   S.follow = false;   // watching belongs to one journey: the strip returns to the kingdom when they are home
   completeJourney(e);
-  const destKey = RELIC_SETS[e?.dest] ? e.dest : suggestDest();
+  const relicKeys = Object.keys(RELIC_SETS);
+  const destKey = RELIC_SETS[e?.dest] ? e.dest : (relicKeys.find((k) => missing(k) > 0) || relicKeys[(S.expN || 0) % relicKeys.length]);
   const set = RELIC_SETS[destKey];
   const miss = set.filter((r) => !S.relics[r]);
   // the Library's archivists know what is still missing; otherwise it is a fair draw
@@ -344,11 +424,25 @@ function finishExpedition() {
   }
   sfx('coin');
 }
-// the Market turns a heavy treasury into building materials
-export const TRADE = { wood: { gold: 1000, n: 100 }, stone: { gold: 1000, n: 60 } };
+// the Market turns a heavy treasury into building materials (and at Lv 2+ turns surplus back into gold)
+export const TRADE = {
+  wood: { gold: 1000, n: 120 },
+  stone: { gold: 1000, n: 85 },
+  sellWood: { wood: 180, gold: 1250, req: 2 },
+  sellStone: { stone: 130, gold: 1250, req: 2 },
+};
 export function trade(kind) {
   const c = TRADE[kind];
-  if (!projLvl('market') || S.res.gold < c.gold) return false;
+  const m = projLvl('market');
+  if (!c || !m || (c.req && m < c.req)) return false;
+  if (kind === 'sellWood' || kind === 'sellStone') {
+    const resKey = kind === 'sellWood' ? 'wood' : 'stone';
+    if (S.res[resKey] < c[resKey]) return false;
+    S.res[resKey] -= c[resKey];
+    earn('gold', Math.round(c.gold * B.trade));
+    return true;
+  }
+  if (S.res.gold < c.gold) return false;
   S.res.gold -= c.gold; earn(kind, Math.round(c.n * B.trade));
   return true;
 }
@@ -375,17 +469,19 @@ export function advanceRealm(dt) {
     seasonHook(sn);
   }
 }
+let layoutHook = () => {};
+export function setLayoutHook(fn) { layoutHook = fn; }
 let seasonHook = () => {};
 export function setSeasonHook(fn) { seasonHook = fn; }
 
 export const COSTS = {
-  archer: [{ gold: 40, wood: 20 }, { gold: 90, stone: 25 }, { gold: 180, stone: 60 }],
-  mage: [{ gold: 110, stone: 20 }, { gold: 170, stone: 45 }, { gold: 280, stone: 80 }],
-  house: [{ gold: 35, wood: 30 }, { gold: 70, wood: 40, stone: 15 }, { gold: 140, wood: 60, stone: 40 }],
+  archer: [{ gold: 40, wood: 20 }, { gold: 90, stone: 25 }, { gold: 180, stone: 60 }, { gold: 1600, wood: 350, stone: 480 }, { gold: 5400, wood: 800, stone: 1200 }],
+  mage: [{ gold: 110, stone: 20 }, { gold: 170, stone: 45 }, { gold: 280, stone: 80 }, { gold: 2400, wood: 260, stone: 620 }, { gold: 7200, wood: 650, stone: 1500 }],
+  house: [{ gold: 35, wood: 30 }, { gold: 70, wood: 40, stone: 15 }, { gold: 140, wood: 60, stone: 40 }, { gold: 1800, wood: 420, stone: 320 }, { gold: 6500, wood: 1100, stone: 950 }],
   farm: (l) => ({ gold: 50 * l * l, wood: 20 * l }),
   lumber: (l) => ({ gold: 45 * l * l, wood: 10 * l }),
   quarry: (l) => ({ gold: 20 + 45 * l * l, wood: 15 * l }),
-  gate: [null, { gold: 120, stone: 50 }, { gold: 260, stone: 120 }],
+  gate: [null, { gold: 120, stone: 50 }, { gold: 260, stone: 120 }, { gold: 2600, stone: 900, wood: 350 }, { gold: 8500, stone: 2400, wood: 900 }],
   guard: (n) => ({ gold: 45 + n * 35 }),
 };
 export function canAfford(c) { return c && (c.gold || 0) <= S.res.gold && (c.wood || 0) <= S.res.wood && (c.stone || 0) <= S.res.stone; }
@@ -401,7 +497,7 @@ export function rates() {
   return {
     gold: S.econ.farm * (12 / 14) * B.farm + houses.reduce((a, h) => a + 0.18 * h.lvl, 0) * B.tax,
     wood: S.econ.lumber * (8 / 16) * B.wood,
-    stone: S.econ.quarry * (6 / 18) * B.stone,
+    stone: S.econ.quarry * (7.5 / 18) * B.stone,
   };
 }
 
@@ -415,15 +511,17 @@ export function act(kind, target) {
     if (!c || !canAfford(c)) return false;
     pay(c);
     tw.type = type; tw.lvl += 1; tw.flash = 1;
-    burst(tw.x, tw.z, 2, 18, 'dust');
+    const tp = towerSpot(tw);
+    burst(tp.x, tp.z, 2, 18, 'dust');
     toast(tw.lvl === 1 ? tr('t.towerRaised', { type: tr('lbl.' + type) }) : tr('t.towerUp', { type: tr('lbl.' + type), n: tw.lvl }), 'build');
   } else if (kind === 'house') {
     const h = target;
     c = COSTS.house[h.lvl];
     if (!c || !canAfford(c)) return false;
     pay(c); h.lvl += 1; h.flash = 1;
-    burst(h.x, h.z, 2, 18, 'dust');
-    if (h.lvl === 1) { spawnTownsfolk(h); toast(tr('t.family'), 'build'); } else toast(tr('t.cottageUp', { n: h.lvl }), 'build');
+    const hp = houseSpot(h);
+    burst(hp.x, hp.z, 2, 18, 'dust');
+    if (h.lvl === 1) { spawnTownsfolk(hp); toast(tr('t.family'), 'build'); } else toast(tr('t.cottageUp', { n: h.lvl }), 'build');
   } else if (kind === 'farm' || kind === 'lumber' || kind === 'quarry') {
     if (S.econ[kind] >= B.workers) return false;
     c = COSTS[kind](S.econ[kind] + 1);
@@ -559,13 +657,17 @@ function followPath(v, dt) {
   return !v.path.length;
 }
 
-const threatInside = () => live.enemies.some((e) => e.x < GATE_X - 0.5 && e.hp > 0);
+const threatInside = () => live.enemies.some((e) => e.x < GATE_X - 4 && e.hp > 0);
+const isWorkerRole = (r) => r === 'farmer' || r === 'woodcutter' || r === 'miner';
 
 function updateVillager(v, dt) {
   v.actT += dt;
   if (v.emerge > 0) v.emerge -= dt;
-  // flee indoors when the gate has fallen
-  if (threatInside() && v.role !== 'guard') {
+  // townsfolk shelter indoors on a breach; harvesters only dodge enemies right next to them
+  const danger = isWorkerRole(v.role)
+    ? live.enemies.some((e) => e.hp > 0 && Math.hypot(e.x - v.x, e.z - v.z) < 6.5)
+    : threatInside();
+  if (danger && v.role !== 'guard') {
     if (v.state !== 'flee') {
       const h = nearestHouse(v.x);
       if (v.tree) { v.tree.claimed = false; v.tree = null; }
@@ -601,7 +703,7 @@ function spawnFolk() {
   v.emerge = 0.6; live.villagers.push(v);
   return v;
 }
-bindCrew({ live, S, PAL, pathTo, followPath, burst, say, siteAt, roadZ, GATE_X, CORE_X, nearestHouse, spawnFolk, onScreen: (x) => onScreenX(x, 2) });
+bindCrew({ live, S, PAL, pathTo, followPath, burst, say, siteAt, roadZ, GATE_X, CORE_X, nearestHouse, spawnFolk, celebFocusX, onScreen: (x) => onScreenX(x, 2) });
 function farmerAI(v, dt) {
   const fi = v.id % 2 ? SITES.field1 : SITES.field2;
   if (v.state === 'idle') { v.state = 'go'; pathTo(v, rand(fi.x0 + 0.5, fi.x1 - 0.5), rand(fi.z1 + 0.6, fi.z0 - 0.4)); v.work = 0; }
@@ -611,6 +713,7 @@ function farmerAI(v, dt) {
     if (Math.random() < dt * 2) burst(v.x + v.facing * 0.4, v.z, 0.1, 1, 'dust', PAL.dirt);
     if (v.wait <= 0) {
       v.action = null; v.work += 1;
+      if (Math.random() < 0.45) feedScatter(v.x, v.z);
       if (v.work >= 3) { const gr = siteAt('granary'); v.state = 'haul'; v.carry = 'sack'; pathTo(v, gr.x - 1.2, gr.z - 1.0); }
       else { v.state = 'go'; pathTo(v, rand(fi.x0 + 0.5, fi.x1 - 0.5), rand(fi.z1 + 0.6, fi.z0 - 0.4)); }
     }
@@ -650,7 +753,7 @@ function minerAI(v, dt) {
     v.wait -= dt;
     if (v.wait <= 0) { v.visible = true; v.carry = 'sack'; v.state = 'haul'; pathTo(v, sp.x - 0.8, sp.z - 0.6); burst(m.x, m.z, 0.5, 3, 'dust'); }
   } else if (v.state === 'haul') {
-    if (followPath(v, dt)) { v.carry = null; earn('stone', 6 * B.stone, v.x, v.z, 1.8); v.state = 'idle'; }
+    if (followPath(v, dt)) { v.carry = null; earn('stone', 7.5 * B.stone, v.x, v.z, 1.8); v.state = 'idle'; }
   }
 }
 function smithAI(v, dt) {
@@ -687,7 +790,16 @@ function folkAI(v, dt, night) {
   if (v.state === 'idle') {
     v.wait -= dt;
     if (v.wait <= 0) {
+      const fx = celebEffect();
+      if (fx && Math.random() < 0.72) {
+        const px = celebFocusX();
+        v.state = 'walk'; pathTo(v, px + rand(-3.5, 3.5), roadZ(px) + rand(-1.2, 0.8)); return;
+      }
       if (night && Math.random() < 0.5) { const h = nearestHouse(v.x); v.state = 'home'; pathTo(v, h.x - 0.9, h.z - 0.4); return; }
+      if (Math.random() < 0.22) {
+        const bp = siteAt('barn');
+        if (bp) { v.state = 'walk'; pathTo(v, bp.x + rand(-2.2, 2.2), bp.z + rand(0.6, 1.4)); return; }
+      }
       const [x, z] = pick(SPOTS());
       v.state = 'walk'; pathTo(v, x + rand(-0.6, 0.6), z + rand(-0.3, 0.3));
     }
@@ -896,8 +1008,8 @@ function updateEnemy(e, dt) {
 
 // ------------------------------------------------------------------ towers & projectiles
 const TOWER_STATS = {
-  archer: [null, { dmg: 8, cd: 1.15, range: 15 }, { dmg: 13, cd: 0.95, range: 16.5 }, { dmg: 20, cd: 0.8, range: 18 }],
-  mage: [null, { dmg: 18, cd: 2.4, range: 18, splash: 2.2 }, { dmg: 28, cd: 2.1, range: 19.5, splash: 2.6 }, { dmg: 42, cd: 1.8, range: 21, splash: 3 }],
+  archer: [null, { dmg: 8, cd: 1.15, range: 15 }, { dmg: 13, cd: 0.95, range: 16.5 }, { dmg: 20, cd: 0.8, range: 18 }, { dmg: 28, cd: 0.72, range: 19.5 }, { dmg: 38, cd: 0.65, range: 21 }],
+  mage: [null, { dmg: 18, cd: 2.4, range: 18, splash: 2.2 }, { dmg: 28, cd: 2.1, range: 19.5, splash: 2.6 }, { dmg: 42, cd: 1.8, range: 21, splash: 3 }, { dmg: 58, cd: 1.65, range: 22.5, splash: 3.4 }, { dmg: 78, cd: 1.5, range: 24, splash: 3.8 }],
 };
 export function towerStats(tw) { return tw.type ? TOWER_STATS[tw.type][tw.lvl] : null; }
 export function towerHeight(tw) { return tw.type === 'archer' ? 3.0 + tw.lvl * 0.9 + 1.1 : 3.6 + tw.lvl + 2.8; }
@@ -907,22 +1019,23 @@ function updateTower(tw, dt) {
   const st = TOWER_STATS[tw.type][tw.lvl];
   tw.cd -= dt;
   if (tw.cd > 0) return;
+  const tp = towerSpot(tw);
   // target: the alive enemy closest to the castle within range
   let tgt = null, bx = 1e9;
   for (const e of live.enemies) {
     if (e.hp <= 0 || e.spawnT < 0.6) continue;
-    const d = Math.hypot(e.x - tw.x, (e.z - tw.z) * 0.5);
+    const d = Math.hypot(e.x - tp.x, (e.z - tp.z) * 0.5);
     if (d <= st.range && e.x < bx) { bx = e.x; tgt = e; }
   }
   if (!tgt) return;
   tw.cd = st.cd * B.reload;
   const y0 = towerHeight(tw) * (tw.type === 'archer' ? 0.82 : 0.9);
   if (tw.type === 'archer') {
-    live.projectiles.push({ kind: 'arrow', x0: tw.x, z0: tw.z, y0, tgt, u: 0, dur: 0.45 + Math.abs(tgt.x - tw.x) * 0.025, dmg: st.dmg, x: tw.x, z: tw.z, y: y0, px: tw.x, py: y0, pz: tw.z });
+    live.projectiles.push({ kind: 'arrow', x0: tp.x, z0: tp.z, y0, tgt, u: 0, dur: 0.45 + Math.abs(tgt.x - tp.x) * 0.025, dmg: st.dmg, x: tp.x, z: tp.z, y: y0, px: tp.x, py: y0, pz: tp.z });
     sfx('bow');
   } else {
-    live.projectiles.push({ kind: 'bolt', x0: tw.x, z0: tw.z, y0, tgt, u: 0, dur: 0.75 + Math.abs(tgt.x - tw.x) * 0.02, dmg: st.dmg, splash: st.splash, x: tw.x, z: tw.z, y: y0, px: tw.x, py: y0, pz: tw.z });
-    burst(tw.x, tw.z, y0, 6, 'magic', PAL.lavender);
+    live.projectiles.push({ kind: 'bolt', x0: tp.x, z0: tp.z, y0, tgt, u: 0, dur: 0.75 + Math.abs(tgt.x - tp.x) * 0.02, dmg: st.dmg, splash: st.splash, x: tp.x, z: tp.z, y: y0, px: tp.x, py: y0, pz: tp.z });
+    burst(tp.x, tp.z, y0, 6, 'magic', PAL.lavender);
     sfx('zap');
   }
 }
@@ -1061,35 +1174,38 @@ function stewardThink(dt) {
   const empty = towers.find((t) => !t.type);
   const built = towers.filter((t) => t.type);
   const mages = built.filter((t) => t.type === 'mage').length;
-  const weak = S.gate.hp < S.gate.max * 0.5;
+  const weak = S.gate.hp < S.gate.max * 0.55;
   if (S.econ.quarry < 1) c.push([100, 'quarry']);
-  if (S.econ.lumber < 2) c.push([92, 'lumber']);
+  if (S.econ.lumber < 2) c.push([95, 'lumber']);
+  if (S.econ.farm < 2) c.push([90, 'farm']);
   if (empty) c.push([84 - built.length * 5, 'tower', Object.assign(empty, { newType: mages < Math.floor(built.length / 2) ? 'mage' : 'archer' })]);
-  const low = built.filter((t) => t.lvl < 3).sort((a, b) => a.lvl - b.lvl)[0];
-  if (low) c.push([66 - low.lvl * 9, 'tower', low]);
-  if (S.econ.quarry < Math.min(B.workers, 3 + projLvl('keep') * 3)) c.push([58 - S.econ.quarry * 7, 'quarry']);
-  if (S.econ.farm < B.workers) c.push([52 - S.econ.farm * 8, 'farm']);
-  if (S.econ.lumber < B.workers) c.push([48 - S.econ.lumber * 7, 'lumber']);
-  const h = S.houses.find((h) => h.lvl === 0) || S.houses.filter((h) => h.lvl < 3).sort((a, b) => a.lvl - b.lvl)[0];
-  if (h) c.push([50 - S.houses.filter((x) => x.lvl > 0).length * 3 - h.lvl * 6, 'house', h]);
-  if (S.gate.lvl < 3) c.push([34 + (weak ? 22 : 0) - S.gate.lvl * 4, 'gate']);
-  if (S.guards < B.guards) c.push([30 - S.guards * 6 + (weak ? 18 : 0), 'guard']);
+  if (S.guards < 2 || (weak && S.guards < B.guards)) c.push([72 - S.guards * 5 + (weak ? 14 : 0), 'guard']);
+  if (S.gate.lvl < 5) c.push([38 + (weak ? 30 : 0) - S.gate.lvl * 4, 'gate']);
+  const low = built.filter((t) => t.lvl < 5).sort((a, b) => a.lvl - b.lvl)[0];
+  if (low) c.push([66 - low.lvl * 8, 'tower', low]);
+  if (S.econ.quarry < Math.min(B.workers, 3 + projLvl('keep') * 2)) c.push([60 - S.econ.quarry * 6, 'quarry']);
+  if (S.econ.farm < B.workers) c.push([56 - S.econ.farm * 6, 'farm']);
+  if (S.econ.lumber < B.workers) c.push([54 - S.econ.lumber * 6, 'lumber']);
+  const h = S.houses.find((h) => h.lvl === 0) || S.houses.filter((h) => h.lvl < 5).sort((a, b) => a.lvl - b.lvl)[0];
+  if (h) c.push([55 - S.houses.filter((x) => x.lvl > 0).length * 3 - h.lvl * 5, 'house', h]);
+  if (S.guards < B.guards) c.push([34 - S.guards * 4, 'guard']);
   if (S.stewardPlus) {
     // long-term goals once the basics are in place: the pinned project first, then the cheapest
     const basics = built.length >= 3 && S.econ.farm >= 3 && S.econ.quarry >= 2;
     const next = S.pin ? projDef(S.pin) : PROJECTS.filter((p) => projCost(p)).sort((a, b) => projCost(a).gold - projCost(b).gold)[0];
-    if (basics && !S.build && next && projCost(next)) c.push([44, 'project', next.k]);
-    // short of timber or stone for the next project but rich in gold: trade at the Market
+    if (basics && !S.build && next && projCost(next)) c.push([50, 'project', next.k]);
+    // short of timber or stone for the next project (or general reserves) and rich in gold: trade at the Market
     const nc = next && projCost(next);
-    if (basics && nc && projLvl('market') && S.res.gold > (nc.gold || 0) + 5000) {
-      if ((nc.wood || 0) > S.res.wood) c.push([46, 'trade', 'wood']); else if ((nc.stone || 0) > S.res.stone) c.push([46, 'trade', 'stone']);
+    if (basics && projLvl('market') && S.res.gold > ((nc?.gold || 0) + 3500)) {
+      if ((nc?.wood || 200) > S.res.wood) c.push([52, 'trade', 'wood']);
+      else if ((nc?.stone || 200) > S.res.stone) c.push([52, 'trade', 'stone']);
     }
-    if (basics && !S.exp && S.res.gold > expCost().gold * 2) c.push([40, 'expedition']);
+    if (basics && !S.exp && S.res.gold > expCost().gold * 2) c.push([46, 'expedition']);
     // the Steward hosts at most one festival a season-week, the player may host more often
-    if (basics && !festActive() && (!S.fest || S.t >= S.fest.start + S.dayLen * SEASON_DAYS) && S.res.gold > 20000) c.push([20, 'festival']);
+    if (basics && !festActive() && (!S.fest || S.t >= S.fest.start + S.dayLen * SEASON_DAYS) && S.res.gold > 20000) c.push([24, 'festival']);
   }
   c.sort((a, b) => b[0] - a[0]);
-  for (const [, k, tgt] of c.slice(0, 3)) {
+  for (const [, k, tgt] of c.slice(0, 6)) {
     if (k === 'trade') { if (trade(tgt)) { stewardT = 0.6; return; } continue; }
     if (k === 'project' || k === 'expedition' || k === 'festival') {
       const ok = k === 'project' ? startProject(tgt) : k === 'expedition' ? sendExpedition() : holdFestival();
@@ -1136,7 +1252,7 @@ export function update(dt) {
   for (const h of S.houses) {
     if (h.lvl <= 0) continue;
     h.acc = (h.acc || 0) + dt * 0.18 * h.lvl * B.tax;
-    if (h.acc >= 4) { h.acc -= 4; earn('gold', 4, h.x, h.z, 3.5); }
+    if (h.acc >= 4) { h.acc -= 4; const hp = houseSpot(h); earn('gold', 4, hp.x, hp.z, 3.5); }
     if (h.flash > 0) h.flash = Math.max(0, h.flash - dt);
   }
   syncWorkers();
@@ -1152,10 +1268,13 @@ export function update(dt) {
   live.projectiles = live.projectiles.filter((p) => !p.done);
   for (const b of live.bolts) b.t += dt;
   live.bolts = live.bolts.filter((b) => b.t < b.life);
-  // gate repair between assaults
+  // gate repair between assaults (tournament knights speed repairs)
   const atGate = live.enemies.some((e) => e.hp > 0 && e.x > GATE_X - 0.5 && e.x < GATE_X + 3.5);
   const inside = live.enemies.some((e) => e.hp > 0 && e.x <= GATE_X - 0.5);
-  if (!atGate && !(S.gate.hp <= 0 && inside)) S.gate.hp = Math.min(S.gate.max, S.gate.hp + dt * (S.gate.hp <= 0 ? 6 : 4));
+  const gReg = celebEffect()?.gateRegen || 1;
+  if (!atGate && !(S.gate.hp <= 0 && inside)) S.gate.hp = Math.min(S.gate.max, S.gate.hp + dt * (S.gate.hp <= 0 ? 6 : 4) * gReg);
+  const healP = celebEffect()?.healParty || 0;
+  if (healP > 0 && S.exp && typeof S.exp.hp === 'number') S.exp.hp = Math.min(100, S.exp.hp + dt * healP);
   // the Core defends itself when the walls fall
   live.coreZapCd -= dt;
   // the Core reaches anything inside the walls; quicker when the gate is down
@@ -1255,6 +1374,7 @@ export function save() {
     gate: S.gate.lvl, guards: S.guards, steward: S.steward, stats: S.stats, rank: S.rank, seen: S.seen,
     proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, adv: S.adv, profSeen: S.profSeen, fest: S.fest, festN: S.festN,
     stewardPlus: S.stewardPlus, seasonSeen: S.seasonSeen,
+    celeb: S.celeb, farm: S.farm, layout: S.layout, skyCharm: S.skyCharm,
     rifts: S.rifts, loc: S.loc, locs: S.locs, bestiary: S.bestiary, follow: S.follow,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
     showpieces: S.showpieces,
@@ -1301,10 +1421,11 @@ export function load() {
   S.adv = d.adv || null;
   S.profSeen = d.profSeen && typeof d.profSeen === 'object' ? d.profSeen : {};
   S.fest = d.fest || null; S.festN = d.festN || 0; S.stewardPlus = d.stewardPlus ?? true; S.seasonSeen = d.seasonSeen ?? null;
+  S.celeb = d.celeb || null; S.farm = d.farm || null; S.layout = d.layout || null; S.skyCharm = d.skyCharm || 'none';
   S.rifts = d.rifts || null; S.loc = d.loc || 'vale'; S.locs = d.locs || {}; S.bestiary = d.bestiary || {}; S.follow = d.follow ?? false;
   S.guests = d.guests || {}; S.keepOff = d.keepOff || {}; S.statues = d.statues || []; S.letters = d.letters || []; S.glass = d.glass || {}; S.banner = d.banner || {}; S.realm = d.realm || '';
   S.cosmetics = { owned: { ...d.cosmetics?.owned }, eq: { ...d.cosmetics?.eq }, sets: { ...d.cosmetics?.sets } };
-  bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
+  bindSubsystems();
   refreshBonus();
   S.gate.hp = S.gate.max; S.core.hp = S.core.max;
   // gentle offline progress: half rate, capped at 8 hours; construction and expeditions keep going
@@ -1321,8 +1442,30 @@ export function load() {
 }
 export function resetSave() { noSave = true; try { localStorage.removeItem(KEY); } catch (_) {} try { fetch('/api/save', { method: 'DELETE' }); } catch (_) {} }
 
-export function init() {
+function bindSubsystems() {
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
+  const shared = {
+    S, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
+    siteAt, projDef, isNight, feedScatter,
+    saveNow: () => pushToServer(save()),
+    seen: (id, kind = 'spec') => {
+      const k = `${kind}:${id}`;
+      S.seen[k] = (S.seen[k] || 0) + 1;
+      note('seen', id, kind);
+    },
+    invalidateStatic: () => layoutHook(),
+  };
+  bindCelebWorld(shared);
+  bindPastureWorld(shared);
+  bindLayoutWorld(shared);
+  bindSpecWorld(shared);
+  ensureCeleb();
+  ensureFarm();
+  ensureLayout();
+}
+
+export function init() {
+  bindSubsystems();
   buildDecor();
   clearPond();
   clearSites();
