@@ -25,6 +25,8 @@ const LOG_FILE = path.join(__dirname, 'core-defender.log');
 const APP = process.argv.includes('--app');
 const WIN = process.platform === 'win32';
 const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'];
+// the HR Center: a verified process list and a careful end-task (see hr.js)
+let hr = null;
 
 // ------------------------------------------------------------------ log (no console when launched hidden)
 function log(...a) {
@@ -224,6 +226,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === '/api/sample') return json(res, 200, latest || {});
+  if (hr && hr.handle(req, res, url)) return;
   // the machine's day-by-day history (kept apart from the kingdom: a new kingdom keeps it)
   if (p === '/api/ledger') {
     if (req.method === 'GET') {
@@ -328,6 +331,7 @@ function shutdown(why) {
   for (const res of clients) { try { res.end(); } catch (_) {} }
   if (agent?.child) { agentSend('close'); try { agent.child.stdin.end(); } catch (_) {} }
   try { probe?.child?.kill(); } catch (_) {}
+  try { hr?.stop(); } catch (_) {}
   setTimeout(() => {
     try { agent?.child?.kill(); } catch (_) {}
     setTimeout(() => process.exit(0), 400);
@@ -349,6 +353,7 @@ server.on('error', (e) => {
 });
 setInterval(sample, 1000);
 setTimeout(sample, 300);
+hr = require('./hr')({ PORT, PS, dir: __dirname, log, WIN, rootPid: process.pid });
 server.listen(PORT, '127.0.0.1', () => {
   log(`CORE DEFENDER running at http://localhost:${PORT}` + (APP ? ' (app mode)' : ''));
   if (WIN) probe = startProbe();

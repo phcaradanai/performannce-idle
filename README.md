@@ -71,6 +71,50 @@ motion and three clear states (quiet / busy / straining) that change what happen
 Hover any of them for its state in words; click for the key to all three states. The first time
 a reading strains, a note says what it means (once).
 
+## The working villagers and the HR Center
+
+The village's population is read from the machine. When Core Defender is reading this PC, the
+busiest apps (and the Windows services and security tools, which always keep a post) each become one
+working villager. Their **profession is a storybook role** chosen by what kind of app it is, never by
+what it earns:
+
+- **Wayfarer** (browsers, sync) carries letters along the road · **Smith** (code editors, compilers)
+  hammers at the forge · **Scribe** (documents, notes, assistants) writes under the Elder Oak ·
+  **Bard** (music and video) plays by the well · **Herald** (chat, mail, meetings) calls from the
+  castle steps · **Artisan** (design, video, 3D) paints at an easel by the windmill · **Champion**
+  (games) trains at the gate · **Warden** (security tools) keeps watch · **Steward** (Windows itself)
+  makes the rounds · **Archivist** (backup, archives) hauls crates · **Keeper** (virtual machines,
+  databases) tends the granary · **Gardener** (terminals) tends the cottage gardens ·
+  **Odd-jobber** (everything else).
+
+They commute in the morning, work at a pace that follows their app's CPU use, sweat when it strains,
+rest when it is quiet, take breaks at the well and go home at night, unless their app is still busy,
+in which case they keep a night shift with a lantern. An app always has the same face, name and
+temperament (they come from the app's name, so nothing is saved). Villagers still run indoors when
+the gate falls. None of it changes gold, wood, stone or any save.
+
+**The HR Center** (Almanac → HR Center, or click a citizen → *Open citizen file*) is a living Task
+Manager: browse and search the apps and their processes, see CPU, memory, age and location, read each
+citizen's file, and *Find in village* to ring them in gold.
+
+- **Live vs simulated** are always labelled. *Live · this PC* shows real processes. *Simulated*
+  (the readings are switched to the simulator, or the process helper is unavailable) shows stand-in
+  villagers with no processes and nothing that can be ended.
+- **Ending a task is always deliberate.** *End…* opens an in-page confirmation showing the verified
+  name, PID, start time and location. *Ask to close* first sends the same polite close as pressing the
+  app's close button; apps usually offer to save. Only if it stays open (or has no window) can you
+  choose *Force end…*, which is a second, separately confirmed step. Nothing is ever ended
+  automatically, the buttons stay disabled for a moment, Enter never confirms and Esc cancels.
+- **Protection.** The server decides, on every request, what may be ended: never Windows system
+  processes, the Windows desktop shell, security tools, anything owned by another account or running
+  elevated (Core Defender never asks for elevation), and never Core Defender itself, what launched
+  it, or another Core Defender copy. The process is identified by PID **and** start time **and**
+  image name on the very handle that is then closed, so a recycled PID can never be hit.
+- **Local-only and private.** `/api/hr/*` answers only exact `localhost`/`127.0.0.1` hosts, never
+  cross-site requests, and needs a per-run token in a custom header. Process details live in memory
+  while you look at them; names and paths are never written to the save, the ledger, the album or the
+  log, and command lines and window titles are never read for display.
+
 ## Grand works and earned palettes
 
 Under **Projects**, six grand works dress the whole kingdom: the **Lantern Road** (lanterns down
@@ -251,10 +295,12 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
 - `server/album.json` – the photo album (24 photos at most, starred ones never pushed out)
 - `server/shell.ps1` – borderless WinForms + WebView2 window host: docking, appbar, fullscreen hiding
 - `server/probe.ps1` – low-priority PDH counter probe (disk, network, GPU, processes, busiest processes, free space)
+- `server/procs.ps1` + `server/hr.js` – the HR Center's process helper (lazy PowerShell + a small C# core) and its guarded `/api/hr/*` API
 - `server/webview2/` – Microsoft WebView2 SDK 1.0.3650.58 (redistributable, see LICENSE.txt)
 - `public/js/` – `world.js` simulation, `render.js` scene + lighting + cached layers,
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
   `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` golden-hour light and seasonal drift, `rifts.js` Rift Packs and locations (`mobs.js` their foes),
   `adventure.js` the expedition window, `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `roster.js` the process roster and professions, `crew.js` the working villagers, `hr.js` the HR Center (`hr-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

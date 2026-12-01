@@ -1533,6 +1533,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   // shadow
   ctx.fillStyle = 'rgba(70,55,79,0.2)';
   ctx.beginPath(); ctx.ellipse(0, 0, 0.36 * H, 0.1 * H, 0, 0, TAU); ctx.fill();
+  if (p.station && !p.moving && H > 9) drawStation(ctx, p, H, f);
   ctx.translate(0, -bob * H);
   if (p.moving) ctx.rotate(f * 0.05 + walk * 0.03);   // lean into the stride
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -1624,6 +1625,20 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   }
   if (H > 18) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.08 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
   ctx.restore();
+  // how the working citizen feels: a bead of sweat when the app strains, a drifting z when it rests
+  if (p.mood && H > 12) {
+    if (p.mood === 'busy') {
+      const ph = (t * 1.3 + seed) % 1;
+      ctx.fillStyle = 'rgba(160,200,224,' + (0.9 * (1 - ph)).toFixed(2) + ')';
+      ctx.beginPath(); ctx.ellipse(-f * 0.24 * H, hy - 0.06 * H + ph * 0.3 * H, 0.035 * H, 0.055 * H, 0, 0, TAU); ctx.fill();
+    } else if (idle) {
+      const ph = (t * 0.4 + seed) % 1;
+      ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.7;
+      ctx.fillStyle = PAL.ink; ctx.font = `600 ${Math.round(0.3 * H)}px Georgia, serif`;
+      ctx.fillText('z', f * 0.18 * H + ph * 0.18 * H, hy - 0.25 * H - ph * 0.3 * H);
+      ctx.globalAlpha = 1;
+    }
+  }
   // a little heart or tune now and then
   if (idle && p.glance == null && H > 11 && p.role === 'townsfolk') {
     const ph = (t * 0.07 + seed * 0.618) % 1;
@@ -1635,6 +1650,36 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
       else { ctx.fillStyle = PAL.lavender; note(ctx, f * 0.1 * H, ey, r); }
       ctx.globalAlpha = 1;
     }
+  }
+  ctx.restore();
+}
+// a workplace prop that stands beside a working citizen: lectern, easel, training dummy, anvil, crates
+function drawStation(ctx, p, H, f) {
+  const k = p.station, hit = p.hit > 0 ? Math.sin(p.hit * 30) * 0.12 : 0;
+  ctx.save(); ctx.translate(f * 0.66 * H, 0); ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, 0.05 * H);
+  if (k === 'desk') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.58 * H); ctx.stroke();
+    ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(-0.2 * H, -0.56 * H); ctx.lineTo(0.2 * H, -0.62 * H); ctx.lineTo(0.2 * H, -0.7 * H); ctx.lineTo(-0.2 * H, -0.64 * H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(-0.16 * H, -0.65 * H); ctx.lineTo(0.16 * H, -0.7 * H); ctx.lineTo(0.16 * H, -0.8 * H); ctx.lineTo(-0.16 * H, -0.75 * H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = PAL.stone2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, -0.68 * H); ctx.lineTo(0, -0.78 * H); ctx.stroke();
+  } else if (k === 'easel') {
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(-0.2 * H, 0); ctx.lineTo(-0.02 * H, -0.85 * H); ctx.moveTo(0.2 * H, 0); ctx.lineTo(0.02 * H, -0.85 * H); ctx.moveTo(0, 0); ctx.lineTo(0, -0.5 * H); ctx.stroke();
+    ctx.fillStyle = PAL.cream; ctx.fillRect(-0.2 * H, -0.95 * H, 0.4 * H, 0.42 * H);
+    ctx.strokeStyle = PAL.wood; ctx.lineWidth = 1; ctx.strokeRect(-0.2 * H, -0.95 * H, 0.4 * H, 0.42 * H);
+    const cols = [PAL.teal, PAL.rose, PAL.gold, PAL.lavender, PAL.sage], sd = (p.seed || 0) | 0;
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = cols[(i + sd) % 5]; ctx.beginPath(); ctx.ellipse(-0.12 * H + i * 0.06 * H, -0.84 * H + ((i * 7 + sd) % 5) * 0.05 * H, 0.05 * H, 0.035 * H, i, 0, TAU); ctx.fill(); }
+  } else if (k === 'dummy') {
+    ctx.translate(0, 0); ctx.rotate(hit);
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.9 * H); ctx.moveTo(-0.22 * H, -0.62 * H); ctx.lineTo(0.22 * H, -0.62 * H); ctx.stroke();
+    ctx.fillStyle = PAL.plaster2; ctx.beginPath(); ctx.arc(0, -1.0 * H, 0.1 * H, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.wheat; ctx.fillRect(-0.12 * H, -0.7 * H, 0.24 * H, 0.3 * H);
+  } else if (k === 'anvil') {
+    ctx.fillStyle = PAL.wood2; ctx.fillRect(-0.12 * H, -0.22 * H, 0.24 * H, 0.22 * H);
+    ctx.fillStyle = PAL.stoneDark; ctx.beginPath(); ctx.moveTo(-0.2 * H, -0.22 * H); ctx.lineTo(0.2 * H, -0.22 * H); ctx.lineTo(0.14 * H, -0.34 * H); ctx.lineTo(-0.14 * H, -0.34 * H); ctx.closePath(); ctx.fill();
+  } else if (k === 'crate') {
+    ctx.fillStyle = PAL.wood; ctx.fillRect(-0.14 * H, -0.26 * H, 0.28 * H, 0.26 * H);
+    ctx.fillStyle = PAL.wood2; ctx.fillRect(-0.1 * H, -0.48 * H, 0.2 * H, 0.22 * H);
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; ctx.strokeRect(-0.14 * H, -0.26 * H, 0.28 * H, 0.26 * H);
   }
   ctx.restore();
 }
@@ -1667,6 +1712,29 @@ function drawTool(ctx, tool, H) {
   } else if (tool === 'cane') {
     ctx.strokeStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(0.02 * H, 0.26 * H); ctx.lineTo(0.06 * H, 0.98 * H); ctx.stroke();
     ctx.beginPath(); ctx.arc(-0.02 * H, 0.26 * H, 0.05 * H, Math.PI, 0); ctx.stroke();
+  } else if (tool === 'quill') {
+    ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1, 0.05 * H); ctx.beginPath(); ctx.moveTo(0, 0.3 * H); ctx.lineTo(0.14 * H, 0.62 * H); ctx.stroke();
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(0.04 * H, 0.38 * H, 0.05 * H, 0.14 * H, -0.4, 0, TAU); ctx.fill();
+  } else if (tool === 'lute') {
+    ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1, 0.05 * H); ctx.beginPath(); ctx.moveTo(-0.02 * H, 0.1 * H); ctx.lineTo(0.2 * H, 0.46 * H); ctx.stroke();
+    ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.ellipse(0.02 * H, 0.5 * H, 0.13 * H, 0.17 * H, 0.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0.02 * H, 0.5 * H, 0.04 * H, 0, TAU); ctx.fill();
+  } else if (tool === 'horn') {
+    ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(0, 0.34 * H); ctx.lineTo(0.3 * H, 0.2 * H); ctx.lineTo(0.3 * H, 0.46 * H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = PAL.goldDark; ctx.lineWidth = 1; ctx.stroke();
+  } else if (tool === 'brush') {
+    ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1, 0.045 * H); ctx.beginPath(); ctx.moveTo(0, 0.3 * H); ctx.lineTo(0.06 * H, 0.66 * H); ctx.stroke();
+    ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.ellipse(0.07 * H, 0.7 * H, 0.04 * H, 0.08 * H, 0.15, 0, TAU); ctx.fill();
+  } else if (tool === 'keys') {
+    ctx.strokeStyle = PAL.goldDark; ctx.lineWidth = Math.max(1, 0.04 * H); ctx.beginPath(); ctx.arc(0, 0.4 * H, 0.07 * H, 0, TAU); ctx.stroke();
+    ctx.fillStyle = PAL.gold; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc((i - 1) * 0.07 * H, 0.56 * H, 0.04 * H, 0, TAU); ctx.fill(); }
+  } else if (tool === 'ledger') {
+    ctx.fillStyle = PAL.cream; ctx.fillRect(-0.02 * H, 0.32 * H, 0.2 * H, 0.26 * H);
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; ctx.strokeRect(-0.02 * H, 0.32 * H, 0.2 * H, 0.26 * H);
+    ctx.fillStyle = PAL.coral; ctx.fillRect(-0.02 * H, 0.32 * H, 0.04 * H, 0.26 * H);
+  } else if (tool === 'can') {
+    ctx.fillStyle = PAL.sky; ctx.beginPath(); ctx.roundRect(-0.07 * H, 0.38 * H, 0.15 * H, 0.14 * H, 0.03 * H); ctx.fill();
+    ctx.strokeStyle = PAL.stone2; ctx.lineWidth = Math.max(1, 0.03 * H); ctx.beginPath(); ctx.moveTo(0.08 * H, 0.44 * H); ctx.lineTo(0.2 * H, 0.38 * H); ctx.stroke();
   } else if (tool === 'flag') {
     ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, -0.5 * H); ctx.lineTo(0, 0.6 * H); ctx.stroke();
     ctx.fillStyle = PAL.sky; ctx.fillRect(0, -0.5 * H, 0.3 * H, 0.2 * H);

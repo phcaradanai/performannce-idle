@@ -20,6 +20,7 @@ import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
+import { crewLabel, spotlit } from './crew.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -1290,9 +1291,17 @@ function collect(t) {
     add(v.x, v.z, (ctx) => {
       const p = Pc(v.x, v.z, 0);
       const sc = v.emerge > 0 ? 1 - v.emerge : 1;
+      const sp = spotlit();
+      if (sp && sp.v === v) {
+        // the HR Center is pointing at this citizen
+        const pu = 0.5 + 0.5 * Math.sin(t * 5);
+        ctx.strokeStyle = alpha(PAL.gold, 0.55 + pu * 0.4); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * (0.62 + pu * 0.1), cam.ks * (0.2 + pu * 0.04), 0, 0, TAU); ctx.stroke();
+      }
       A.drawPerson(ctx, p[0], p[1], cam.ks * sc, v, t);
       if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * cam.ks * 0.3, p[1] - cam.ks * 0.6, cam.ks * 1.8, PAL.emberHot, 0.6);
-      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'villager', v, nameOf(v.ni));
+      if (v.lamp) light(p[0] + v.facing * cam.ks * 0.25, p[1] - cam.ks * 0.7, cam.ks * 1.6, PAL.emberHot, 0.45);   // a night shift keeps a lantern lit
+      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'villager', v, v.job ? crewLabel(v) : nameOf(v.ni));
     });
   }
   // guards

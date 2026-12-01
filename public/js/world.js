@@ -6,7 +6,8 @@ import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
 import { t as tr, tl } from './i18n.js';
 import { note, culprit, KIND_RES } from './insight.js';
-import { cam } from './cam.js';
+import { cam, onScreenX } from './cam.js';
+import { bindCrew, syncCrew, crewAI } from './crew.js';
 import { PAL, clamp, rand, randi, pick, lerp, mulberry, invLerp, smooth } from './util.js';
 import {
   bindAdvWorld, ensureAdv, startJourney, tickAdventure, completeJourney,
@@ -577,6 +578,7 @@ function updateVillager(v, dt) {
     v.state = 'idle'; v.visible = true; v.speed /= 1.6; v.wait = rand(0.5, 2);
   }
   const night = isNight();
+  if (v.job) { crewAI(v, dt, night); return; }
   switch (v.role) {
     case 'farmer': farmerAI(v, dt); break;
     case 'woodcutter': cutterAI(v, dt); break;
@@ -591,6 +593,14 @@ function nearestHouse(x) {
   for (const h of S.houses) if (h.lvl > 0 && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = houseSpot(h); }
   return best || { x: CORE_X + 2, z: 0 };
 }
+// the working citizens (crew.js) live on top of the villagers; this is everything they may touch
+function spawnFolk() {
+  const hs = S.houses.filter((h) => h.lvl > 0), h = hs.length ? pick(hs) : { x: 12, z: 3.4 };
+  const v = newPerson('townsfolk', h.x - 0.9, h.z - 0.5);
+  v.emerge = 0.6; live.villagers.push(v);
+  return v;
+}
+bindCrew({ live, S, PAL, pathTo, followPath, burst, say, siteAt, roadZ, GATE_X, CORE_X, nearestHouse, spawnFolk, onScreen: (x) => onScreenX(x, 2) });
 function farmerAI(v, dt) {
   const fi = v.id % 2 ? SITES.field1 : SITES.field2;
   if (v.state === 'idle') { v.state = 'go'; pathTo(v, rand(fi.x0 + 0.5, fi.x1 - 0.5), rand(fi.z1 + 0.6, fi.z0 - 0.4)); v.work = 0; }
@@ -989,7 +999,7 @@ function updateAmbient(dt) {
   // Processes: townsfolk come and go with process churn
   while (tele.procEvents.length) {
     const d = tele.procEvents.shift();
-    const folk = live.villagers.filter((v) => v.role === 'townsfolk' && !v.dead && v.state !== 'leave');
+    const folk = live.villagers.filter((v) => v.role === 'townsfolk' && !v.job && !v.dead && v.state !== 'leave');
     const cap = 4 + S.houses.filter((h) => h.lvl > 0).length * 2;
     if (d > 0 && folk.length < cap) {
       const houses = S.houses.filter((h) => h.lvl > 0);
@@ -1128,6 +1138,7 @@ export function update(dt) {
   }
   syncWorkers();
   syncGuards();
+  syncCrew(dt);
   for (const v of live.villagers) updateVillager(v, dt);
   live.villagers = live.villagers.filter((v) => !v.dead);
   for (const g of live.guards) updateGuard(g, dt);

@@ -11,6 +11,7 @@ import './realms-text.js';
 import './living-text.js';
 import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
 import { setArtModeHook, setPaintLite } from './watercolor.js';
+import { startRoster, setRosterPower } from './roster.js';
 import './cosmetics-text.js';
 import { setCosmeticsHook } from './cosmetics.js';
 import { splitFor, setPane, drawPane } from './adventure.js';
@@ -309,6 +310,7 @@ W.setViewHook(() => cam.view);
 W.setFocusHook((x) => { if (cam.showcase && performance.now() > manualCamUntil) cam.targetX = x; });
 W.init();
 initGuests();
+startRoster();   // the village's working citizens come from the machine's apps
 await W.syncFromServer();
 const back = W.load();
 initGuests();
@@ -407,7 +409,8 @@ function tick() {
     fitKingdom(false);
     updateCam(dt);
     ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
-    setPaintLite(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
+    setPaintLite(UI.settings.performanceMode === 'power');
+    setRosterPower(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
     if (split) {
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
       renderFrame(ctx, dt, W.S.t);

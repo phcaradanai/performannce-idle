@@ -26,6 +26,9 @@ import { cameoLabel } from './cameos.js';
 import { WORKS, workState, startWork, setStyle, toggleShow, progress, minutesLeft, missing, reqText, nextWork, themeOpen, themeReq, shown as workShown } from './works.js';
 import { COSMETIC_GROUPS, COLLECTIONS, bySlot, itemOf, equipped, isOwned, canBuy, reqMet, reqLabel, buyCosmetic, equipCosmetic, setPreview, clearPreview, previewState, collectionProgress, ownedCount, totalUnlockableCount, renderCosmeticThumb } from './cosmetics.js';
 import { vitalLabel } from './vitals.js';
+import { hrPane, wireHR, updateHR, hrOpen, hrSelect } from './hr.js';
+import { crewLabel, appLabel } from './crew.js';
+import { roster, ARCH, mood as jobMood } from './roster.js';
 
 const $ = (id) => document.getElementById(id);
 export const perf = { ms: 0, fps: 0, frames: 0 };
@@ -221,6 +224,16 @@ export function openFor(x, y, h) {
   if (k === 'villager' || k === 'guard') {
     const v = ref;
     say(v, chatterFor(v));
+    if (v.job) {
+      // a working citizen: their trade, the app they stand for and a way to open their file
+      const g = roster.byKey.get(v.job.key), live_ = g && !g.sim && roster.live;
+      openCard(x, y, `<h3>${esc(nameOf(v.ni))}</h3>${sub(esc(tr('hr.card.line', { job: tr('arch.' + v.job.arch), app: appLabel(v.job) })))}
+        ${sub(esc(tr('arch.' + v.job.arch + '.d')))}
+        ${g ? stat('hr.feeling', esc(tr('hr.mood.' + jobMood(g)))) + (live_ ? stat('hr.col.cpu', g.cpu + '%') + stat('hr.col.ram', Math.round(g.mem) + ' MB') : '') : ''}
+        <div class="acts"><button class="act" data-a="file"><div><b>${esc(tr('hr.card.open'))}</b><span class="d">${esc(live_ ? tr('hr.live') : tr('hr.sim'))}</span></div></button></div>`,
+        (el) => wire(el, { file: () => { closeCard(); hrSelect(v.job.key); showTab('hr'); if (!almanacOpen) toggleAlmanac(true); return false; } }));
+      return;
+    }
     const role = v.elder ? 'elder' : v.child ? 'child' : v.role;
     openCard(x, y, `<h3>${nameOf(v.ni)}</h3>${sub(tr('role.' + role))}`);
     return;
@@ -331,7 +344,7 @@ export function clickWorld(x, y, h) {
 
 // ------------------------------------------------------------------ almanac
 let almanacOpen = false, tab = 'kingdom';
-const TABS = ['kingdom', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+const TABS = ['kingdom', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
 let atelierGrp = 'arch', atelierSlot = 'buildingStyle';
 let carvePick = null, album = null, albumAt = 0;
 const mobURL = new Map();
@@ -406,6 +419,7 @@ function buildAlmanac() {
       ${tg('stewardBtn', 'alm.steward')}${tg('stewardPlusBtn', 'alm.stewardPlus')}${tg('soundBtn', 'alm.sound')}${tg('speedBtn', 'alm.speed')}
       <div class="scen">${tr('alm.stewardNote')}</div></div>
   </section>
+  <section class="pane" data-pane="hr">${hrPane()}</section>
   <section class="pane" data-pane="projects">
     <div class="wide"><div class="phead"><span class="scen" id="projHead"></span><span class="trade" id="tradeBox"></span></div><div class="pgrid" id="pgrid"></div></div>
     <div class="wide works"><h2 class="sec">${tr('wk.title')} <small class="cnt" id="wkCnt"></small></h2><p class="scen">${tr('wk.note')}</p><div class="pgrid" id="worksGrid"></div></div>
@@ -484,6 +498,7 @@ function buildAlmanac() {
   $('almX').onclick = () => toggleAlmanac(false);
   $('driftTog').onclick = () => { setDrift(!driftOn()); $('driftTog').classList.toggle('on', driftOn()); };
   el.querySelectorAll('[data-pane]').forEach((pane) => { pane.id = 'pane-' + pane.dataset.pane; });
+  wireHR($('pane-hr'));
   $('realmIn').value = S.realm || '';
   $('realmIn').oninput = (e) => { S.realm = e.target.value.slice(0, 28); };
   $('realmIn').addEventListener('keydown', (e) => e.stopPropagation());
@@ -641,6 +656,8 @@ function setHTML(id, html) {
 }
 const costLine = (c) => costHTML(c);
 function updateAlmanacLive() {
+  hrOpen(tab === 'hr');
+  if (tab === 'hr') updateHR();
   $('almSub').textContent = tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
   const row = (k, v) => `<div><span>${tr(k)}</span><b>${v}</b></div>`;
   if (tab === 'signals') for (const s of SIGS) {
@@ -947,6 +964,7 @@ export function toggleAlmanac(force) {
     placeAlmanac(stripRect, stripEdge);
   } else {
     clearPreview();
+    hrOpen(false);
     clearTimeout(panelTimer);
     el.className = '';
     if (was && el.contains(document.activeElement)) $('almanacBtn').focus({ preventScroll: true });
