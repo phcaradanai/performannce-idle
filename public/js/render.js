@@ -1347,18 +1347,23 @@ function collect(t) {
     add(pr.x, pr.z, (ctx) => {
       const a = Pc(pr.x, pr.z, pr.y), b = P(pr.px, pr.pz, pr.py);
       if (pr.kind === 'arrow') {
-        const ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
+        const ang = Math.atan2(a[1] - b[1], a[0] - b[0]), k = cam.ks;
         ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
-        ctx.strokeStyle = alpha(PAL.cream, 0.35); ctx.lineWidth = Math.max(1, cam.ks * 0.05);
-        ctx.beginPath(); ctx.moveTo(-cam.ks * 0.95, 0); ctx.lineTo(-cam.ks * 0.55, 0); ctx.stroke();
-        ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, cam.ks * 0.06);
-        ctx.beginPath(); ctx.moveTo(-cam.ks * 0.55, 0); ctx.lineTo(0, 0); ctx.stroke();
-        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(0, -1.6); ctx.lineTo(cam.ks * 0.16, 0); ctx.lineTo(0, 1.6); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = PAL.cream; ctx.fillRect(-cam.ks * 0.55, -1.5, cam.ks * 0.15, 3);
+        ctx.strokeStyle = alpha(PAL.cream, 0.5); ctx.lineWidth = Math.max(1.2, k * 0.07);   // the streak it leaves
+        ctx.beginPath(); ctx.moveTo(-k * 1.5, 0); ctx.lineTo(-k * 0.7, 0); ctx.stroke();
+        ctx.strokeStyle = alpha(PAL.ink, 0.7); ctx.lineWidth = Math.max(2.2, k * 0.12);   // dark under-stroke so it reads on sky and on snow
+        ctx.beginPath(); ctx.moveTo(-k * 0.7, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1.3, k * 0.075);
+        ctx.beginPath(); ctx.moveTo(-k * 0.7, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(-k * 0.02, -Math.max(2, k * 0.1)); ctx.lineTo(k * 0.24, 0); ctx.lineTo(-k * 0.02, Math.max(2, k * 0.1)); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(-k * 0.7, 0); ctx.lineTo(-k * 0.86, -k * 0.11); ctx.lineTo(-k * 0.5, -0.5); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-k * 0.7, 0); ctx.lineTo(-k * 0.86, k * 0.11); ctx.lineTo(-k * 0.5, 0.5); ctx.closePath(); ctx.fill();
         ctx.restore();
       } else {
-        A.drawGlow(ctx, a[0], a[1], cam.ks * 1.05, PAL.lavender, 0.72);
-        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.16, 0, TAU); ctx.fill();
+        ctx.strokeStyle = alpha(PAL.lavender, 0.5); ctx.lineWidth = Math.max(2, cam.ks * 0.26); ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(a[0], a[1]); ctx.stroke();   // the comet's tail
+        A.drawGlow(ctx, a[0], a[1], cam.ks * 1.15, PAL.lavender, 0.75);
+        ctx.fillStyle = alpha(PAL.ink, 0.5); ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.22, 0, TAU); ctx.fill();
+        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.17, 0, TAU); ctx.fill();
         light(a[0], a[1], cam.ks * 2, PAL.lavender, 0.45);
       }
     }, -5);
@@ -1428,7 +1433,18 @@ function drawBolts(ctx, t) {
   for (const b of live.bolts) {
     const u = b.t / b.life;
     const g = P(b.x, b.z, b.y);
-    if (b.lightning) {
+    if (b.pop) {
+      // a hand-inked impact star: bright core, jagged rays, gone in a blink
+      const k = 0.55 + u * 0.9, R = cam.ks * b.r * k * 1.5, n = b.big ? 9 : 7, fade = 1 - u * u;
+      ctx.save(); ctx.translate(g[0], g[1]); ctx.rotate(b.rot + u * 0.4);
+      ctx.beginPath();
+      for (let i = 0; i < n * 2; i++) { const a = (i / (n * 2)) * TAU, rr = i % 2 ? R * 0.45 : R * (0.9 + ((i * 7) % 3) * 0.14); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath();
+      ctx.fillStyle = alpha(b.col || PAL.cream, 0.92 * fade); ctx.fill();
+      ctx.lineWidth = Math.max(1, cam.ks * 0.07); ctx.strokeStyle = alpha(PAL.ink, 0.55 * fade); ctx.stroke();
+      ctx.fillStyle = alpha('#ffffff', 0.9 * fade); ctx.beginPath(); ctx.arc(0, 0, R * 0.32, 0, TAU); ctx.fill();
+      ctx.restore();
+    } else if (b.lightning) {
       const gx = g[0], gy = g[1], fade = 1 - u;
       ctx.strokeStyle = alpha(PAL.core, 0.35 * fade); ctx.lineWidth = Math.max(4, cam.ks * 0.36) * fade;
       ctx.beginPath(); let x = gx + (Math.random() - 0.5) * 16; ctx.moveTo(x, -10);

@@ -158,6 +158,18 @@ its share and the journey gets a pane of its own beside it (at the end of a top 
 the foot of a side strip), so neither covers the other. The × in the pane's corner gives the whole
 strip back; it also returns on its own when the party comes home.
 
+The pane is staged like a page of a storybook. Each beat of the journey has its own framing (a slow
+push-in on a roadside encounter, a wide shot for a fight, a close, warm frame at the campfire, a
+dramatic zoom on a guardian's entrance, rays of light on a discovery), an inked panel border, a
+chapter ribbon when a new act begins, narration in a caption box, and speech and thought balloons
+with tails. Empowered skills cut in with a close-up of the hero on a slanted inset panel; hits land
+as inked starbursts with lettered sound effects (WHAM! ZAP! TWANG! BOOM!, or their Thai
+counterparts), and a guardian telegraphs its strike with a red "!" and a trembling frame. Aerin,
+Lira and Pip each have a build, a weapon and a colour ring so they stay distinct even in a small
+dock; every road encounter has its own figure (a stall-keeper, a pirate with a parrot, a nine-tailed
+fox spirit, a camel trader, a miner with a crystal cart, a stargazer, a masked shrine keeper, a runed
+monolith), and each of the eight guardians has its own silhouette, kept readable against its realm.
+
 Side docks are drawn as their own map rather than a squeezed strip: a warm village below the wall,
 cooler wilds beyond it, a crisp road, and the province along the far margin (shore and sea, dunes,
 snowfield). Frost and province tints are lighter from above so the map keeps its contrast.
@@ -301,6 +313,6 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
   `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` golden-hour light and seasonal drift, `rifts.js` Rift Packs and locations (`mobs.js` their foes),
-  `adventure.js` the expedition window, `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
   `roster.js` the process roster and professions, `crew.js` the working villagers, `hr.js` the HR Center (`hr-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

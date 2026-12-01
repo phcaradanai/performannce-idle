@@ -839,6 +839,8 @@ const KNOCK = { arrow: 0.1, bolt: 0.35, smite: 1.1, guard: 0.18, core: 0.3 };
 export function damage(e, amt, src) {
   if (e.hp <= 0) return;
   e.hp -= amt; e.hit = 1;
+  // a comic impact star where it landed; arrows are small, bolts and smites are big, elites get gold
+  if (live.bolts.length < 24) live.bolts.push({ x: e.x, z: e.z, y: (e.alt || 0) + e.size * 0.62, t: 0, life: src === 'smite' ? 0.32 : 0.22, r: src === 'arrow' ? 0.22 : src === 'guard' ? 0.3 : 0.45, big: src === 'smite' || src === 'bolt', rot: Math.random() * 6, pop: true, col: src === 'bolt' ? '#efe4ff' : src === 'smite' ? PAL.coreHot : e.rank ? PAL.gold : PAL.cream });
   // a little knockback sells the hit; elites barely budge
   e.x = Math.min(RIFT_X - 1, e.x + (KNOCK[src] || 0) / (e.rank ? 3 : 1));
   if (e.hp <= 0) kill(e, src);
