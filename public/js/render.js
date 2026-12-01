@@ -15,10 +15,10 @@ import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
 import { drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
-import { collectCommissions, drawCameo, drawWonders } from './wonders.js';
+import { collectCommissions, drawCameo, drawWonders, wonderOnGlass } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
-import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes } from './watercolor.js';
+import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
@@ -52,11 +52,12 @@ function drawSky(ctx, t = 0) {
   const g = ctx.createLinearGradient(0, 0, 0, hy + 10);
   g.addColorStop(0, top); g.addColorStop(1, bot);
   ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, hy + 12);
-  wcSkyWashes(ctx, cam.W, cam.H, hy, top, mixHex(top, bot, 0.5), bot, t);
+  // blue and cream average to a muddy green: the middle of the sky passes through rose-lavender instead
+  wcSkyWashes(ctx, cam.W, cam.H, hy, top, mixHex(mixHex(top, bot, 0.5), PAL.rose, 0.24), bot, t);
   const sunU = (S.day - 0.22) / 0.62;
   if (sunU > -0.05 && sunU < 1.05) {
     const sx = cam.W * (0.08 + sunU * 0.84), sy = hy - Math.sin(clamp(sunU) * Math.PI) * hy * 0.75 + hy * 0.12;
-    A.drawGlow(ctx, sx, sy, hy * 0.85, PAL.peach, isWatercolor() ? 0.30 : 0.26);
+    A.drawGlow(ctx, sx, sy, hy * 0.72, PAL.peach, isWatercolor() ? 0.2 : 0.22);
     A.drawGlow(ctx, sx, sy, hy * 0.42, PAL.emberHot, isWatercolor() ? 0.34 : 0.38);
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(sx, sy, Math.max(6, hy * 0.07), 0, TAU); ctx.fill();
   }
@@ -113,8 +114,26 @@ function cloudSprite(seed, tintCol) {
   const bucket = tintCol ? tintCol : PAL.haze;
   return A.sprite('cloud:' + (seed % 5) + ':' + bucket, 7, 2.4, (g) => {
     const r = mulberry(seed);
-    const core = mixHex(PAL.cream, bucket, 0.24);
-    const edge = mixHex(PAL.haze, bucket, 0.38);
+    // clouds are white-pink with cool lavender undersides; a warm yellow cloud over blue sky reads as green
+    const core = mixHex('#fffaf3', PAL.rose, 0.1);
+    const edge = mixHex(PAL.mist, '#fff4ee', 0.45);
+    if (isWatercolor()) {
+      // lifted-out cumulus: pale paper tops, a cool lavender belly, soft but defined edges
+      const belly = mixHex(PAL.lavender, edge, 0.5);
+      const puffs = [];
+      for (let i = 0; i < 7; i++) puffs.push([(i - 3) * 0.85 + (r() - 0.5) * 0.4, -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, 0.72 + r() * 0.5]);
+      for (const [x, y, rad] of puffs) {
+        const gr = g.createRadialGradient(x, y + rad * 0.25, rad * 0.2, x, y + rad * 0.2, rad * 1.02);
+        gr.addColorStop(0, alpha(belly, 0.5)); gr.addColorStop(0.85, alpha(belly, 0.36)); gr.addColorStop(1, alpha(belly, 0));
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y + rad * 0.2, rad * 1.02, 0, TAU); g.fill();
+      }
+      for (const [x, y, rad] of puffs) {
+        const gr = g.createRadialGradient(x - rad * 0.25, y - rad * 0.3, rad * 0.1, x, y, rad);
+        gr.addColorStop(0, alpha(PAL.cream, 0.96)); gr.addColorStop(0.72, alpha(core, 0.9)); gr.addColorStop(1, alpha(core, 0));
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, TAU); g.fill();
+      }
+      return;
+    }
     for (let i = 0; i < 7; i++) {
       const x = (i - 3) * 0.85 + (r() - 0.5) * 0.4, y = -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, rad = 0.72 + r() * 0.5;
       const gr = g.createRadialGradient(x - 0.2, y - 0.3, 0.1, x, y, rad);
@@ -182,8 +201,10 @@ function drawHills(ctx) {
     }
     ctx.lineTo(span + 14, cam.H); ctx.closePath();
     const g = ctx.createLinearGradient(0, hy - cam.H * 0.25, 0, hy + 6);
-    const ridge = mixHex(PAL[L.col], PAL.haze, idx === 0 ? 0.22 : idx === 1 ? 0.1 : 0);
-    g.addColorStop(0, ridge); g.addColorStop(1, mixHex(ridge, PAL.haze, 0.45 * dl));
+    let ridge = mixHex(PAL[L.col], PAL.haze, idx === 0 ? 0.22 : idx === 1 ? 0.1 : 0);
+    // painters push distance toward the sky's own hue, not grey: far ridges borrow the horizon wash
+    if (isWatercolor()) ridge = mixHex(ridge, skyCols(S.day)[1], [0.3, 0.16, 0.05][idx]);
+    g.addColorStop(0, ridge); g.addColorStop(1, mixHex(ridge, isWatercolor() ? skyCols(S.day)[1] : PAL.haze, (isWatercolor() ? 0.55 : 0.45) * dl));
     ctx.fillStyle = g; ctx.fill();
     if (isWatercolor()) {
       ctx.save();
@@ -1436,7 +1457,7 @@ function drawHaze(ctx) {
   const hy = horizonY(), d = cam.groundY - hy;
   const bot = skyCols(S.day)[1];
   const g = ctx.createLinearGradient(0, hy - d * 0.25, 0, hy + d * 0.55);
-  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.32, alpha(bot, 0.2)); g.addColorStop(1, alpha(bot, 0));
+  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.32, alpha(bot, 0.15)); g.addColorStop(1, alpha(bot, 0));
   ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.25, cam.W, d * 0.8);
 }
 function drawFireflies(ctx, t, night) {
@@ -1714,12 +1735,20 @@ export function renderFrame(ctx, dt, t) {
   drawBolts(ctx, t);
   drawBirds(ctx);
   drawMotes(ctx, t, night);
+  keyGrade(ctx, 0, 0, cam.W, cam.H, top);
   // 3) grade: multiply keeps contrast (no milky haze at night)
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
   const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
   if (gc[0] < 252 || gc[1] < 252 || gc[2] < 252) {
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = `rgb(${gc[0] | 0},${gc[1] | 0},${gc[2] | 0})`;
+    ctx.fillRect(0, 0, cam.W, cam.H);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  if (night > 0.04) {
+    // multiply alone crushes darks into grey-brown mud; a breath of the palette's night hue keeps shadows luminous and coloured
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = alpha(mixHex(theme.shadeCol, '#4458b0', 0.55), night * 0.17);
     ctx.fillRect(0, 0, cam.W, cam.H);
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -1739,16 +1768,23 @@ export function renderFrame(ctx, dt, t) {
   Life.drawWeatherLife(ctx, t);
   drawSkyEventWeather(ctx, t);
   if (!document.body.classList.contains('app')) drawVignette(ctx);
-  drawPaperOverlay(ctx, cam.W, cam.H, 0.16);
+  // 4b) watercolor: the whole finished scene is repainted in one pass (paper overlay only as a fallback)
+  if (!paintScene(ctx, 0, 0, cam.W, cam.H)) drawPaperOverlay(ctx, cam.W, cam.H, 0.16);
   Gs.captureQueuedPhoto(ctx);
   // 5) readable overlays
   drawTexts(ctx);
   drawBubbles(ctx);
   drawLens(ctx);
-  drawWonders(ctx, hover);
-  // Encounters at the glass sit in front of the kingdom and its labels.
+  // Encounters at the glass sit in front of the kingdom and its labels; in watercolor they are
+  // painted too, but only where they changed pixels, so the labels beneath stay crisp.
+  const wc = isWatercolor();
+  if (!wc) drawWonders(ctx, hover);
   drawAdventure(ctx, t);
+  const glassArt = wc && (Gs.glassBusy() || wonderOnGlass());
+  if (glassArt) beginOverlayPaint(ctx, 0, 0, cam.W, cam.H);
+  if (wc) drawWonders(ctx, hover);
   Gs.drawGlass(ctx, t, hit);
+  if (glassArt) endOverlayPaint(ctx);
 }
 
 export function hitTest(x, y) {

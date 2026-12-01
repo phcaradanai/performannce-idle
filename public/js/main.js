@@ -10,7 +10,7 @@ import { updateLife, lifeDebug } from './moments.js';
 import './realms-text.js';
 import './living-text.js';
 import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
-import { setArtModeHook } from './watercolor.js';
+import { setArtModeHook, setPaintLite } from './watercolor.js';
 import './cosmetics-text.js';
 import { setCosmeticsHook } from './cosmetics.js';
 import { splitFor, setPane, drawPane } from './adventure.js';
@@ -407,6 +407,7 @@ function tick() {
     fitKingdom(false);
     updateCam(dt);
     ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
+    setPaintLite(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
     if (split) {
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
       renderFrame(ctx, dt, W.S.t);

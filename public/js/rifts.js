@@ -6,7 +6,7 @@
 // Bounties stay a fixed pool per wave, so no pack or place pays more than another.
 import { S, live, toast, canAfford, pay, season, burst, RIFT_X, roadZ, decor } from './world.js';
 import { cam, topShoreZ } from './cam.js';
-import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade } from './util.js';
+import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
 
@@ -18,6 +18,8 @@ export const PACKS = {
   bloom: { mobs: ['shroom', 'spore', 'snail'], a: '#e9a7c0', b: '#8a6aa0', core: '#fff0f6', fx: 'petal', cost: { gold: 30000, wood: 1500 } },
   clockwork: { mobs: ['tinsoldier', 'gearling', 'keybug'], a: '#e2c27a', b: '#8a7a6a', core: '#fff6dc', fx: 'cog', cost: { gold: 60000, wood: 1500, stone: 1500 } },
 };
+// rifts are focal points: each world's two ring colours carry a little more chroma than the land around them
+for (const p of Object.values(PACKS)) { p.a = retune(p.a, { c: 1.12 }); p.b = retune(p.b, { c: 1.1, l: -0.02 }); }
 export const PACK_KEYS = Object.keys(PACKS);
 // mob stats: hit points, pace, bite, size (the pool shares one fixed bounty per wave)
 export const MOB_BASE = {

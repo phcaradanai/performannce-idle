@@ -6,7 +6,7 @@ import { S, daylight } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
-import { drawPaperOverlay, wcSkyWashes } from './watercolor.js';
+import { drawPaperOverlay, wcSkyWashes, paintScene, keyGrade } from './watercolor.js';
 import {
   DESTS, HERO_DEFS, ADV_OUTFITS, ensureAdv, hydrateLegacyExp, currentStage,
 } from './adventure-rpg.js';
@@ -194,7 +194,7 @@ function scenePane(ctx, t, e, R, M) {
   // Authentic watercolor sky washes inside pane
   ctx.save();
   ctx.translate(x, y);
-  wcSkyWashes(ctx, W, H, Math.max(20, gy - y), destDef.sky[0], mixHex(destDef.sky[0], destDef.sky[1], 0.5), destDef.sky[1], t);
+  wcSkyWashes(ctx, W, H, Math.max(20, gy - y), destDef.sky[0], mixHex(mixHex(destDef.sky[0], destDef.sky[1], 0.5), PAL.rose, 0.2), destDef.sky[1], t);
   ctx.restore();
 
   // Stars for Star/Sunken/Night/Camp
@@ -290,7 +290,6 @@ function scenePane(ctx, t, e, R, M) {
 
   // Handcrafted watercolor magic/combat VFX & Aid beam
   drawCombatVfx(ctx, e, heroesPos, bossX, deckY, s, x, y, W, H);
-  drawFloatingNumbers(ctx, M, e, heroesPos[1], bossX, deckY, s);
 
   // Foreground silhouettes brushing past bottom edge (non-sailing)
   if (!sailing) fore(ctx, x, W, y + H - capH, dist, e.dest, s);
@@ -303,9 +302,12 @@ function scenePane(ctx, t, e, R, M) {
   }
 
   // Cold-press watercolor paper finish over the living scene
-  drawPaperOverlay(ctx, R.x + R.w, R.y + R.h, 0.11);
+  keyGrade(ctx, R.x, R.y, R.w, R.h);
+  if (!paintScene(ctx, R.x, R.y, R.w, R.h)) drawPaperOverlay(ctx, R.x + R.w, R.y + R.h, 0.11);
 
   // Interactive HUD overlays (Speech bubble -> Boss HP / Choice Pills -> Caption -> Top Buttons)
+  // Floating combat numbers are text, so they sit above the painted scene and stay crisp.
+  drawFloatingNumbers(ctx, M, e, heroesPos[1], bossX, deckY, s);
   if (e.bubble) drawSpeechBubble(ctx, e.bubble, heroesPos, npcX, deckY, s, x, y, W, capH, H);
   if (inCombat) drawCombatBar(ctx, M, e, kind);
   if (kind === 'choice' && e.choice?.picked == null) drawChoicePills(ctx, M, e, st);

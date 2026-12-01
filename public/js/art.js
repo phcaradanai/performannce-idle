@@ -132,8 +132,15 @@ function dabs(g, rng, x, y, w, h, n, col, a, size) {
 }
 function groundShadow(g, w, d = 0.35) {
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, w);
-  gr.addColorStop(0, 'rgba(59,46,69,0.28)');
-  gr.addColorStop(1, 'rgba(59,46,69,0)');
+  if (isWatercolor()) {
+    // a painted cast shadow: a cool lavender wash that holds its body, then drops off at a soft dried edge
+    gr.addColorStop(0, 'rgba(74,58,102,0.30)');
+    gr.addColorStop(0.7, 'rgba(74,58,102,0.24)');
+    gr.addColorStop(1, 'rgba(74,58,102,0)');
+  } else {
+    gr.addColorStop(0, 'rgba(59,46,69,0.28)');
+    gr.addColorStop(1, 'rgba(59,46,69,0)');
+  }
   g.fillStyle = gr;
   g.save(); g.scale(1, d); g.beginPath(); g.arc(0, 0, w, 0, TAU); g.fill(); g.restore();
 }

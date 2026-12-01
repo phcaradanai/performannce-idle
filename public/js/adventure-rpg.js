@@ -1,6 +1,6 @@
 // Living Adventure RPG simulation engine & persistent cross-expedition memory.
 // Cleanly decoupled from render.js / world.js circular imports via bindAdvWorld().
-import { clamp, mulberry, PAL } from './util.js';
+import { clamp, mulberry, PAL, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import './adventure-text.js';
 
@@ -49,7 +49,7 @@ export const DESTS = {
   },
   deep: {
     id: 'deep', tier: 2, secret: false, dur: 195,
-    sky: ['#5c516f', '#897894'], far: '#695c78', mid: '#514560', ground: '#7f7284', water: '#6ea8ba',
+    sky: ['#4f4a7c', '#8e7bb0'], far: '#675c90', mid: '#483f76', ground: '#7a6d98', water: '#6ea8ba',
     scenes: ['cavern', 'cavern', 'ruins', 'cavern'],
     eventPool: ['rail', 'merchant'],
     boss: { id: 'golem', kind: 'golem', maxHp: 440, col: '#8b77ad', glow: '#9be7e5' },
@@ -103,6 +103,12 @@ export const DESTS = {
   },
 };
 
+// every realm's land, sky and water are tuned as one family: livelier chroma, mid-distance a touch deeper
+// so the party and foes read against it, and each realm leans toward its own light
+for (const d of Object.values(DESTS)) {
+  d.sky = d.sky.map((c, i) => retune(c, { c: 1.16, l: i ? 0.005 : -0.012 }));
+  for (const k of ['far', 'mid', 'ground', 'water']) d[k] = retune(d[k], { c: k === 'far' ? 1.12 : 1.18, l: k === 'mid' ? -0.02 : 0 });
+}
 export const DEST_ORDER = ['crown', 'wild', 'deep', 'star', 'ocean', 'desert', 'forbidden', 'sunken'];
 
 export const DISCOVERIES = DEST_ORDER.flatMap((dest) =>

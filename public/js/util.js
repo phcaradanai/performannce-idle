@@ -54,9 +54,48 @@ export function mixHex(c1, c2, t) {
   const h = (v) => Math.round(v).toString(16).padStart(2, '0');
   return '#' + h(lerp(A[0], B[0], t)) + h(lerp(A[1], B[1], t)) + h(lerp(A[2], B[2], t));
 }
-// Darken toward a cool plum rather than black, keeps outlines painterly.
-export const shade = (hex, t) => mixHex(hex, '#3b2e45', t);
-export const tint = (hex, t) => mixHex(hex, '#fff8ea', t);
+// ---------- OKLab: colour relationships are judged where the eye does ----------
+const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const unlin = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+export function toLab(hex) {
+  const [R, G, B] = hexToRgb(hex).map(lin);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+export function fromLab([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const ch = (v) => Math.round(clamp(unlin(clamp(v, 0, 1)), 0, 255));
+  const R = ch(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), G = ch(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), B = ch(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return '#' + [R, G, B].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+// Re-tune a colour: chroma multiplier, lightness shift, and a pull toward another colour's hue
+// (the pull acts on a/b only, so it recolours light without changing how bright it is).
+export function retune(hex, { c = 1, l = 0, to = null, t = 0 } = {}) {
+  const [L, a, b] = toLab(hex);
+  let A = a * c, B = b * c;
+  if (to && t) { const [, ta, tb] = toLab(to); const tc = Math.hypot(ta, tb) || 1, hc = Math.hypot(A, B); const k = Math.max(hc, tc * 0.35) / tc; A += (ta * k - A) * t; B += (tb * k - B) * t; }
+  return fromLab([clamp(L + l, 0.04, 0.99), A, B]);
+}
+// Shadows fall toward the palette's own shadow hue and stay rich (chroma is kept, not greyed away);
+// tints rise toward its key light. Both follow the active palette so every painter shares one atmosphere.
+let SHADE_HEX = '#3b2e45', LIGHT_HEX = '#fff8ea';
+const shadeCache = new Map(), litCache = new Map();
+export function shade(hex, t) {
+  const k = hex + t;
+  let v = shadeCache.get(k);
+  if (v) return v;
+  const [L, a, b] = toLab(hex), [Ls, as, bs] = toLab(SHADE_HEX);
+  const rich = 1 + 0.2 * t;
+  v = fromLab([L + (Ls - L) * t, (a + (as - a) * t * 0.8) * rich, (b + (bs - b) * t * 0.8) * rich]);
+  if (shadeCache.size > 4000) shadeCache.clear();
+  shadeCache.set(k, v);
+  return v;
+}
+export const tint = (hex, t) => mixHex(hex, LIGHT_HEX, t);
+export const shadeHex = () => SHADE_HEX;
+export const keyHex = () => LIGHT_HEX;
 export const alpha = (hex, a) => {
   const c = hexToRgb(hex);
   return rgb(c[0], c[1], c[2], a);
@@ -93,6 +132,7 @@ const BASE = {
 // sky stops: [dayFraction, zenith, horizon]; night grade: multiply colour + strength
 export const THEMES = {
   meadow: {
+    key: '#ffe2ae', shadeCol: '#46385f', chroma: 1.16,
     name: 'Sage Meadow', sw: ['#a8b892', '#d38e7e', '#85a6a8', '#f3e7d2'],
     pal: {},
     sky: [[0, '#8b88bb', '#c2b4d3'], [0.2, '#948bb7', '#e6b6bb'], [0.27, '#a6b4cd', '#f6d0b5'], [0.4, '#a9cad6', '#f3e7d2'],
@@ -100,6 +140,7 @@ export const THEMES = {
     night: [136, 128, 184, 0.8],
   },
   blossom: {
+    key: '#ffd8c6', shadeCol: '#583a58', chroma: 1.12,
     name: 'Peach Blossom', sw: ['#e2b4b6', '#f0c6a6', '#b39cbf', '#f8e6da'],
     pal: {
       grass: '#b0b78f', grass2: '#9fa983', grass3: '#879479', grassLight: '#d2d3ad', groundFar: '#cbcca5', groundNear: '#99a283', topFar: '#9a9a8a', topMid: '#a8ad8c',
@@ -113,6 +154,7 @@ export const THEMES = {
     night: [146, 130, 178, 0.78],
   },
   lavender: {
+    key: '#f6dcf0', shadeCol: '#3c3a72', chroma: 1.22,
     name: 'Lavender Dusk', sw: ['#a3b39d', '#9d90bf', '#7fa3ad', '#ece4ee'],
     pal: {
       grass: '#a3b39d', grass2: '#91a28e', grass3: '#7b8c80', grassLight: '#c5cfb6', groundFar: '#bcc6ae', groundNear: '#8a9a89', topFar: '#8c9690', topMid: '#9aa894',
@@ -127,18 +169,20 @@ export const THEMES = {
   },
   // families earned over time (see works.js THEME_REQ): each keeps the same soft contrast
   honey: {
+    key: '#ffd9a2', shadeCol: '#5a3a46', chroma: 1.14,
     name: 'Honey Hearth', sw: ['#e6b679', '#d9906a', '#b5b88a', '#f8e7cc'],
     pal: {
       grass: '#b5b88a', grass2: '#a3a87c', grass3: '#8c936f', grassLight: '#d6d3a6', groundFar: '#cdc89c', groundNear: '#9c9f78', topFar: '#9c9a80', topMid: '#adae86',
-      treeOak: '#b3b27a', treeAutumn: '#e2b072', treeBirch: '#cbc58c', treePine: '#7f9682', treeBlossom: '#efc8a8', moss: '#a7a879', pine: '#7f9682', pineDark: '#677c6c',
+      treeOak: '#a8b277', treeAutumn: '#e2a96c', treeBirch: '#c6c688', treePine: '#6f9484', treeBlossom: '#efc8a8', moss: '#a7a879', pine: '#7f9682', pineDark: '#677c6c',
       roofRed: '#d9906a', roofBlue: '#8fa6a0', roofMoss: '#b3a874', roofPlum: '#b88f8a', roofSand: '#e6b679',
       hill1: '#dcc6b4', hill2: '#cfbfa3', hill3: '#b8b48c', treeline: '#a19f7c', haze: '#f8e7cc',
     },
-    sky: [[0, '#8d84b0', '#cdb2c4'], [0.2, '#a08ab0', '#f0bca8'], [0.27, '#c8b4c0', '#fbd3a8'], [0.4, '#bcd0d4', '#f9e6c8'],
-      [0.62, '#bcd0d4', '#f9e6c8'], [0.76, '#c09ab0', '#f8bf96'], [0.84, '#9583ae', '#e6aea8'], [1, '#8d84b0', '#cdb2c4']],
+    sky: [[0, '#8d84b0', '#cdb2c4'], [0.2, '#a08ab0', '#f0bca8'], [0.27, '#c8b4c0', '#fbd3a8'], [0.4, '#a2c6d6', '#f9e6c8'],
+      [0.62, '#a2c6d6', '#f9e6c8'], [0.76, '#c09ab0', '#f8bf96'], [0.84, '#9583ae', '#e6aea8'], [1, '#8d84b0', '#cdb2c4']],
     night: [150, 128, 170, 0.78],
   },
   seaglass: {
+    key: '#e4f6ec', shadeCol: '#2e4a6c', chroma: 1.16,
     name: 'Seaglass', sw: ['#7aaab4', '#a2bba6', '#d6978a', '#edf2ec'],
     pal: {
       grass: '#a2bba6', grass2: '#90ab98', grass3: '#7a958a', grassLight: '#c6d7c2', groundFar: '#b9cbb2', groundNear: '#89a291', topFar: '#88a097', topMid: '#98b09e',
@@ -151,18 +195,20 @@ export const THEMES = {
     night: [124, 136, 184, 0.8],
   },
   plum: {
+    key: '#ffd3da', shadeCol: '#46285c', chroma: 1.16,
     name: 'Plum Twilight', sw: ['#9a7fa6', '#c2848f', '#aab097', '#f2e4ea'],
     pal: {
-      grass: '#aab097', grass2: '#989f88', grass3: '#83897b', grassLight: '#cbcdb4', groundFar: '#c2c2aa', groundNear: '#929885', topFar: '#94948a', topMid: '#a2a790',
+      grass: '#a6b48f', grass2: '#94a483', grass3: '#7d8e78', grassLight: '#c8d0b0', groundFar: '#bec5a6', groundNear: '#8a9a80', topFar: '#94948a', topMid: '#a2a790',
       treeOak: '#a3a48e', treeAutumn: '#cf9fa8', treeBirch: '#b6b99a', treePine: '#768c90', treeBlossom: '#e1b6c8', moss: '#9ea590', pine: '#768c90', pineDark: '#5f7379',
       roofRed: '#c2848f', roofBlue: '#8e97b8', roofMoss: '#a5a98e', roofPlum: '#9a7fa6', roofSand: '#ddb3a4',
       hill1: '#cdbcd6', hill2: '#bfb3c8', hill3: '#aaa99a', treeline: '#94958a', haze: '#f2e4ea',
     },
-    sky: [[0, '#7d74ab', '#b9a6cc'], [0.2, '#8f7bb0', '#e0aebf'], [0.27, '#b2a2c8', '#f3c8c2'], [0.4, '#b6bfda', '#f2e4ea'],
-      [0.62, '#b6bfda', '#f2e4ea'], [0.76, '#a68cbc', '#eab0b8'], [0.84, '#7f72aa', '#cda2be'], [1, '#7d74ab', '#b9a6cc']],
+    sky: [[0, '#7d74ab', '#b9a6cc'], [0.2, '#8f7bb0', '#e0aebf'], [0.27, '#b2a2c8', '#f3c8c2'], [0.4, '#a3b2dc', '#efe2ee'],
+      [0.62, '#a3b2dc', '#efe2ee'], [0.76, '#a68cbc', '#eab0b8'], [0.84, '#7f72aa', '#cda2be'], [1, '#7d74ab', '#b9a6cc']],
     night: [128, 112, 176, 0.82],
   },
   moss: {
+    key: '#f4e9ae', shadeCol: '#2c4852', chroma: 1.2,
     name: 'Mossgrove', sw: ['#7f9e7c', '#b98674', '#7d9aa6', '#e9ebdd'],
     pal: {
       grass: '#97ad88', grass2: '#859d7a', grass3: '#6f876c', grassLight: '#bccaa2', groundFar: '#adbd96', groundNear: '#7d9474', topFar: '#7f9178', topMid: '#8ea47f',
@@ -175,6 +221,7 @@ export const THEMES = {
     night: [120, 130, 170, 0.82],
   },
   ember: {
+    key: '#ffcca4', shadeCol: '#5c2c46', chroma: 1.12,
     name: 'Apricot Ember', sw: ['#e08f7a', '#eab084', '#b3b48c', '#fae2d0'],
     pal: {
       grass: '#b3b48c', grass2: '#a1a37f', grass3: '#8a8e72', grassLight: '#d6d1a8', groundFar: '#cfc59e', groundNear: '#9c9b7b', topFar: '#9e9683', topMid: '#ada987',
@@ -202,7 +249,7 @@ export const BIOMES = {
     sky: ['#f3d2a6', 0.3],
   },
   tundra: {
-    pal: { grass: '#c9d3cf', grass2: '#b9c5c2', grass3: '#a2b0b2', grassLight: '#e6ece8', groundFar: '#d9e0dd', groundNear: '#aebbb9', topFar: '#a9b6b6', topMid: '#b8c4c1',
+    pal: { grass: '#c0cfcd', grass2: '#aebfbe', grass3: '#93a8ab', grassLight: '#e2ebe8', groundFar: '#d3dfdc', groundNear: '#98adae', topFar: '#a9b6b6', topMid: '#b8c4c1',
       treePine: '#7d989c', pine: '#7d989c', pineDark: '#667f86', treeOak: '#9db1ad', treeBirch: '#b8c6be', treeBlossom: '#d9d3e4', treeAutumn: '#b9b3c9', moss: '#9fb3ad',
       hill1: '#d0d6e6', hill2: '#c2cdd9', hill3: '#b7c4c4', treeline: '#8ea3a4', haze: '#eef0f3', water: '#b8d3db', waterDeep: '#9dbfcb', wheat: '#d9d3bd' },
     sky: ['#cfdcec', 0.3],
@@ -221,19 +268,54 @@ function seasonal(P, sn, top = false) {
     m('treeOak', P.grassLight, 0.22); m('treeBirch', P.grassLight, 0.25); m('grass', P.grassLight, 0.12); m('groundFar', P.grassLight, 0.15);
   } else if (sn === 2) {
     m('treeOak', P.autumn, 0.7); m('treeBirch', P.mustard, 0.5); m('treeBlossom', P.coral, 0.35); m('moss', P.autumn, 0.3);
-    for (const k of ['grass', 'grass2', 'groundFar', 'groundNear', 'topMid']) m(k, P.wheat, 0.22);
+    for (const k of ['grass', 'grass2', 'groundFar', 'groundNear', 'topMid']) m(k, P.wheat, 0.34);
+    m('grass3', P.autumn, 0.14); m('treePine', P.moss, 0.12);
   } else if (sn === 3) {
     // from above, frost stays a light dusting so the map keeps its contrast
     const f = top ? 0.6 : 0.82;
     for (const k of ['grass', 'grass2', 'grass3', 'grassLight', 'groundFar', 'groundNear', 'topFar', 'topMid']) m(k, '#f4f1ee', (k === 'grass3' ? 0.35 : 0.55) * f);
-    for (const k of ['treeOak', 'treeBirch', 'treeAutumn', 'treeBlossom', 'moss', 'sage']) { m(k, P.stone2, 0.4 * f); m(k, '#f6f3f0', 0.25 * f); }
+    for (const k of ['treeOak', 'treeBirch', 'treeAutumn', 'treeBlossom', 'moss', 'sage']) { m(k, '#a9b8da', 0.36 * f); m(k, '#f4f4fa', 0.22 * f); }
     m('treePine', '#f6f3f0', 0.15); m('pine', '#f6f3f0', 0.15);
     for (const k of ['hill1', 'hill2', 'hill3', 'treeline']) m(k, '#f4f1ee', 0.35);
     m('water', '#eef3f4', 0.55); m('waterDeep', '#e2eaee', 0.5); m('wheat', P.stone, 0.5); m('wheat2', P.stone, 0.5);
     // the road stays a trodden, warmer track through the snow so it never vanishes
     m('road', P.wood, 0.2); m('road2', P.wood2, 0.2);
     P.snow = '#fbf9f6';
+    for (const k of ['pineDark', 'treeline', 'woodDark']) P[k] = retune(P[k], { l: -0.035 });
   }
+}
+// ---------- harmony: every palette is tuned as one family, not as a bag of swatches ----------
+// foliage and land gain chroma and value range (shadows deepen, lights glow), accents sit at the same
+// saturation as their surroundings, and all of it leans toward the palette's own key light and shadow hue.
+const G_LAND = ['grass', 'grass2', 'grass3', 'grassLight', 'groundFar', 'groundNear', 'topFar', 'topMid', 'moss', 'forest', 'pine', 'pineDark', 'treeOak', 'treePine', 'treeBlossom', 'treeBirch', 'treeAutumn', 'hill1', 'hill2', 'hill3', 'treeline'];
+const G_ACCENT = ['roofRed', 'roofBlue', 'roofMoss', 'roofPlum', 'roofSand', 'coral', 'mustard', 'lavender', 'sage', 'rose', 'teal', 'peach', 'gold', 'goldDark', 'ember', 'blossom', 'blossomDark', 'autumn', 'sky', 'water', 'waterDeep'];
+const G_STRUCT = ['stone', 'stone2', 'stoneDark', 'wood', 'wood2', 'woodDark', 'plaster', 'plaster2', 'wall1', 'wall2', 'wall3', 'wall4', 'road', 'road2', 'dirt', 'wheat', 'wheat2', 'wheatHead', 'skin', 'skin2', 'skin3', 'gloom', 'gloom2', 'mist'];
+function harmonize(P, th, light, dark) {
+  const ch = th.chroma || 1.1;
+  for (const k of G_LAND) {
+    if (!P[k]) continue;
+    const L = toLab(P[k])[0];
+    const lit = clamp((L - 0.66) / 0.2), shd = clamp((0.66 - L) / 0.25);
+    P[k] = retune(P[k], { c: ch, l: (L - 0.7) * 0.22, to: lit > shd ? light : dark, t: lit > shd ? 0.1 * lit : 0.16 * shd });
+  }
+  for (const k of G_ACCENT) if (P[k]) P[k] = retune(P[k], { c: ch * 0.98, to: light, t: 0.06 });
+  for (const k of G_STRUCT) {
+    if (!P[k]) continue;
+    const L = toLab(P[k])[0], lit = clamp((L - 0.7) / 0.2), shd = clamp((0.62 - L) / 0.3);
+    P[k] = retune(P[k], { c: 1.06, to: lit > shd ? light : dark, t: lit > shd ? 0.09 * lit : 0.2 * shd });
+  }
+  P.groundNear = retune(P.groundNear, { l: -0.025, to: dark, t: 0.12 });
+  P.grass3 = retune(P.grass3, { l: -0.015, to: dark, t: 0.1 });
+  P.ink = retune(P.ink, { to: dark, t: 0.35 });
+  P.haze = retune(P.haze, { c: 1.1, to: light, t: 0.3 });
+}
+const skyCache = new Map();
+function gradedSky(id, th) {
+  if (skyCache.has(id)) return skyCache.get(id);
+  const ch = th.chroma || 1.1;
+  const out = th.sky.map(([u, z, h]) => [u, retune(z, { c: ch * 1.08, l: -0.02, to: th.shadeCol, t: 0.06 }), retune(h, { c: ch * 1.06, to: th.key, t: 0.2 })]);
+  skyCache.set(id, out);
+  return out;
 }
 export let topView = false;
 export function applyTheme(id, sn = seasonId, bi = biomeId, top = topView) {
@@ -242,12 +324,18 @@ export function applyTheme(id, sn = seasonId, bi = biomeId, top = topView) {
   biomeId = BIOMES[bi] ? bi : 'vale';
   const B = BIOMES[biomeId];
   // the province tints the sky; the palette keeps its own character underneath
-  theme = B.sky ? { ...THEMES[themeId], sky: THEMES[themeId].sky.map(([u, z, h]) => [u, mixHex(z, B.sky[0], B.sky[1] * 0.6), mixHex(h, B.sky[0], B.sky[1])]) } : THEMES[themeId];
+  const TH = THEMES[themeId], baseSky = gradedSky(themeId, TH);
+  theme = B.sky ? { ...TH, sky: baseSky.map(([u, z, h]) => [u, mixHex(z, B.sky[0], B.sky[1] * 0.6), mixHex(h, B.sky[0], B.sky[1])]) } : { ...TH, sky: baseSky };
   seasonId = sn;
+  // the season bends the light itself: golden in autumn, silver-blue in winter
+  LIGHT_HEX = sn === 2 ? mixHex(TH.key, '#ffbe78', 0.3) : sn === 3 ? mixHex(TH.key, '#e4eeff', 0.5) : sn === 0 ? mixHex(TH.key, '#fff3d6', 0.25) : TH.key;
+  SHADE_HEX = sn === 3 ? mixHex(TH.shadeCol, '#4a5a86', 0.3) : TH.shadeCol;
+  shadeCache.clear(); litCache.clear();
   Object.assign(PAL, BASE, theme.pal);
   // the province repaints the land; from above it tints more lightly (its identity lives in the far margin)
   for (const k in B.pal) PAL[k] = mixHex(PAL[k] || B.pal[k], B.pal[k], top ? 0.5 : 0.7);
   seasonal(PAL, sn, top);
+  harmonize(PAL, TH, LIGHT_HEX, SHADE_HEX);
   themeGen++;
   // the HUD and panels share the world's colours
   if (typeof document !== 'undefined') {
@@ -257,4 +345,12 @@ export function applyTheme(id, sn = seasonId, bi = biomeId, top = topView) {
 }
 applyTheme('meadow');
 // colour that may be a palette key (villager clothes, roofs) or a literal
-export const pc = (c) => PAL[c] || c;
+// literals (clothes, roofs, cosmetics) are drawn into the palette too: a hex is retuned toward the
+// active key light and chroma so hand-picked colours never sit outside the world's saturation band
+export const pc = (c) => {
+  if (PAL[c]) return PAL[c];
+  if (typeof c !== 'string' || c.length !== 7 || c[0] !== '#') return c;
+  let v = litCache.get(c);
+  if (!v) { v = retune(c, { c: (theme.chroma || 1.1) * 0.96, to: LIGHT_HEX, t: 0.05 }); litCache.set(c, v); }
+  return v;
+};

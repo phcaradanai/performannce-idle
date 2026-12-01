@@ -83,6 +83,7 @@ function record(flow) {
   }
 }
 export const currentWonder = () => active.show;
+export const wonderOnGlass = () => !!(active.show || active.ambient);
 export const wonderNotice = () => active.notice?.flow ||
   (active.show?.key === 'glassMoth' && active.show.age >= 1 && active.show.age < active.show.time - 1 ? active.show : null);
 export const wonderDebug = {
