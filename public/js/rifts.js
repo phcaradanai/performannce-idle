@@ -270,12 +270,12 @@ export function drawProvinceNight(ctx, W, hy, t, night) {
   if (cam.view === 'top') {
     // seen from above: the aurora's light ripples across the snow at night
     if (night < 0.2 || fx.glow <= 0) return;
-    night *= Math.min(fx.glow, 1.3);
-    ctx.globalCompositeOperation = 'lighter';
+    night *= Math.min(fx.glow, 1.2);
+    ctx.globalCompositeOperation = 'screen';
     const H = cam.H, side = cam.mirror ? 0 : W;
     for (let k = 0; k < 3; k++) {
       const c = [PAL.core, PAL.lavender, PAL.sage][k], g = ctx.createLinearGradient(side, 0, W - side, 0);
-      g.addColorStop(0, alpha(c, 0.22 * night)); g.addColorStop(0.6, alpha(c, 0));
+      g.addColorStop(0, alpha(c, 0.13 * night)); g.addColorStop(0.6, alpha(c, 0));
       ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(side, 0);
       for (let y = 0; y <= H; y += 30) ctx.lineTo(side + (cam.mirror ? 1 : -1) * W * (0.25 + 0.15 * Math.sin(y * 0.01 + t * 0.4 + k * 2)), y);
       ctx.lineTo(side, H); ctx.fill();

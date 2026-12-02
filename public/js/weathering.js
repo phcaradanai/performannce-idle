@@ -329,7 +329,7 @@ export function drawStormSky(ctx) {
 export function drawStormLight(ctx) {
   const f = Wx.flash, st = S.weather.storm || 0;
   if (f > 0.02) {
-    const a = f * (0.62 + 0.38 * Math.sin(f * 14)) * 0.2;
+    const a = f * (0.62 + 0.38 * Math.sin(f * 14)) * 0.14;
     ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = alpha(mixHex('#dfe6ff', theme.key, 0.2), a); ctx.fillRect(0, 0, cam.W, cam.H); ctx.globalCompositeOperation = 'source-over';
   }
   if (st > 0.02) { ctx.fillStyle = alpha(mixHex(theme.shadeCol, '#2a3350', 0.5), 0.2 * st); ctx.fillRect(0, 0, cam.W, cam.H); }

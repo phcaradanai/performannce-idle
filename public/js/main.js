@@ -171,7 +171,7 @@ function fitKingdom(force) {
   if (pb !== STAGE.pb) { STAGE.pb = pb; stage.style.setProperty('--pane-b', pb); }
   if (!force && key === splitKey) return;
   splitKey = key;
-  configure(STAGE.vertical ? 'top' : 'side', kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right');
+  configure(STAGE.vertical ? 'top' : 'side', kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right', edge);
   applyLook();   // each dock shape dresses the province its own way
   clearSprites();
   invalidateStatic();

@@ -165,9 +165,11 @@ function paint(g, a, b, top = -.8, bottom = .9) {
   wash.addColorStop(0, lit(a)); wash.addColorStop(1, shade(b));
   return wash;
 }
-function lamp(g, x, y, size, color, glow = .65) {
-  const r = size * 2.7, wash = g.createRadialGradient(x, y, 0, x, y, r);
-  wash.addColorStop(0, alpha(color, glow)); wash.addColorStop(1, alpha(color, 0));
+function lamp(g, x, y, size, color, glow = .55) {
+  const r = size * 1.95, wash = g.createRadialGradient(x, y, 0, x, y, r);
+  wash.addColorStop(0, alpha(color, glow * 0.78));
+  wash.addColorStop(0.38, alpha(color, glow * 0.24));
+  wash.addColorStop(1, alpha(color, 0));
   oval(g, x, y, r, r, wash);
   oval(g, x, y, size, size, color);
 }
@@ -617,6 +619,9 @@ function drawAmbient(g, flow) {
     g.restore();
   }
   g.restore();
+}
+export function hasGroundCameo() {
+  return !!(active.show?.lane === 'ground' && active.show?.key !== 'glassMoth');
 }
 export function drawCameo(ctx, lane, hover) {
   if (active.show?.lane === lane) {

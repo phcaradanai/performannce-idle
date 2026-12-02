@@ -98,7 +98,7 @@ function forge(add, light, hit, t, dt) {
         // straining: heat shimmer and a ring of glow on the ground
         ctx.strokeStyle = alpha('#fff4e0', 0.45); ctx.lineWidth = 1;
         for (let i = 0; i < 3; i++) { ctx.beginPath(); for (let j = 0; j <= 8; j++) { const y = by - H - j * k * 0.3; ctx.lineTo(bx + Math.sin(t * 6 + j + i * 2) * k * 0.2 + (i - 1) * k * 0.3, y); } ctx.stroke(); }
-        const gq = Pc(f.x, f.z + 0.2, 0); light(gq[0], gq[1], k * 6, PAL.coral, 0.6);
+        const gq = Pc(f.x, f.z + 0.2, 0); light(gq[0], gq[1], k * 2.8, PAL.coral, 0.34, 0.55);
       }
       const wk = tier === 1 ? 0.75 : 1.15;
       for (const [col, w, hk] of [[alpha(PAL.ember, 0.55), 0.95 * wk, 1.12], [PAL.ember, 0.66 * wk, 1], [PAL.emberHot, 0.42 * wk, 0.78], ['#fffbe8', 0.2 * wk, 0.5]]) {
@@ -108,8 +108,8 @@ function forge(add, light, hit, t, dt) {
         for (let i = 6; i >= 1; i--) { const u = i / 6; ctx.lineTo(bx + ww * (1 - u) + Math.sin(t * 11 + i * 2.3) * k * 0.1 * u, by - H * hk * u * 0.96); }
         ctx.lineTo(bx + ww, by); ctx.fill();
       }
-      light(bx, by - H * 0.4, k * (3 + g * 8), PAL.ember, 0.5 + g);
-      light(bx, by - H, k * (1.5 + g * 4), PAL.emberHot, 0.3 + g * 0.7);
+      light(bx, by - H * 0.4, k * (1.8 + g * 2.6), PAL.ember, 0.34 + g * 0.32);
+      light(bx, by - H, k * (1.0 + g * 1.4), PAL.emberHot, 0.22 + g * 0.28);
     }
     ctx.fillStyle = PAL.emberHot;
     const sp = mx(2, k * 0.3);
@@ -177,10 +177,10 @@ function storm(add, light, hit, _t, dt, night) {
         const bx = lerp(x0 + 40, x1 - 40, V.boltX), by = lerp(y0, y1, 0.7), g = top ? [bx + 20, y1 + k * 6] : [bx + 15, cam.groundY - 4];
         ctx.strokeStyle = alpha('#fffbe8', V.bolt); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(bx, by);
         for (let i = 1; i <= 6; i++) ctx.lineTo(lerp(bx, g[0], i / 6) + (i < 6 ? Math.sin(V.boltSeed + i * 7) * 7 : 0), lerp(by, g[1], i / 6));
-        ctx.stroke(); light(g[0], g[1], k * 7, '#e6dcff', V.bolt);
+        ctx.stroke(); light(g[0], g[1], k * 3.8, '#e6dcff', V.bolt * 0.65);
       }
       // the Rift's own colour glows inside the storm
-      light(lerp(x0, x1, 0.7), lerp(y0, y1, 0.6), k * 7, col.a, 0.5 + Math.sin(t * 3) * 0.15);
+      light(lerp(x0, x1, 0.7), lerp(y0, y1, 0.6), k * 3.6, col.a, 0.28 + Math.sin(t * 3) * 0.08);
     }
     tag(hit, 'cpu', x0, y0 - 6, x1, y1 + r0 * 0.5);
   }, 0.4);
@@ -319,7 +319,7 @@ function doves(add, light, hit, t, night) {
     if (tier === 2) {
       const on = (t * 2.2) % 1 < 0.5;
       ctx.fillStyle = on ? '#fffbe8' : PAL.gold; ell(ctx, home[0], home[1] + k * 0.6, mx(2.5, k * 0.28), mx(2.5, k * 0.28));
-      if (on) light(home[0], home[1] + k * 0.6, k * 5, PAL.gold, 0.9);
+      if (on) light(home[0], home[1] + k * 0.6, k * 2.6, PAL.gold, 0.58);
       tag(hit, 'net', home[0] - 5, home[1] + k * 0.6 - 5, home[0] + 5, home[1] + k * 0.6 + 5);
     }
   }, 1e5);

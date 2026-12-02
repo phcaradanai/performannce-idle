@@ -18,18 +18,18 @@ import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
 import { skyArtWanted, drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
-import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass } from './wonders.js';
+import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass, hasGroundCameo } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
-import { paintBank, paintTerrace, drawApproaches, drawRampMouths, rampPosts, roadLanterns } from './event-land.js';
+import { paintBank, paintTerrace, drawApproaches, drawRampMouths, rampPosts, roadLanterns, cliffCrestY } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
 import { collectLayoutProps, drawArrangeOverlay, layoutVersion } from './layout.js';
-import { drawSpectacles } from './spectacles.js';
+import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen } from './focus.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
@@ -66,8 +66,8 @@ function drawSky(ctx, t = 0) {
   const sunU = (S.day - 0.22) / 0.62;
   if (sunU > -0.05 && sunU < 1.05) {
     const sx = cam.W * (0.08 + sunU * 0.84), sy = hy - Math.sin(clamp(sunU) * Math.PI) * hy * 0.75 + hy * 0.12;
-    A.drawGlow(ctx, sx, sy, hy * 0.72, PAL.peach, isWatercolor() ? 0.2 : 0.22);
-    A.drawGlow(ctx, sx, sy, hy * 0.42, PAL.emberHot, isWatercolor() ? 0.34 : 0.38);
+    A.drawGlow(ctx, sx, sy, hy * 0.52, PAL.peach, isWatercolor() ? 0.14 : 0.16);
+    A.drawGlow(ctx, sx, sy, hy * 0.28, PAL.emberHot, isWatercolor() ? 0.24 : 0.28);
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(sx, sy, Math.max(6, hy * 0.07), 0, TAU); ctx.fill();
   }
 }
@@ -100,8 +100,8 @@ function drawNightSky(ctx, _t, night) {
   const mu = ((S.day + 1 - 0.84) % 1) / 0.38;
   const mx = cam.W * (0.1 + mu * 0.8), my = hy * 0.22 + Math.abs(mu - 0.5) * hy * 0.4;
   const r = Math.max(5, hy * 0.055);
-  A.drawGlow(ctx, mx, my, hy * 0.45, PAL.mist, 0.22 * night);
-  A.drawGlow(ctx, mx, my, r * 3.2, PAL.cream, 0.18 * night);
+  A.drawGlow(ctx, mx, my, hy * 0.30, PAL.mist, 0.15 * night);
+  A.drawGlow(ctx, mx, my, r * 2.4, PAL.cream, 0.14 * night);
   // crescent: outer half-disc plus an inner half-ellipse on the same side
   ctx.fillStyle = PAL.cream;
   ctx.beginPath();
@@ -219,7 +219,7 @@ function drawEventTerrace(ctx) {
 }
 
 function buildGroundTex() {
-  const key = cam.view + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + (cam.mirror ? 'm' : '') + (isWatercolor() ? 'wc' : 'cl') + PAL.grass + Rf.location();
+  const key = cam.view + cam.edge + cam.W + 'x' + cam.H + '@' + cam.dpr + (cam.showcase ? 's' : '') + (cam.mirror ? 'm' : '') + (isWatercolor() ? 'wc' : 'cl') + PAL.grass + Rf.location() + season();
   if (groundKey === key) return;
   groundKey = key;
   groundTex = document.createElement('canvas');
@@ -781,11 +781,12 @@ function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
   ctx.restore();
 }
 
-const lights = [];
+const lights = [], fgLights = [];
 const archers = [];
-function light(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a, false]); }
+function light(sx, sy, r, col, a, aspect = 1) { lights.push([sx, sy, r, col, a, false, aspect]); }
 // telemetry, combat and event lights: they keep a readable floor whatever the Glow Intensity
-function lightSignal(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a, true]); }
+function lightSignal(sx, sy, r, col, a, aspect = 1) { lights.push([sx, sy, r, col, a, true, aspect]); }
+function fgLight(sx, sy, r, col, a, aspect = 1) { fgLights.push([sx, sy, r, col, a, false, aspect]); }
 
 function treeItem(o, t) {
   const gp = o.grove ? groveSpot(o) : o;
@@ -1036,7 +1037,7 @@ function projectItems(t, night) {
       A.blit(ctx, s, p[0], p[1], scale);
       spriteHit(s, p[0], p[1], 'project', pj.k, label, scale);
       if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
-      for (const [lx, ly] of m.lights || []) light(p[0] + lx * k, p[1] + ly * k, k * 1.6, PAL.emberHot, night * 0.85);
+      for (const [lx, ly] of m.lights || []) light(p[0] + lx * k, p[1] + ly * k, k * 1.15, PAL.emberHot, night * 0.56, 0.85);
       if (pj.k === 'fountain') {
         // three arcs of water and a shimmer in the basin
         const [sx, sy] = m.spout;
@@ -1071,6 +1072,7 @@ function collect(t) {
   items = [];
   hits.length = 0;
   lights.length = 0;
+  fgLights.length = 0;
   const night = 1 - daylight();
   const top = cam.view === 'top';
   projectItems(t, night);
@@ -1110,7 +1112,7 @@ function collect(t) {
         A.blit(ctx, s, p[0], p[1]);
         const idx = [9.5, 17.5, 26, 34, 42.5, 49].indexOf(o.x);
         const lit = idx < live.lampsLit || (isNight() && S.day < 0.21);
-        if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 3.2, PAL.emberHot, 0.8 * Math.max(night, 0.2));
+        if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 1.9, PAL.emberHot, 0.55 * Math.max(night, 0.2), 0.82);
       } else if (o.kind === 'prop') {
         const s = A.propSprite(o.p);
         const pos = o.p === 'stones' ? siteAt('stonepile') : o;
@@ -1150,8 +1152,8 @@ function collect(t) {
     const cy = p[1] + m.coreY * k;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
     A.drawCore(ctx, p[0], cy, k, t, S.core.hp / S.core.max, pulse);
-    lightSignal(p[0], cy, k * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
-    for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * k, p[1] + ly * k, k * 1.6, PAL.emberHot, night * 0.8);
+    lightSignal(p[0], cy, k * (2.0 + pulse * 0.5 + live.corePulse * 1.4), PAL.core, 0.42 + night * 0.32 + live.corePulse * 0.28);
+    for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * k, p[1] + ly * k, k * 1.15, PAL.emberHot, night * 0.54, 0.85);
     // pennants for each completed relic set fly from the battlement
     const sets = Object.keys(RELIC_SETS).filter(setDone);
     sets.forEach((set, i) => { const x = p[0] + (m.battlement[0] + 0.6 + i * 0.9) * k, y = p[1] + m.battlement[2] * k; A.drawBanner(ctx, x, y, k * 0.7, t + i * 1.3, { crown: PAL.gold, wild: PAL.sage, deep: PAL.peach, star: PAL.lavender }[set], 0.7); });
@@ -1167,7 +1169,7 @@ function collect(t) {
       if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
     });
     castleDress(ctx, p[0], p[1], k, m, t, night, light);
-    if (live.dimFlash > 0) lightSignal(p[0], cy, k * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
+    if (live.dimFlash > 0) lightSignal(p[0], cy, k * 9 * live.dimFlash, PAL.coreHot, 0.55 * live.dimFlash);
   }, -0.5);
   // houses
   for (const h of S.houses) {
@@ -1195,7 +1197,7 @@ function collect(t) {
         const x = p[0] + lx * cam.ks, y = p[1] + ly * cam.ks;
         ctx.fillStyle = alpha(PAL.emberHot, 0.85 * Math.max(night, 0.4));
         ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.17, cam.ks * 0.2, 0, 0, TAU); ctx.fill();
-        light(x, y, cam.ks * 1.6, PAL.emberHot, Math.max(night, 0.25) * 0.9);
+        light(x, y, cam.ks * 1.1, PAL.emberHot, Math.max(night, 0.25) * 0.58, 0.85);
       }
     });
   }
@@ -1235,7 +1237,7 @@ function collect(t) {
       }
       ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, cam.ks * 0.16, 0, TAU); ctx.fill();
       ctx.restore();
-      for (const [lx, ly] of s.meta.lights) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.4, PAL.emberHot, night * 0.7);
+      for (const [lx, ly] of s.meta.lights) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.05, PAL.emberHot, night * 0.5, 0.85);
     });
   }
   // forge (GPU)
@@ -1251,9 +1253,9 @@ function collect(t) {
       const fl = 0.6 + 0.4 * Math.sin(t * 11) * Math.sin(t * 7.3);
       ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, g);
       ctx.beginPath(); ctx.ellipse(fx, fy, cam.ks * (0.35 + g * 0.2), cam.ks * (0.25 + g * 0.35 * fl), 0, 0, TAU); ctx.fill();
-      light(fx, fy, cam.ks * (1.5 + g * 3.5) * (0.9 + fl * 0.2), PAL.ember, 0.45 + g * 0.5);
+      light(fx, fy, cam.ks * (1.1 + g * 1.5) * (0.9 + fl * 0.15), PAL.ember, 0.34 + g * 0.26);
       const cx = p[0] + s.meta.chimney[0] * cam.ks, cy = p[1] + s.meta.chimney[1] * cam.ks;
-      light(cx, cy, cam.ks * (0.6 + g * 1.4), PAL.emberHot, 0.3 + g * 0.6);
+      light(cx, cy, cam.ks * (0.5 + g * 0.9), PAL.emberHot, 0.24 + g * 0.36);
     });
   }
   // mine (Disk)
@@ -1335,7 +1337,7 @@ function collect(t) {
       A.blit(ctx, s, p[0], p[1], pop);
       spriteHit(s, p[0], p[1], 'tower', tw, tr('lbl.' + tw.type));
       if (isHover(tw)) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      for (const [lx, ly] of s.meta.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.3, PAL.emberHot, night * 0.7);
+      for (const [lx, ly] of s.meta.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.05, PAL.emberHot, night * 0.5, 0.85);
       if (tw.type === 'archer') {
         // archer on the platform
         const mx = p[0] + s.meta.muzzle[0] * cam.ks, my = p[1] + s.meta.muzzle[1] * cam.ks;
@@ -1361,7 +1363,7 @@ function collect(t) {
     if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true, rc); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
     else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false, rc); }
     Rf.riftWeather(ctx, p[0], p[1], cam.ks, t, top);
-    lightSignal(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), rc.a, 0.4 + power * 0.4);
+    lightSignal(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (2.2 + power * 1.6), rc.a, 0.30 + power * 0.26, top ? 0.62 : 1.15);
     hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
   });
   // villagers
@@ -1485,9 +1487,9 @@ function drawParticles(ctx) {
         ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.5, s) * Math.abs(Math.cos(p.t * 12)), Math.max(1.5, s), 0, 0, TAU); ctx.fill(); break;
       case 'wisp': {
         const a = Math.min(1, p.t * 3);
-        A.drawGlowSignal(ctx, q[0], q[1], s * 5, p.col, 0.5 * a);
+        A.drawGlowSignal(ctx, q[0], q[1], s * 3.2, p.col, 0.38 * a);
         ctx.fillStyle = alpha(PAL.coreHot, 0.9 * a); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.2, s * 0.9), 0, TAU); ctx.fill();
-        lightSignal(q[0], q[1], s * 6, p.col, 0.5);
+        lightSignal(q[0], q[1], s * 4.0, p.col, 0.38);
         break;
       }
       case 'leaf':
@@ -1535,7 +1537,7 @@ function drawBolts(ctx, t) {
       ctx.stroke();
       ctx.strokeStyle = alpha(PAL.coreHot, 0.92 * fade); ctx.lineWidth = Math.max(1.8, cam.ks * 0.15) * fade;
       ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke();
-      lightSignal(gx, gy - cam.ks, cam.ks * 6.5 * fade, PAL.coreHot, fade * 0.85);
+      lightSignal(gx, gy - cam.ks, cam.ks * 4.2 * fade, PAL.coreHot, fade * 0.62);
       ctx.fillStyle = alpha(PAL.coreHot, 0.3 * fade); ctx.beginPath(); ctx.ellipse(gx, gy, cam.ks * b.r * (0.45 + u), cam.ks * b.r * 0.28 * (0.45 + u), 0, 0, TAU); ctx.fill();
     } else if (b.beam) {
       const c = P(CORE_X, coreZ(), cam.view === 'top' ? 4 : 7.6);
@@ -1544,14 +1546,14 @@ function drawBolts(ctx, t) {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
       ctx.strokeStyle = alpha(PAL.coreHot, 0.9 * fade); ctx.lineWidth = Math.max(1.6, cam.ks * 0.14) * fade;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
-      lightSignal(g[0], g[1], cam.ks * 2.8, PAL.core, fade * 0.85);
+      lightSignal(g[0], g[1], cam.ks * 2.1, PAL.core, fade * 0.62);
     } else {
       const sy = cam.view === 'side' ? 0.3 : 0.6, fade = 1 - u;
       ctx.strokeStyle = alpha(PAL.lavender, 0.55 * fade); ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u, cam.ks * b.r * u * sy, 0, 0, TAU); ctx.stroke();
       ctx.strokeStyle = alpha(PAL.cream, 0.72 * fade); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u * 0.72, cam.ks * b.r * u * sy * 0.72, 0, 0, TAU); ctx.stroke();
-      lightSignal(g[0], g[1], cam.ks * 2.6, PAL.lavender, 0.68 * fade);
+      lightSignal(g[0], g[1], cam.ks * 2.0, PAL.lavender, 0.48 * fade);
     }
   }
 }
@@ -1604,14 +1606,14 @@ function drawFog(ctx, _t) {
       const x = ((((m.x * span + atm.drift * 420 * m.v) % span) + span) % span) - rx;
       const yy = y - ks * (0.2 + m.band * 0.9) + Math.sin(t * 0.05 + m.ph) * ks * 0.16;
       const breathe = 0.78 + 0.22 * Math.sin(t * 0.06 + m.ph * 1.7);
-      A.drawPuff(ctx, x, yy, rx, ks * 1.7, PAL.mist, f * (0.22 - m.band * 0.045) * breathe * Math.min(1, (x + rx) / rx) * Math.min(1, (W + rx - x) / rx));
+      A.drawPuff(ctx, x, yy, rx, ks * 1.7, PAL.mist, f * (0.16 - m.band * 0.035) * breathe * Math.min(1, (x + rx) / rx) * Math.min(1, (W + rx - x) / rx));
     }
   } else {
     for (let i = 0; i < 6; i++) {
       const u = (i / 6 + t * 0.0022) % 1;
       const x = (Math.sin(t * 0.025 + i * 1.7) * 0.45 + 0.5) * cam.W, y = u * cam.H;
       const edgeFade = Math.sin(u * Math.PI);
-      A.drawGlowPlain(ctx, x, y, cam.W * 0.58, PAL.mist, f * 0.28 * edgeFade);
+      A.drawGlowPlain(ctx, x, y, cam.W * 0.58, PAL.mist, f * 0.17 * edgeFade);
     }
   }
 }
@@ -1876,8 +1878,6 @@ export function renderFrame(ctx, dt, t) {
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
   drawEventTerrace(ctx);
-  drawCameo(ctx, 'ground', hover);
-  drawSpectacles(ctx, 'ground', t, night, light);
   drawParticles(ctx);
   drawWindStreaks(ctx);
   drawBolts(ctx, t);
@@ -1885,6 +1885,7 @@ export function renderFrame(ctx, dt, t) {
   drawMotes(ctx, night);
   keyGrade(ctx, 0, 0, cam.W, cam.H, top);
   // 3) grade: multiply keeps contrast (no milky haze at night)
+  const snowy = !!PAL.snow || Rf.location() === 'tundra';
   sceneGrade = gc;
   if (gc[0] < 252 || gc[1] < 252 || gc[2] < 252) {
     ctx.globalCompositeOperation = 'multiply';
@@ -1895,7 +1896,7 @@ export function renderFrame(ctx, dt, t) {
   if (night > 0.04) {
     // multiply alone crushes darks into grey-brown mud; a breath of the palette's night hue keeps shadows luminous and coloured
     ctx.globalCompositeOperation = 'screen';
-    ctx.fillStyle = alpha(mixHex(theme.shadeCol, '#4458b0', 0.55), night * 0.17);
+    ctx.fillStyle = alpha(mixHex(theme.shadeCol, '#4458b0', 0.55), night * (snowy ? 0.10 : 0.14));
     ctx.fillRect(0, 0, cam.W, cam.H);
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -1903,18 +1904,34 @@ export function renderFrame(ctx, dt, t) {
   if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), atm.t, night);
   drawFog(ctx, t);
   drawShafts(ctx);
-  // 4) lights: gathered into one soft light map and laid over the scene (never summed past white)
+  // 4) depth-aware lighting: kingdom/valley lights clip above the foreground cliff ridge so city/portal glows
+  // never bleach foreground event-road actors, and event visibility always takes priority over decorative glow
   drawFireflies(ctx, t, night);
   { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
-  if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.8); } }
-  if (night > 0.2) for (const q of [...rampPosts(), ...roadLanterns()]) light(q[0], q[1], cam.ks * 1.05, PAL.emberHot, (night - 0.2) * 0.42);
-  paintLights(ctx, lights, night);
+  if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.15, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.55, 0.72); } }
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-16, -16);
+  ctx.lineTo(cam.W + 16, -16);
+  for (let x = cam.W + 16; x >= -16; x -= 12) ctx.lineTo(x, cliffCrestY(x) + 8);
+  ctx.closePath();
+  ctx.clip();
+  paintLights(ctx, lights, night, { snowy });
+  ctx.restore();
+  // Foreground event-road actors & spectacles painted above kingdom fog/lights, with their own gentle local lights
+  if (hasGroundCameo() || hasGroundSpectacle()) {
+    inLight(ctx, (c) => {
+      drawCameo(c, 'ground', hover);
+      drawSpectacles(c, 'ground', t, night, fgLight);
+    });
+  }
+  if (fgLights.length) paintLights(ctx, fgLights, night, { snowy });
   const lateFrom = lights.length;
   drawRain(ctx, t);
-  Life.drawWeatherLife(ctx, t);
+  Life.drawWeatherLife(ctx, t, night);
   drawSkyEventWeather(ctx, atm.t);
   drawCelebrationAir(ctx, t, night, light);
-  if (lights.length > lateFrom) paintLights(ctx, lights.slice(lateFrom), night);   // lights pushed by the air layers above
+  if (lights.length > lateFrom) paintLights(ctx, lights.slice(lateFrom), night, { snowy });   // lights pushed by the air layers above
   ctx.restore();
   if (!document.body.classList.contains('app')) drawVignette(ctx);
   // 4b) watercolor: the whole finished scene is repainted in one pass (paper overlay only as a fallback)

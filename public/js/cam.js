@@ -15,6 +15,7 @@ export function topShoreZ(x) {
 
 export const cam = {
   view: 'side',       // 'side' | 'top'
+  edge: 'bottom',     // 'bottom' | 'top' | 'left' | 'right' | 'showcase'
   W: 1200, H: 240, dpr: 1,
   k: 12,              // px per unit along the lane
   kz: 12,             // px per unit across depth (top view)
@@ -28,8 +29,8 @@ export const cam = {
   sx: 0, sy: 0,       // shake offset
 };
 
-export function configure(view, W, H, dpr, showcase = false, mirror = false) {
-  cam.view = view; cam.W = W; cam.H = H; cam.dpr = dpr; cam.showcase = showcase; cam.mirror = mirror;
+export function configure(view, W, H, dpr, showcase = false, mirror = false, edge = 'bottom') {
+  cam.view = view; cam.edge = edge; cam.W = W; cam.H = H; cam.dpr = dpr; cam.showcase = showcase; cam.mirror = mirror;
   if (view === 'side') {
     const fit = W / 104;
     cam.k = showcase ? Math.max(fit, H / 25) : fit;
@@ -49,14 +50,16 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false) {
   }
 }
 
-// The crossing runs along an elevated foreground terrace / cliffside promenade.
+// The event route winds across the grassy crown of a natural foreground cliff overlooking the kingdom.
+// Kept continuous (unclamped u) beyond both screen edges so characters and vehicles enter and exit seamlessly.
 export function foregroundY(u) {
   if (cam.view === 'top') {
-    const verge = Math.max(24, (cam.H - cam.baseY) * 0.52);
-    return cam.H - verge * (1.02 + 0.045 * Math.sin(u * 4.5 - 0.4));
+    const verge = Math.max(24, (cam.H - cam.baseY) * 0.50);
+    return cam.H - verge * (1.0 + 0.055 * Math.sin(u * 4.2 - 0.35) + 0.025 * Math.cos(u * 7.8));
   }
-  const verge = cam.H * (cam.showcase ? 0.14 : 0.165);   // the terrace road sits high enough to carry a real cliff face and a bank behind it
-  return cam.H - verge * (1.02 + 0.055 * Math.sin(u * 5.2 - 0.5) + 0.03 * Math.cos(u * 10.5));
+  const f = cam.edge === 'top' ? 0.145 : cam.showcase ? 0.145 : 0.165;
+  const verge = cam.H * f;
+  return cam.H - verge * (1.02 + 0.065 * Math.sin(u * 4.8 - 0.55) + 0.03 * Math.cos(u * 9.2 + 0.4));
 }
 
 export function visibleSpan() {

@@ -401,17 +401,18 @@ function collectRare(api, t, night) {
   }
 }
 // winter snow and the seasons' drifting petals/leaves are drawn after the grade
-export function drawWeatherLife(ctx, _t) {
+export function drawWeatherLife(ctx, _t, night = 0) {
   if (season() !== 3) return;
   const t = atm.t;
   const n = Math.round((cam.W * cam.H) / 2800 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
-  ctx.fillStyle = alpha('#ffffff', 0.78);
+  const col = night > 0.08 ? mixHex('#ffffff', PAL.mist, night * 0.45) : '#ffffff';
   for (let i = 0; i < n; i++) {
     const sp = 4.5 + (i % 4) * 1.8;
     const x = (((i * 97.13 + t * (1.0 + (i % 3) * 0.7) + Math.sin(t * 0.28 + i) * 5) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
     const y = ((i * 53.7 + t * sp + atm.fall) % (cam.H + 10)) - 5;
     const r = 0.8 + (i % 3) * 0.45;
-    ctx.beginPath(); ctx.arc(x, y, r * 0.65, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(col, 0.42 + (i % 3) * 0.11);
+    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, TAU); ctx.fill();
   }
 }
 

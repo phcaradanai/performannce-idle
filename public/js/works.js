@@ -140,7 +140,7 @@ function lanterns(add, light, t, night) {
         const c = cs[(i + Math.round(x)) % cs.length];
         ctx.fillStyle = night > 0.3 ? mixHex(c, '#fff4dc', 0.45) : c; ell(ctx, lx, ly, rx, ry);
         ctx.fillStyle = PAL.woodDark; ctx.fillRect(lx - rx * 0.5, ly - ry - 1, rx, 1.5); ctx.fillRect(lx - rx * 0.4, ly + ry - 0.5, rx * 0.8, 1.5);
-        if (night > 0.2 && i === 2) light(lx + (b[0] - a[0]) * 0.1, ly, k * 4, c, night * 0.9);
+        if (night > 0.2 && i === 2) light(lx + (b[0] - a[0]) * 0.1, ly, k * 2.0, c, night * 0.52);
       }
     }, 0.3);
   }
@@ -239,7 +239,7 @@ export function castleDress(ctx, px, py, k, m, t, night, light) {
     const u = i / 9, x = lerp(ax, bxp, u), y = lerp(ay, byp, u) + k * 2.4 * u * (1 - u), s = mx(2.5, k * 0.28);
     ctx.fillStyle = i % 2 ? c1 : c2; ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s * 1.6); ctx.fill();
   }
-  if (night > 0.2) { light(px - k * 2, py - k * 2, k * 6, c2, night * 0.45); light(px + k * 2, py - k * 2, k * 6, c1, night * 0.45); }
+  if (night > 0.2) { light(px - k * 1.8, py - k * 2, k * 2.8, c2, night * 0.30); light(px + k * 1.8, py - k * 2, k * 2.8, c1, night * 0.30); }
 }
 
 // floating lotus lanterns on the duck pond
@@ -254,7 +254,7 @@ function waterway(add, light, t, night) {
       ctx.fillStyle = PAL.moss; ell(ctx, p[0], p[1], r * 1.45, r * 0.75);
       ctx.fillStyle = cs[i % 2]; ell(ctx, p[0], p[1] - r * 0.55, r * 0.9, r * 0.85);
       ctx.fillStyle = cs[2]; ell(ctx, p[0], p[1] - r * 0.9, r * 0.45, r * 0.4);
-      if (night > 0.12) light(p[0], p[1] - r * 0.7, k * 2.2, cs[0], 0.35 + night * 0.65);
+      if (night > 0.12) light(p[0], p[1] - r * 0.7, k * 1.25, cs[0], 0.25 + night * 0.4, 0.65);
     }, -0.1);
   }
 }
@@ -276,7 +276,7 @@ function archways(add, light, t, night) {
         ctx.fillStyle = i % 2 ? c3 : c2; ell(ctx, qx, qy, mx(1.8, k * 0.18), mx(1.6, k * 0.15));
       }
       ctx.fillStyle = c1; ell(ctx, mxX, topY + h * 0.04, mx(2.2, k * 0.2), mx(2.2, k * 0.2));
-      if (night > 0.2) light(mxX, topY + h * 0.1, k * 2.6, c1, night * 0.7);
+      if (night > 0.2) light(mxX, topY + h * 0.1, k * 1.6, c1, night * 0.48);
     }, 0.2);
   }
 }
@@ -303,7 +303,7 @@ function moongate(add, light, t, night) {
     for (let i = 0; i < 14; i++) { const an = (i / 14) * TAU; ctx.moveTo(cx + Math.cos(an) * R * 0.75, cy + Math.sin(an) * R * 0.75); ctx.lineTo(cx + Math.cos(an) * R * 1.08, cy + Math.sin(an) * R * 1.08); }
     ctx.stroke();
     ctx.fillStyle = c1; ell(ctx, cx, cy - R * 0.95, mx(2, k * 0.25), mx(2, k * 0.25));
-    light(cx, cy, R * 2.2, c1, 0.25 + night * 0.7);
+    light(cx, cy, R * 1.45, c1, 0.22 + night * 0.42);
   }, 0.2);
 }
 

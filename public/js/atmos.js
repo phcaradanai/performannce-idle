@@ -36,12 +36,12 @@ export function drawShafts(ctx) {
   const t = atm.t, a = golden() * fx.glow;
   if (a < 0.03) return;
   const W = cam.W, H = cam.H, morning = S.day < 0.5, top = cam.view === 'top';
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < 5; i++) {
     const u = (i + 0.5) / 5, w = (top ? W * 0.18 : W * 0.045) * (0.7 + (i % 3) * 0.3), sway = Math.sin(t * 0.03 + i * 1.9) * w * 0.25;
     const x0 = (morning ? u * 0.6 : 0.4 + u * 0.6) * W + sway, lean = (morning ? 1 : -1) * H * 0.9;
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, alpha(PAL.emberHot, 0.1 * a)); g.addColorStop(1, alpha(PAL.emberHot, 0));
+    g.addColorStop(0, alpha(PAL.emberHot, 0.065 * a)); g.addColorStop(1, alpha(PAL.emberHot, 0));
     ctx.fillStyle = g; ctx.beginPath();
     ctx.moveTo(x0, 0); ctx.lineTo(x0 + w, 0); ctx.lineTo(x0 + w + lean, H); ctx.lineTo(x0 + lean, H); ctx.fill();
   }

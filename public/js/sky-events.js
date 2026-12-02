@@ -295,7 +295,7 @@ function drawPainterlySideSky(ctx, W, hy, t, a, night) {
     const sx = st.x * W, sy = st.y * hy * 0.85;
     const pulse = 0.88 + 0.12 * Math.sin(t * 1.3 + st.ph);
     const rad = clamp(st.rad * (hy / 115), 3.5, 13) * pulse;
-    drawGlow(ctx, sx, sy, rad * 2.5, st.warm, 0.34 * a);
+    drawGlow(ctx, sx, sy, rad * 1.9, st.warm, 0.24 * a);
     // Concentric broken painterly ring strokes around the star
     ctx.strokeStyle = alpha(st.warm, 0.55 * a);
     ctx.lineWidth = Math.max(1.2, rad * 0.22);
@@ -314,7 +314,7 @@ function drawPainterlySideSky(ctx, W, hy, t, a, night) {
     const mu = ((S.day + 1 - 0.84) % 1) / 0.38;
     const mx = W * (0.1 + mu * 0.8), my = hy * 0.22 + Math.abs(mu - 0.5) * hy * 0.4;
     const mr = Math.max(8, hy * 0.085);
-    drawGlow(ctx, mx, my, mr * 3.6, '#ffcf6e', 0.32 * a);
+    drawGlow(ctx, mx, my, mr * 2.6, '#ffcf6e', 0.24 * a);
     ctx.strokeStyle = alpha('#f8d578', 0.52 * a);
     ctx.lineWidth = Math.max(1.5, mr * 0.2);
     for (let r = 1; r <= 2; r++) {

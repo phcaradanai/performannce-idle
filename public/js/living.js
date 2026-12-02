@@ -207,7 +207,7 @@ export function drawAmbience(g, kind, t, env) {
       if (q[0] < -30 || q[0] > W + 30) continue;
       const fade = Math.sin(clamp(u, 0, 1) * Math.PI) * clamp((night - 0.12) / 0.4), s = Math.max(4, cam.ks * (0.34 - u * 0.12));
       g.save(); g.translate(q[0], q[1]); g.globalAlpha = fade;
-      drawGlow(g, 0, 0, s * 3.2, H('#ffcf80'), 0.7);
+      drawGlow(g, 0, 0, s * 2.0, H('#ffcf80'), 0.42);
       g.fillStyle = H('#ffe2a0'); g.beginPath(); g.roundRect(-s * 0.5, -s * 0.6, s, s * 1.2, s * 0.3); g.fill();
       g.fillStyle = H('#f5a85a'); g.fillRect(-s * 0.5, s * 0.5, s, s * 0.14); g.fillStyle = alpha(H('#c8744a'), 0.7); g.fillRect(-s * 0.04, -s * 0.6, s * 0.08, s * 1.2);
       g.restore();
@@ -244,7 +244,7 @@ export function drawAmbience(g, kind, t, env) {
       const len = Math.min(W, H) * 0.34, x = x0 + v * len, y = y0 + v * len * 0.55, tail = 0.35 * len;
       const gr = g.createLinearGradient(x, y, x - tail, y - tail * 0.55); gr.addColorStop(0, alpha(H('#fffbe8'), 0.95 * (1 - v * v) * night)); gr.addColorStop(1, alpha(H('#fffbe8'), 0));
       g.strokeStyle = gr; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - tail, y - tail * 0.55); g.stroke();
-      drawGlow(g, x, y, 14, H('#fff2c0'), 0.8 * (1 - v) * night);
+      drawGlow(g, x, y, 10, H('#fff2c0'), 0.5 * (1 - v) * night);
     }
   } else if (kind === 'goldenMotes') {
     const gold = clamp(1 - Math.abs(night - 0.25) * 2.4);   // strongest as the day tips toward dusk
@@ -253,7 +253,7 @@ export function drawAmbience(g, kind, t, env) {
       const x = ((i * 73.9 + t * (4 + (i % 4) * 2)) % (W + 40)) - 20, y = H * (0.3 + ((i * 37.7) % 60) / 100) + Math.sin(t * 0.6 + i * 1.7) * 14 - ((t * 3 + i * 11) % 30);
       const tw = 0.5 + 0.5 * Math.sin(t * 1.6 + i * 2.4);
       g.fillStyle = alpha(H('#ffe29a'), a * tw * 0.8); g.beginPath(); g.arc(x, y, 1 + (i % 3) * 0.5, 0, TAU); g.fill();
-      if (i % 5 === 0) drawGlow(g, x, y, 10, H('#ffd88a'), 0.3 * tw * a);
+      if (i % 5 === 0) drawGlow(g, x, y, 7, H('#ffd88a'), 0.22 * tw * a);
     }
   } else if (kind === 'fireflySymphony') {
     const a = 0.35 + night * 0.65;
@@ -263,7 +263,7 @@ export function drawAmbience(g, kind, t, env) {
       if (q[0] < -20 || q[0] > W + 20) continue;
       const tw = 0.35 + 0.65 * Math.sin(t * 2.4 + i * 2.1);
       const col = i % 3 === 0 ? H('#7fe0b8') : i % 3 === 1 ? H('#ffe88a') : H('#f5b8d0');
-      drawGlow(g, q[0], q[1], 11, col, 0.42 * tw * a);
+      drawGlow(g, q[0], q[1], 8, col, 0.3 * tw * a);
       g.fillStyle = alpha(H('#fffef0'), 0.9 * tw * a); g.beginPath(); g.arc(q[0], q[1], 1.4, 0, TAU); g.fill();
     }
   } else if (kind === 'prismVeil') {

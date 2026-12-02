@@ -366,7 +366,23 @@ export function tickAdventure(dt) {
   // Decay visual flashes, bubbles, floating numbers, combat VFX
   if (e.aidFlash > 0) e.aidFlash = Math.max(0, e.aidFlash - dt * 1.4);
   if (e.boss.hitFlash > 0) e.boss.hitFlash = Math.max(0, e.boss.hitFlash - dt * 3.5);
+  const prevTele = e.boss.telegraph || 0;
   if (e.boss.telegraph > 0) e.boss.telegraph = Math.max(0, e.boss.telegraph - dt);
+  if (prevTele > 0 && e.boss.telegraph <= 0 && e.boss.pendingHit > 0) {
+    const hit = e.boss.pendingHit;
+    e.boss.pendingHit = 0;
+    if ((st.kind === 'boss' && !e.boss.defeated) || (st.kind === 'skirmish' && e.boss.foesHp > 0)) {
+      e.hp = Math.max(24, e.hp - hit);
+      e.fx.push({ kind: 'shockwave', col: PAL.coral, t: 0, life: 0.72 });
+      e.floats.push({ text: `-${hit}`, side: 'party', col: '#f29a8f', t: 0, y: 0, life: 0.9 });
+      // Cozy heroic rally when party HP runs low
+      if (e.hp <= 30) {
+        e.hp = Math.min(e.maxHp, e.hp + 28);
+        e.fx.push({ kind: 'mend', col: '#9ee8c8', t: 0, life: 0.85 });
+        e.floats.push({ text: '+28', sub: tr('adv.skill.mend'), side: 'party', col: '#a8f2cf', t: 0, y: 0, life: 1.0 });
+      }
+    }
+  }
   for (let i = 0; i < 3; i++) if (e.heroFlash[i] > 0) e.heroFlash[i] = Math.max(0, e.heroFlash[i] - dt * 2.2);
 
   if (e.bubble) {
@@ -450,21 +466,12 @@ function tickCombat(e, dt, isBoss, localU) {
     if (empowered && !e.bubble) speakKey(hIdx, 'adv.skill.' + skillId);
   }
 
-  // Boss/foe counterattack telegraph
+  // Boss/foe counterattack telegraph: wind up with "!" first, then release shockwave & impact
   e.bossAttackCd -= dt;
   if (e.bossAttackCd <= 0 && (!isBoss || e.boss.hp > 0)) {
-    e.bossAttackCd = isBoss ? 3.2 : 2.8;
-    e.boss.telegraph = 0.7;
-    const hit = isBoss ? 8 : 5;
-    e.hp = Math.max(24, e.hp - hit);
-    e.fx.push({ kind: 'shockwave', col: PAL.coral, t: 0, life: 0.7 });
-    e.floats.push({ text: `-${hit}`, side: 'party', col: '#f29a8f', t: 0, y: 0, life: 0.9 });
-    // Cozy heroic rally when party HP runs low
-    if (e.hp <= 30) {
-      e.hp = Math.min(e.maxHp, e.hp + 28);
-      e.fx.push({ kind: 'mend', col: '#9ee8c8', t: 0, life: 0.85 });
-      e.floats.push({ text: '+28', sub: tr('adv.skill.mend'), side: 'party', col: '#a8f2cf', t: 0, y: 0, life: 1.0 });
-    }
+    e.bossAttackCd = isBoss ? 3.4 : 2.9;
+    e.boss.telegraph = 0.72;
+    e.boss.pendingHit = isBoss ? 8 : 5;
   }
 }
 

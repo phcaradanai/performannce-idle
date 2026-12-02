@@ -308,6 +308,9 @@ function drawStarCaravel(ctx, x, y, dir, night, light, t) {
   }
 }
 
+export function hasGroundSpectacle() {
+  return !!((ST.active && ST.active.layer === 'ground') || ST.sparks.length);
+}
 export function drawSpectacles(ctx, layer, t, night, light) {
   if (!W) return;
   if (layer === 'sky') {

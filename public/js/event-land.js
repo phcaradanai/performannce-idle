@@ -1,461 +1,481 @@
-// The event road's landform.
+// The event road's landform: a continuous natural foreground cliff / ridge overlooking the kingdom below.
 //
-// The road that cameos, visitors, wonders and Easter eggs travel along is a raised terrace road: a ridge path cut into the
-// foothills in front of the kingdom. It is built from four pieces so that it reads as part of the same world and not a
-// strip laid over it:
-//   * a grassy bank that climbs from the meadow up to the terrace edge (ground layer, baked into the ground texture),
-//   * ramps / approach roads that leave the kingdom road and rise onto the terrace (ground layer, live, camera aware),
-//   * the terrace itself: flagstone deck, rail and lantern posts, a retaining wall with buttresses over natural rock and
-//     earth, a grass-and-vine lip and mist below; where the coast cuts across the road it carries on as an arched
-//     causeway (overlay layer, baked per size),
-//   * the ramp mouths: gate piers and a cut in the rail where each ramp meets the deck (overlay layer, live).
-// Everything follows foregroundY(), the line the actors walk, so whatever travels the road is standing on the deck.
+// Characters, cameos, wonders and Easter eggs travel along an earthen ridge path set into solid grassy
+// cliff-top ground closer to the viewer than the city valley. No constructed walls, pillars, or viaducts:
+// organic grassy overlook crest, wildflowers, buried fieldstones, a continuous winding trail extending past
+// both screen edges, and natural layered rock & earth falling toward the near edge.
 import { cam, P, foregroundY, topShoreZ } from './cam.js';
-import { roadZ, CORE_X } from './world.js';
+import { season } from './world.js';
+import { equipped } from './cosmetics.js';
 import * as Rf from './rifts.js';
 import { isWatercolor } from './watercolor.js';
-import { PAL, clamp, lerp, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth } from './util.js';
+import { PAL, theme, clamp, lerp, mixHex, alpha, shade, tint, mulberry, TAU, noise1 } from './util.js';
 
-const fyAt = (x) => foregroundY(clamp(x / Math.max(1, cam.W), 0, 1));
+// Unclamped sampling so incoming/outgoing travelers follow exact trail geometry beyond both screen edges.
+const fyAt = (x) => foregroundY(x / Math.max(1, cam.W));
+const MARGIN = 48;
 
 export function geom() {
   const top = cam.view === 'top';
-  const half = top ? clamp((cam.H - cam.baseY) * 0.24, 7, 13) : clamp(cam.ks * 0.62, 6, 15);
-  return { top, half, deckBack: half * 0.88, deckFront: half * 0.72, curbH: Math.max(2.2, half * 0.28), ledgeH: Math.max(2.4, half * 0.3) };
+  const edge = cam.edge || 'bottom';
+  const half = top
+    ? clamp((cam.H - cam.baseY) * 0.22, 6.5, 12)
+    : clamp(cam.ks * (edge === 'top' ? 0.54 : 0.62), 6, 14);
+  return {
+    top,
+    edge,
+    half,
+    roadBack: half * 0.66,
+    roadFront: half * 0.58,
+  };
 }
 
-// which part of the road runs on land and which crosses the water (top view, coast/dune/tundra)
+// Which part of the foreground cliff sits over inland ground vs coastal sea/dune/ice (top view)
 function spans() {
   const W = cam.W, loc = Rf.location();
-  if (cam.view !== 'top' || loc === 'vale') return { land: [0, W], water: null };
+  if (cam.view !== 'top' || loc === 'vale') return { land: [-MARGIN, W + MARGIN], water: null, shoreX: null };
   const shoreX = clamp(P(0, topShoreZ(0) - (loc === 'coast' ? 0.45 : 0.12), 0)[0], 0, W);
-  return cam.mirror ? { land: [shoreX, W], water: [0, shoreX] } : { land: [0, shoreX], water: [shoreX, W] };
+  return cam.mirror
+    ? { land: [shoreX, W + MARGIN], water: [-MARGIN, shoreX], shoreX }
+    : { land: [-MARGIN, shoreX], water: [shoreX, W + MARGIN], shoreX };
 }
 
-function palette(loc) {
-  const stoneBase = loc === 'dune' ? mixHex(PAL.road, '#dfc296', 0.52)
-    : loc === 'tundra' ? mixHex(PAL.stone, '#d8e3ee', 0.45)
-      : loc === 'coast' ? mixHex(PAL.stone, PAL.road, 0.45)
-        : mixHex(PAL.stone, PAL.road, 0.36);
-  const rock = loc === 'dune' ? mixHex(PAL.road2, '#c99a6e', 0.55)
-    : loc === 'tundra' ? mixHex(PAL.stone2, '#c6d4e2', 0.42)
-      : loc === 'coast' ? mixHex(PAL.stone2, PAL.waterDeep, 0.2)
-        : mixHex(PAL.dirt, PAL.stone2, 0.4);
+function cliffPalette(loc) {
+  const sn = season(), winter = !!PAL.snow;
+  const grassA = winter ? mixHex(PAL.snow, PAL.sage, 0.22)
+    : loc === 'dune' ? mixHex(PAL.wheat, PAL.grass3, 0.42)
+      : loc === 'tundra' ? mixHex('#dce7f0', PAL.sage, 0.25)
+        : sn === 2 ? mixHex(PAL.grass3, PAL.autumn, 0.24)
+          : mixHex(PAL.grass3, PAL.moss, 0.34);
+  const grassB = winter ? mixHex(PAL.snow, theme.shadeCol, 0.24)
+    : loc === 'dune' ? mixHex(PAL.road2, PAL.grass3, 0.32)
+      : shade(mixHex(grassA, PAL.moss, 0.35), 0.16);
+  const grassRim = winter ? tint(PAL.snow, 0.15)
+    : loc === 'dune' ? tint(PAL.wheat, 0.2)
+      : tint(mixHex(PAL.grassLight, grassA, 0.45), 0.14);
+
+  const pathTop = winter ? mixHex(PAL.road, '#d7c9b8', 0.45)
+    : loc === 'dune' ? mixHex(PAL.road, '#e4c89c', 0.5)
+      : tint(PAL.road, 0.08);
+  const pathBot = shade(mixHex(pathTop, PAL.road2, 0.6), 0.1);
+  const pathTrack = shade(mixHex(PAL.road2, PAL.dirt, 0.45), 0.08);
+
+  const rock = loc === 'dune' ? mixHex(PAL.dirt, '#c8956a', 0.52)
+    : loc === 'tundra' || winter ? mixHex(PAL.stone2, '#9ba8b8', 0.48)
+      : loc === 'coast' ? mixHex(PAL.stone2, PAL.dirt, 0.35)
+        : mixHex(PAL.dirt, PAL.stone2, 0.48);
+
   return {
-    stoneBase, rock,
-    deckTop: shade(mixHex(stoneBase, PAL.road, 0.45), 0.03), deckBot: shade(mixHex(stoneBase, PAL.road2, 0.5), 0.14), coping: tint(stoneBase, 0.28),
-    wallTop: mixHex(shade(stoneBase, 0.1), PAL.wood, 0.22), wallBot: shade(mixHex(stoneBase, PAL.wood2, 0.4), 0.3),
-    rockLit: tint(rock, 0.2), rockDark: shade(mixHex(rock, PAL.wood2, 0.25), 0.2), rockDeep: shade(mixHex(rock, PAL.woodDark || PAL.wood2, 0.4), 0.34),
-    ramp: mixHex(PAL.road, PAL.road2, loc === 'dune' ? 0.5 : 0.42),
+    winter,
+    grassA,
+    grassB,
+    grassRim,
+    pathTop,
+    pathBot,
+    pathTrack,
+    rockLit: tint(rock, 0.18),
+    rockMid: shade(rock, 0.06),
+    rockDark: shade(mixHex(rock, theme.shadeCol, 0.3), 0.24),
+    rockDeep: shade(mixHex(rock, theme.shadeCol, 0.45), 0.38),
+    earth: mixHex(PAL.dirt, theme.shadeCol, 0.18),
+    flowerCols: winter ? [PAL.cream, PAL.lavender, PAL.mist]
+      : sn === 2 ? [PAL.autumn, PAL.gold, PAL.cream]
+        : [PAL.cream, PAL.blossom, PAL.wheatHead],
   };
 }
 
-// ------------------------------------------------------------------ the bank (ground layer)
-// The meadow rises into the terrace: a deeper, damper grass slope with outcrops and shrubs so the road sits in the hill.
+// Organic rolling grassy cliff rim behind the event road (in screen Y).
+// Lower terrain/kingdom below sits farther away behind this crest.
+export function cliffCrestY(x) {
+  const { top, edge, half, roadBack } = geom();
+  const base = fyAt(x) - roadBack;
+  const hill = noise1(x * 0.013, 17) * 0.52 + Math.sin(x * 0.041 + 1.1) * 0.22 + noise1(x * 0.031, 41) * 0.2;
+  if (top) {
+    const u = clamp(x / Math.max(1, cam.W), 0, 1);
+    const inland = cam.mirror ? u : 1 - u;
+    return base - half * (0.62 + 0.38 * inland + hill * 0.28);
+  }
+  const scale = edge === 'top' ? 0.92 : 1.18;
+  return base - half * scale * (0.95 + hill * 0.45);
+}
+
+// Undulating line where the foreground turf breaks over natural exposed rock & earth toward the viewer.
+function cliffLipY(x, sp) {
+  const { top, half, roadFront } = geom();
+  const base = fyAt(x) + roadFront;
+  const und = 0.68 + 0.42 * noise1(x * 0.019, 33) + 0.18 * Math.cos(x * 0.054 + 0.7);
+  if (top && sp?.water) {
+    const distCoast = cam.mirror ? Math.max(0, sp.shoreX - x) : Math.max(0, x - sp.shoreX);
+    const k = clamp(distCoast / 42, 0, 1);
+    return base + half * lerp(0.55 * und, 0.42 + 0.25 * noise1(x * 0.03, 55), k);
+  }
+  return base + half * (top ? 0.48 : 0.72) * und;
+}
+
+// ------------------------------------------------------------------ valley depth transition (ground layer)
+// Subtle foothill drop shadow right below the foreground crest in `groundTex` so the kingdom reads below & farther.
 export function paintBank(g) {
-  const { top, half, deckBack, curbH } = geom();
-  const W = cam.W, loc = Rf.location(), wc = isWatercolor(), sp = spans();
-  const [x0, x1] = sp.land;
-  if (x1 - x0 < 14) return;
-  const r = mulberry(404);
-  const bankH = half * (top ? 2.6 : 3.5);
-  const base = (x) => fyAt(x) - deckBack - curbH + 1.5;
-  const crest = (x) => base(x) - bankH * (0.72 + 0.28 * noise1(x * 0.018, 12) + 0.1 * Math.sin(x * 0.11));
-  const col = loc === 'tundra' ? mixHex('#dfe9f1', PAL.grass3, 0.25) : loc === 'dune' ? mixHex(PAL.wheat, PAL.road2, 0.45) : mixHex(PAL.grass3, PAL.moss, 0.3);
-  const xs = []; for (let x = x0 - 6; x <= x1 + 6; x += 6) xs.push(x);
-  g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, cam.H); g.clip();
+  const { top, half } = geom();
+  const W = cam.W, loc = Rf.location(), pal = cliffPalette(loc);
+  const step = 8;
+  const xs = [];
+  for (let x = -MARGIN; x <= W + MARGIN; x += step) xs.push(x);
+  const foot = (x) => cliffCrestY(x) + 4;
+  const hazeTop = (x) => cliffCrestY(x) - half * (top ? 1.1 : 1.75);
+  let yMin = cam.H, yMax = 0;
+  for (const x of xs) { yMin = Math.min(yMin, hazeTop(x)); yMax = Math.max(yMax, foot(x)); }
+
+  g.save();
   g.beginPath();
-  xs.forEach((x, i) => { const y = crest(x); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  for (let i = xs.length - 1; i >= 0; i--) g.lineTo(xs[i], base(xs[i]));
+  xs.forEach((x, i) => (i ? g.lineTo(x, hazeTop(x)) : g.moveTo(x, hazeTop(x))));
+  for (let i = xs.length - 1; i >= 0; i--) g.lineTo(xs[i], foot(xs[i]));
   g.closePath();
-  const gr = g.createLinearGradient(0, crest((x0 + x1) / 2) - 2, 0, base((x0 + x1) / 2));
-  gr.addColorStop(0, alpha(col, 0)); gr.addColorStop(0.3, alpha(col, 0.62)); gr.addColorStop(1, alpha(shade(col, 0.2), 0.96));
-  g.fillStyle = gr; g.fill();
-  g.clip();
-  // wet-in-wet washes on the slope
-  if (wc) for (let i = 0; i < Math.max(6, (x1 - x0) / 60); i++) {
-    const x = x0 + r() * (x1 - x0), y = lerp(crest(x), base(x), 0.3 + r() * 0.6);
-    g.fillStyle = alpha(i % 2 ? PAL.grassLight : PAL.grass3, 0.16); g.beginPath(); g.ellipse(x, y, half * (1.2 + r() * 1.6), half * 0.5, 0, 0, TAU); g.fill();
-  }
-  // grass blades, denser toward the foot
-  g.lineWidth = 1;
-  for (let i = 0; i < (x1 - x0) / 3.2; i++) {
-    const x = x0 + r() * (x1 - x0), u = Math.pow(r(), 0.7), y = lerp(crest(x) + 2, base(x) - 1, u), h = 2 + r() * 3.2;
-    g.strokeStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.34 + u * 0.3);
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x - 0.8, y - h); g.moveTo(x + 1, y); g.lineTo(x + 1.6, y - h * 0.8); g.stroke();
-  }
-  // outcrops and shrubs rooted in the bank
-  for (let i = 0; i < Math.max(3, (x1 - x0) / 70); i++) {
-    const x = x0 + (i + 0.2 + r() * 0.6) * ((x1 - x0) / Math.max(3, (x1 - x0) / 70)), y = base(x) - half * (0.25 + r() * 0.5), rad = half * (0.35 + r() * 0.4);
-    if (i % 3 === 1) {
-      g.fillStyle = alpha(shade(PAL.stone2, 0.12), 0.9); g.beginPath(); g.ellipse(x, y, rad * 1.2, rad * 0.62, 0, 0, TAU); g.fill();
-      g.fillStyle = alpha(tint(PAL.stone, 0.3), 0.8); g.beginPath(); g.ellipse(x - rad * 0.25, y - rad * 0.2, rad * 0.7, rad * 0.3, 0, 0, TAU); g.fill();
-      g.fillStyle = alpha(PAL.moss, 0.7); g.beginPath(); g.ellipse(x + rad * 0.3, y - rad * 0.38, rad * 0.55, rad * 0.2, 0, 0, TAU); g.fill();
-    } else {
-      g.fillStyle = alpha(i % 2 ? PAL.moss : PAL.grass3, 0.85); g.beginPath(); g.ellipse(x, y, rad * 1.3, rad * 0.7, 0, 0, TAU); g.fill();
-      g.fillStyle = alpha(PAL.grassLight, 0.5); g.beginPath(); g.ellipse(x - rad * 0.3, y - rad * 0.25, rad * 0.7, rad * 0.32, 0, 0, TAU); g.fill();
-      if (i % 2 === 0) { g.fillStyle = [PAL.cream, PAL.blossom, PAL.wheatHead][i % 3]; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(x + (k - 1) * rad * 0.6, y - rad * (0.3 + 0.1 * k), Math.max(1, half * 0.11), 0, TAU); g.fill(); } }
-    }
-  }
+  const gr = g.createLinearGradient(0, yMin, 0, yMax);
+  const shadowTint = mixHex(pal.grassB, PAL.haze || theme.shadeCol, 0.35);
+  gr.addColorStop(0, alpha(shadowTint, 0));
+  gr.addColorStop(0.55, alpha(shadowTint, 0.14));
+  gr.addColorStop(1, alpha(shade(pal.grassB, 0.12), 0.32));
+  g.fillStyle = gr;
+  g.fill();
   g.restore();
 }
 
-// ------------------------------------------------------------------ ramps and approach roads (ground layer, live)
-let posts = [];                              // lantern positions for the night lighting pass
-export const rampPosts = () => posts;
+// Keep exports expected by render.js intact (ramps/pillars/lantern posts removed with the bridge)
+export const rampPosts = () => [];
+export const roadLanterns = () => [];
+export function drawApproaches() {}
+export function drawRampMouths() {}
 
-function ramps() {
-  const { half, deckBack, curbH } = geom();
-  const W = cam.W, out = [];
-  const gap = (ty, by) => by - ty;
-  const lower = (sx) => fyAt(sx) - deckBack - curbH * 0.3;
-  if (cam.view === 'side') {
-    const w0 = Math.max(9, cam.ks * 1.05);
-    for (const [wx, dir] of [[22.5, -1], [48.8, 1], [84, 1]]) {
-      const t = P(wx, roadZ(wx), 0), tx = t[0], ty = t[1];
-      if (tx < -60 || tx > W + 60) continue;
-      let by = lower(tx), span = clamp(gap(ty, by) * 0.42, 14, W * 0.12);
-      by = lower(tx + dir * span);
-      if (gap(ty, by) < 8) continue;
-      out.push({ tx, ty, bx: tx + dir * span, by, w0, w1: w0 * 1.8, dir });
-    }
-  } else {
-    // from the keep's forecourt two stairs-ramps splay down to the terrace, left and right
-    const t = P(CORE_X - 1.5, roadZ(CORE_X - 1.5), 0), tx = t[0], ty = t[1];
-    const w0 = Math.max(6, cam.kz * 0.34);
-    const sp = spans();
-    for (const dir of [-1, 1]) {
-      let span = clamp(cam.kz * 2.6, 30, W * 0.3) * (dir < 0 ? 0.85 : 1);
-      let bx = tx + dir * span;
-      if (bx < sp.land[0] + 12 || bx > sp.land[1] - 12) { bx = clamp(bx, sp.land[0] + 14, sp.land[1] - 14); }
-      const by = lower(bx);
-      if (gap(ty, by) < 8 || Math.abs(bx - tx) < 12) continue;
-      out.push({ tx, ty, bx, by, w0, w1: w0 * 1.7, dir: Math.sign(bx - tx) || dir });
-    }
-  }
-  return out;
-}
-
-function rampPoints(a, n = 16) {
-  const L = [], R = [], C = [];
-  for (let i = 0; i <= n; i++) {
-    const s = i / n, e = smooth(s);
-    const cx = lerp(a.tx, a.bx, e), cy = lerp(a.ty, a.by, s);
-    const dx = (a.bx - a.tx) * 6 * s * (1 - s) / Math.max(1, (a.by - a.ty)), nl = Math.hypot(dx, 1);
-    const w = lerp(a.w0, a.w1, Math.pow(s, 0.8)) / 2;
-    const nx = 1 / nl, ny = -dx / nl;   // perpendicular to the path
-    L.push([cx - nx * w, cy - ny * w]); R.push([cx + nx * w, cy + ny * w]); C.push([cx, cy, w]);
-  }
-  return { L, R, C };
-}
-
-export function drawApproaches(ctx) {
-  const { half } = geom(), loc = Rf.location(), pal = palette(loc);
-  const list = ramps();
-  posts = [];
-  for (const a of list) {
-    const { L, R, C } = rampPoints(a);
-    // retaining cheeks: a stone lip along both edges that holds the cutting
-    const edge = (pts, off) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0] + off, p[1]) : ctx.moveTo(p[0] + off, p[1]))); };
-    ctx.beginPath(); L.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]); ctx.closePath();
-    // a soft shadow where the cutting meets the slope
-    ctx.save(); ctx.translate(0, 1.6); ctx.fillStyle = alpha(PAL.ink, 0.16); ctx.fill(); ctx.restore();
-    const g0 = ctx.createLinearGradient(0, a.ty, 0, a.by);
-    g0.addColorStop(0, mixHex(pal.ramp, PAL.road, 0.5)); g0.addColorStop(1, tint(pal.ramp, 0.08));
-    ctx.fillStyle = g0; ctx.fill();
-    ctx.strokeStyle = alpha(PAL.ink, 0.34); ctx.lineWidth = 1.2; ctx.stroke();
-    // wheel-worn centre + steps/cobbles
-    ctx.save(); ctx.clip();
-    ctx.strokeStyle = alpha(PAL.road2, 0.4); ctx.lineWidth = Math.max(1, a.w0 * 0.22);
-    ctx.beginPath(); C.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
-    ctx.strokeStyle = alpha(PAL.ink, 0.15); ctx.lineWidth = 0.9;
-    for (let i = 1; i < C.length - 1; i += 2) { ctx.beginPath(); ctx.moveTo(L[i][0], L[i][1]); ctx.quadraticCurveTo(C[i][0], C[i][1] + 1.2, R[i][0], R[i][1]); ctx.stroke(); }
-    ctx.restore();
-    for (const side of [L, R]) {
-      ctx.strokeStyle = alpha(PAL.ink, 0.3); ctx.lineWidth = Math.max(3, half * 0.34);
-      ctx.beginPath(); side.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
-      ctx.strokeStyle = tint(pal.stoneBase, 0.2); ctx.lineWidth = Math.max(2, half * 0.24);
-      ctx.beginPath(); side.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
-      ctx.strokeStyle = alpha(PAL.cream, 0.45); ctx.lineWidth = 0.8;
-      ctx.beginPath(); side.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1] - 0.9) : ctx.moveTo(p[0], p[1] - 0.9))); ctx.stroke();
-    }
-    // low posts along the cutting, one lantern post halfway down
-    for (let i = 3; i < L.length - 2; i += 3) for (const side of [L, R]) {
-      const p = side[i], h = Math.max(3, half * 0.55) * (0.7 + i / L.length * 0.5);
-      ctx.fillStyle = alpha(PAL.ink, 0.2); ctx.fillRect(p[0] - 1.2, p[1] - h + 1, 2.6, h);
-      ctx.fillStyle = pal.coping; ctx.fillRect(p[0] - 1.1, p[1] - h, 2.2, h);
-    }
-    const mid = L.length >> 1, lp = R[mid];
-    posts.push([lp[0], lp[1] - Math.max(8, half * 1.1)]);
-    ctx.strokeStyle = PAL.woodDark || PAL.wood2; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(lp[0], lp[1]); ctx.lineTo(lp[0], lp[1] - Math.max(8, half * 1.1)); ctx.stroke();
-    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(lp[0], lp[1] - Math.max(8, half * 1.1), Math.max(1.6, half * 0.17), 0, TAU); ctx.fill();
-  }
-}
-
-// ------------------------------------------------------------------ ramp mouths (overlay layer, live)
-// Painted over the terrace: the rail opens, the deck flares out under the ramp, two gate piers frame the way up.
-export function drawRampMouths(ctx) {
-  const { half, deckBack, deckFront, curbH } = geom(), loc = Rf.location(), pal = palette(loc);
-  for (const a of ramps()) {
-    const w = a.w1 * 0.5 + half * 0.35, fy = fyAt(a.bx);
-    const top = fy - deckBack - curbH - 0.6, bot = fy + deckFront * 0.2;
-    // the opening in the rail: deck flagstone flaring out of the ramp
-    const g0 = ctx.createLinearGradient(0, top, 0, bot);
-    g0.addColorStop(0, pal.ramp); g0.addColorStop(1, pal.deckTop);
-    ctx.fillStyle = g0;
-    ctx.beginPath();
-    ctx.moveTo(a.bx - w * 0.78, top); ctx.lineTo(a.bx + w * 0.78, top);
-    ctx.quadraticCurveTo(a.bx + w * 1.0, fy - deckBack, a.bx + w * 1.25, bot);
-    ctx.lineTo(a.bx - w * 1.25, bot);
-    ctx.quadraticCurveTo(a.bx - w * 1.0, fy - deckBack, a.bx - w * 0.78, top);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = alpha(PAL.ink, 0.12); ctx.lineWidth = 0.9;
-    for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(a.bx + k * w * 0.36, top + 1); ctx.lineTo(a.bx + k * w * 0.5, bot); ctx.stroke(); }
-    // gate piers
-    const ph = Math.max(9, half * 1.25), pw = Math.max(3.4, half * 0.4);
-    for (const sx of [-1, 1]) {
-      const px = a.bx + sx * w * 0.9, py = fy - deckBack - curbH * 0.4;
-      ctx.fillStyle = alpha(PAL.ink, 0.22); ctx.fillRect(px - pw * 0.5, py - ph + 1.5, pw * 1.35, ph);
-      const pg = ctx.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
-      pg.addColorStop(0, tint(pal.stoneBase, 0.25)); pg.addColorStop(1, shade(pal.stoneBase, 0.16));
-      ctx.fillStyle = pg; ctx.beginPath(); ctx.roundRect(px - pw / 2, py - ph, pw, ph, 1.2); ctx.fill();
-      ctx.strokeStyle = alpha(PAL.ink, 0.32); ctx.lineWidth = 0.85; ctx.stroke();
-      ctx.fillStyle = pal.coping; ctx.beginPath(); ctx.roundRect(px - pw * 0.68, py - ph - 1.8, pw * 1.36, 2.6, 1); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = loc === 'tundra' ? '#f6fafd' : alpha(PAL.cream, 0.92); ctx.beginPath(); ctx.arc(px, py - ph - 4.2, Math.max(1.6, half * 0.17), 0, TAU); ctx.fill();
-      posts.push([px, py - ph - 4.2]);
-    }
-  }
-}
-
-// lantern posts along the rail (same spacing the terrace is painted with), for the night lights
-export function roadLanterns() {
-  const { half, deckBack, curbH } = geom(), W = cam.W, postStep = clamp(half * 4.6, 36, 74), bH = Math.max(5, half * 0.72), out = [];
-  let n = 0;
-  for (let x = postStep * 0.45; x <= W - postStep * 0.3; x += postStep, n++) if (n % 3 === 1) out.push([x, fyAt(x) - deckBack - curbH * 0.7 - bH * 2.5 - 1.5]);
-  return out;
-}
-
-// ------------------------------------------------------------------ the terrace (overlay layer, baked)
+// ------------------------------------------------------------------ foreground cliff & trail (overlay layer, baked)
 export function paintTerrace(g) {
   const W = cam.W, H = cam.H, loc = Rf.location(), wc = isWatercolor();
-  const { top, half, deckBack, deckFront, curbH, ledgeH } = geom();
-  const r = mulberry(91), pal = palette(loc), sp = spans();
-  const step = Math.max(5, W / 120);
-  const xs = []; for (let x = -step; x <= W + step; x += step) xs.push(x);
+  const { top, half, roadBack, roadFront } = geom();
+  const pal = cliffPalette(loc);
+  const sp = spans();
+  const r = mulberry(137);
+  const roadCos = equipped('road');
+
+  const step = Math.max(5, W / 110);
+  const xs = [];
+  for (let x = -MARGIN; x <= W + MARGIN; x += step) xs.push(x);
   const rev = [...xs].reverse();
-  const trace = (list, fn) => list.forEach((x, i) => { const y = fn(x); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  const faceTop = (x) => fyAt(x) + deckFront + ledgeH - 0.5;
-  const midFy = fyAt(W / 2);
-  const faceH = Math.max(8, H - (midFy + deckFront + ledgeH));
-  const masonH = clamp(faceH * 0.46, half * 1.3, half * 3.1);
-  const rowH = clamp(half * 0.58, 4.5, 9.5), blockW = clamp(half * 1.6, 14, 28);
-  const [lx0, lx1] = sp.land;
-  let minTopY = H;
-  for (const x of xs) minTopY = Math.min(minTopY, fyAt(x) - deckBack - curbH - half * 3.4);
+  const trace = (list, fn) => list.forEach((x, i) => {
+    const y = fn(x);
+    if (i) g.lineTo(x, y); else g.moveTo(x, y);
+  });
 
-  const ashlar = (x0, x1, yOf, depth, jitter) => {
-    g.strokeStyle = alpha(PAL.ink, wc ? 0.2 : 0.25); g.lineWidth = 0.9;
-    for (let row = 0; row * rowH < depth; row++) {
-      g.beginPath(); trace(xs.filter((x) => x >= x0 - step && x <= x1 + step), (x) => yOf(x) + row * rowH); g.stroke();
-      const sh = (row % 2) * blockW * 0.5;
-      for (let x = x0 + sh; x < x1; x += blockW) { const y0 = yOf(x) + row * rowH; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + (jitter ? (((x * 7) | 0) % 3 - 1) * 0.6 : 0), y0 + rowH); g.stroke(); }
-    }
-  };
+  // Natural path edges with organic width variation (curves smoothly off both screen edges)
+  const pathTop = (x) => fyAt(x) - roadBack * (0.94 + 0.16 * noise1(x * 0.021, 7));
+  const pathBot = (x) => fyAt(x) + roadFront * (0.94 + 0.16 * noise1(x * 0.019, 19));
+  const midFy = fyAt(W * 0.5);
 
-  // ---- A) the cliff face over land: dressed retaining wall on top of natural rock and earth
-  if (lx1 - lx0 > 6) {
-    g.save(); g.beginPath(); g.rect(lx0, 0, lx1 - lx0, H + 4); g.clip();
-    g.beginPath(); trace(xs, faceTop); g.lineTo(W + step, H + 2); g.lineTo(-step, H + 2); g.closePath();
-    const rg = g.createLinearGradient(0, midFy + deckFront, 0, H);
-    rg.addColorStop(0, pal.rockLit); rg.addColorStop(0.3, pal.rock); rg.addColorStop(0.75, pal.rockDark); rg.addColorStop(1, pal.rockDeep);
-    g.fillStyle = rg; g.fill();
-    g.save(); g.clip();
-    // strata: wavy beds with light and dark edges, so the face reads as stone laid down in layers
-    for (let b = 0; b < 4; b++) {
-      const off = masonH + (b + 0.6) * (faceH - masonH) / 4.4, amp = faceH * 0.07;
-      const yAt = (x) => faceTop(x) + off + (noise1(x * 0.016 + b * 7.3, 9) - 0.5) * 2 * amp;
-      g.strokeStyle = alpha(PAL.ink, 0.3); g.lineWidth = 1.3; g.beginPath(); trace(xs, yAt); g.stroke();
-      g.strokeStyle = alpha(PAL.cream, 0.1); g.lineWidth = 1; g.beginPath(); trace(xs, (x) => yAt(x) + 1.4); g.stroke();
-      if (b % 2 === 0 && wc) { g.fillStyle = alpha(pal.rockLit, 0.1); g.beginPath(); trace(xs, yAt); trace(rev, (x) => yAt(x) + faceH * 0.11); g.closePath(); g.fill(); }
+  let minTopY = H, maxCliffSpan = 0;
+  for (const x of xs) {
+    minTopY = Math.min(minTopY, cliffCrestY(x) - half * 1.4);
+    maxCliffSpan = Math.max(maxCliffSpan, H - cliffLipY(x, sp));
+  }
+  const cliffH = Math.max(10, maxCliffSpan);
+
+  // ---- 1) Solid natural cliff plateau extending continuously beyond both screen edges
+  g.save();
+  g.beginPath();
+  trace(xs, cliffCrestY);
+  g.lineTo(W + MARGIN, H + 8);
+  g.lineTo(-MARGIN, H + 8);
+  g.closePath();
+
+  const tg = g.createLinearGradient(0, minTopY, 0, midFy + half * 1.6);
+  tg.addColorStop(0, pal.grassRim);
+  tg.addColorStop(0.28, pal.grassA);
+  tg.addColorStop(1, pal.grassB);
+  g.fillStyle = tg;
+  g.fill();
+
+  g.save();
+  g.clip();
+  // Soft sunlit brow band along the overlook crest
+  g.strokeStyle = alpha(pal.grassRim, 0.72);
+  g.lineWidth = Math.max(2, half * 0.3);
+  g.beginPath();
+  trace(xs, (x) => cliffCrestY(x) + 1);
+  g.stroke();
+
+  if (wc) {
+    for (let i = 0; i < Math.max(10, Math.ceil(W / 44)); i++) {
+      const wx = lerp(-MARGIN, W + MARGIN, r());
+      const wy = lerp(cliffCrestY(wx), cliffLipY(wx, sp), r());
+      g.fillStyle = alpha(i % 2 ? pal.grassRim : pal.grassB, 0.17);
+      g.beginPath();
+      g.ellipse(wx, wy, half * (1.2 + r() * 1.6), half * (0.42 + r() * 0.35), (r() - 0.5) * 0.3, 0, TAU);
+      g.fill();
     }
-    // retaining wall: ashlar courses whose lower edge runs out into the rock
-    const wallBot = (x) => faceTop(x) + masonH * (0.78 + 0.22 * noise1(x * 0.03, 21));
-    g.beginPath(); trace(xs, (x) => faceTop(x) - 0.5); trace(rev, wallBot); g.closePath();
-    const wg = g.createLinearGradient(0, midFy + deckFront, 0, midFy + deckFront + masonH);
-    wg.addColorStop(0, pal.wallTop); wg.addColorStop(1, pal.wallBot);
-    g.fillStyle = wg; g.fill();
-    g.save(); g.clip(); ashlar(lx0, lx1, faceTop, masonH, true); g.restore();
-    // ragged foot of the wall: a few fallen blocks and a shadow where wall meets rock
-    g.strokeStyle = alpha(PAL.ink, 0.3); g.lineWidth = 1.2; g.beginPath(); trace(xs, wallBot); g.stroke();
-    for (let x = lx0 + r() * 20; x < lx1; x += 26 + r() * 40) {
-      const y = wallBot(x) + 1 + r() * half * 0.5, w = blockW * (0.25 + r() * 0.3), h = rowH * 0.7;
-      g.fillStyle = alpha(shade(pal.stoneBase, 0.1), 0.9); g.beginPath(); g.roundRect(x, y, w, h, 1.5); g.fill();
-      g.strokeStyle = alpha(PAL.ink, 0.28); g.lineWidth = 0.8; g.stroke();
-    }
-    // buttress piers: battered masonry that tie the wall into the hillside
-    const gapX = clamp(half * 9, 84, 170);
-    for (let x = lx0 + gapX * 0.5; x < lx1 - 6; x += gapX) {
-      const ty = faceTop(x) - 1, pw = clamp(half * 1.5, 12, 24);
-      g.beginPath(); g.moveTo(x - pw / 2, ty); g.lineTo(x + pw / 2, ty); g.lineTo(x + pw * 0.72, H + 2); g.lineTo(x - pw * 0.72, H + 2); g.closePath();
-      const pg = g.createLinearGradient(x - pw / 2, 0, x + pw / 2, 0);
-      const pb = mixHex(pal.stoneBase, pal.rock, 0.42); pg.addColorStop(0, tint(pb, 0.1)); pg.addColorStop(0.7, pb); pg.addColorStop(1, shade(pb, 0.22));
-      g.fillStyle = pg; g.fill(); g.strokeStyle = alpha(PAL.ink, 0.3); g.lineWidth = 0.9; g.stroke();
-      g.save(); g.clip();
-      g.strokeStyle = alpha(PAL.ink, 0.2);
-      for (let yy = ty + rowH; yy < H + 2; yy += rowH) { g.beginPath(); g.moveTo(x - pw, yy); g.lineTo(x + pw, yy); g.stroke(); }
-      g.restore();
-    }
-    // natural rock and earth below the wall: fissures, embedded boulders, moss and roots
-    const rockY = (u) => midFy + deckFront + ledgeH + masonH * 0.9 + u * Math.max(4, faceH - masonH * 0.9);
-    for (let i = 0; i < Math.max(3, (lx1 - lx0) / 46); i++) {
-      const x = lx0 + r() * (lx1 - lx0);
-      let y = rockY(r() * 0.2), len = 6 + r() * faceH * 0.4;
-      g.strokeStyle = alpha(PAL.ink, 0.3); g.lineWidth = 1; g.beginPath(); g.moveTo(x, y);
-      for (let k = 0; k < 4; k++) { y += len / 4; g.lineTo(x + (r() - 0.5) * 4, y); }
-      g.stroke();
-    }
-    for (let i = 0; i < Math.max(3, (lx1 - lx0) / 58); i++) {
-      const x = lx0 + r() * (lx1 - lx0), y = rockY(0.15 + r() * 0.7), rad = clamp(half * (0.45 + r() * 0.6), 3, 10);
-      const local = mixHex(pal.rock, pal.rockDark, clamp((y - midFy) / Math.max(1, faceH), 0, 1) * 0.9);
-      g.fillStyle = alpha(shade(local, 0.22), 0.9); g.beginPath(); g.ellipse(x + 1, y + 1.2, rad * 1.3, rad * 0.8, 0, 0, TAU); g.fill();
-      g.fillStyle = alpha(tint(local, 0.1), 0.95); g.beginPath(); g.ellipse(x, y, rad * 1.25, rad * 0.75, 0, 0, TAU); g.fill();
-      g.fillStyle = alpha(tint(local, 0.26), 0.5); g.beginPath(); g.ellipse(x - rad * 0.3, y - rad * 0.28, rad * 0.55, rad * 0.24, 0, 0, TAU); g.fill();
-      if (i % 2) { g.fillStyle = alpha(PAL.moss, 0.75); g.beginPath(); g.ellipse(x + rad * 0.2, y - rad * 0.6, rad * 0.7, rad * 0.22, 0, 0, TAU); g.fill(); }
-    }
-    for (let i = 0; i < (lx1 - lx0) / 38; i++) {
-      const x = lx0 + r() * (lx1 - lx0), y = wallBot(x) + r() * Math.max(3, faceH * 0.28), rad = clamp(half * (0.35 + r() * 0.5), 2.5, 8);
-      g.fillStyle = alpha(i % 2 ? PAL.moss : PAL.grass3, 0.5); g.beginPath(); g.ellipse(x, y, rad * 1.5, rad * 0.55, 0, 0, TAU); g.fill();
-      g.strokeStyle = alpha(PAL.grassLight, 0.7); g.lineWidth = 1;
-      for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(x + k * rad * 0.4, y); g.lineTo(x + k * rad * 0.7, y - rad * 0.9); g.stroke(); }
-    }
-    // rain-washed streaks down from the wall
-    g.strokeStyle = alpha(PAL.cream, 0.1); g.lineWidth = 2;
-    for (let i = 0; i < (lx1 - lx0) / 70; i++) { const x = lx0 + r() * (lx1 - lx0), y = faceTop(x) + masonH * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 1, y + faceH * (0.15 + r() * 0.3)); g.stroke(); }
-    // the drop continues past the edge of the screen: a valley mist rolls in at the foot
-    const mg = g.createLinearGradient(0, midFy + deckFront + faceH * 0.5, 0, H);
-    mg.addColorStop(0, alpha(PAL.haze, 0)); mg.addColorStop(1, alpha(PAL.haze, 0.26));
-    g.fillStyle = mg; g.fillRect(lx0, midFy + deckFront + faceH * 0.5, lx1 - lx0, faceH);
-    g.restore();
-    // shadow beneath the cornice
-    g.beginPath(); trace(xs, faceTop); trace(rev, (x) => faceTop(x) + Math.max(3, half * 0.5)); g.closePath();
-    const sg = g.createLinearGradient(0, midFy + deckFront, 0, midFy + deckFront + ledgeH + half * 0.5);
-    sg.addColorStop(0, alpha(PAL.ink, 0.4)); sg.addColorStop(1, alpha(PAL.ink, 0));
-    g.fillStyle = sg; g.fill();
-    g.restore();
   }
 
-  // ---- B) where the coast crosses the road: an arched causeway, the sea (or sand, or ice) running beneath
-  if (sp.water) {
-    const [wx0, wx1] = sp.water;
-    g.save(); g.beginPath(); g.rect(wx0, 0, wx1 - wx0, H + 4); g.clip();
-    const archSpan = clamp(half * 4.6, 40, 74), ar = archSpan * 0.34, pierW = archSpan - ar * 2;
-    const spring = (x) => faceTop(x) + masonH * 0.5 + ar;
-    g.beginPath(); trace(xs, faceTop); g.lineTo(W + step, H + 2); g.lineTo(-step, H + 2); g.closePath();
-    const c0 = (cam.mirror ? wx1 : wx0), dirA = cam.mirror ? -1 : 1;
-    for (let i = 0; i < Math.ceil((wx1 - wx0) / archSpan) + 1; i++) {
-      const cx = c0 + dirA * (archSpan * 0.5 + i * archSpan), sy = spring(cx);
-      g.moveTo(cx - ar, H + 4); g.lineTo(cx - ar, sy); g.arc(cx, sy, ar, Math.PI, 0); g.lineTo(cx + ar, H + 4); g.closePath();
-    }
-    const vg = g.createLinearGradient(0, midFy + deckFront, 0, H);
-    vg.addColorStop(0, pal.wallTop); vg.addColorStop(1, pal.wallBot);
-    g.fillStyle = vg; g.fill('evenodd');
-    g.save(); g.beginPath(); trace(xs, faceTop); g.lineTo(W + step, H + 2); g.lineTo(-step, H + 2); g.closePath(); g.clip();
-    ashlar(wx0 - archSpan, wx1 + archSpan, faceTop, faceH + masonH, true);
-    g.restore();
-    // keystones, a cast shadow in each arch, and foam where the piers meet the water
-    for (let i = 0; i < Math.ceil((wx1 - wx0) / archSpan) + 1; i++) {
-      const cx = c0 + dirA * (archSpan * 0.5 + i * archSpan), sy = spring(cx);
-      if (cx < wx0 - archSpan || cx > wx1 + archSpan) continue;
-      g.fillStyle = alpha(PAL.ink, 0.2); g.beginPath(); g.moveTo(cx - ar, H + 4); g.lineTo(cx - ar, sy); g.arc(cx, sy, ar, Math.PI, 0); g.lineTo(cx + ar, H + 4); g.closePath(); g.fill();
-      g.fillStyle = tint(pal.stoneBase, 0.2); g.beginPath(); g.roundRect(cx - 2.6, sy - ar - 2.2, 5.2, 4.6, 1); g.fill(); g.strokeStyle = alpha(PAL.ink, 0.3); g.lineWidth = 0.8; g.stroke();
-      const px = cx + dirA * archSpan * 0.5;
-      g.strokeStyle = alpha('#ffffff', 0.5); g.lineWidth = 1.2;
-      for (let k = 0; k < 2; k++) { g.beginPath(); g.ellipse(px, H - 4 - k * 3, pierW * 0.7 + k * 2, 1.6 + k * 0.5, 0, 0, TAU); g.stroke(); }
-    }
-    g.restore();
-    // shadow under the cornice
-    g.save(); g.beginPath(); g.rect(wx0, 0, wx1 - wx0, H + 4); g.clip();
-    g.beginPath(); trace(xs, faceTop); trace(rev, (x) => faceTop(x) + Math.max(3, half * 0.5)); g.closePath();
-    const sg = g.createLinearGradient(0, midFy + deckFront, 0, midFy + deckFront + ledgeH + half * 0.5);
-    sg.addColorStop(0, alpha(PAL.ink, 0.36)); sg.addColorStop(1, alpha(PAL.ink, 0));
-    g.fillStyle = sg; g.fill(); g.restore();
-  }
-
-  // ---- C) deck (full width: the route is continuous), cornice, back curb
-  g.beginPath(); trace(xs, (x) => fyAt(x) - deckBack); trace(rev, (x) => fyAt(x) + deckFront); g.closePath();
-  const dg = g.createLinearGradient(0, midFy - deckBack, 0, midFy + deckFront);
-  dg.addColorStop(0, pal.deckTop); dg.addColorStop(1, pal.deckBot);
-  g.fillStyle = dg; g.fill();
-  g.save(); g.clip();
-  if (wc) for (let i = 0; i < Math.max(6, Math.ceil(W / 48)); i++) {
-    const wx = r() * W, wy = fyAt(wx) + (r() - 0.5) * half * 0.8;
-    g.fillStyle = alpha(i % 2 ? pal.coping : pal.wallTop, 0.14); g.beginPath(); g.ellipse(wx, wy, half * (1.5 + r() * 1.8), half * 0.5, 0, 0, TAU); g.fill();
-  }
-  const slabW = clamp(half * 1.45, 12, 24);
-  g.strokeStyle = alpha(PAL.ink, 0.14); g.lineWidth = 0.85;
-  g.beginPath(); trace(xs, (x) => fyAt(x) - deckBack * 0.12); g.stroke();
-  for (let x = slabW * 0.5; x < W; x += slabW) { const cy = fyAt(x); g.beginPath(); g.moveTo(x - slabW * 0.08, cy - deckBack); g.lineTo(x + slabW * 0.08, cy + deckFront); g.stroke(); }
-  // a worn track down the middle, where the traffic is
-  g.strokeStyle = alpha(PAL.road2, 0.3); g.lineWidth = Math.max(2, half * 0.34);
-  g.beginPath(); trace(xs, (x) => fyAt(x) + deckFront * 0.1); g.stroke();
-  for (let i = 0; i < Math.ceil(W / 9); i++) {
-    const px = r() * W, py = fyAt(px) + (r() - 0.5) * half * 1.1;
-    g.fillStyle = alpha(r() < 0.55 ? PAL.cream : PAL.road2, 0.16 + r() * 0.22); g.fillRect(px, py, 1 + r() * 2, 0.9);
+  // Natural scattered grass tufts on the plateau slopes (behind & in front of the trail)
+  g.lineWidth = 1;
+  g.lineCap = 'round';
+  const tuftCount = Math.ceil((W + MARGIN * 2) / 5.5);
+  for (let i = 0; i < tuftCount; i++) {
+    const x = lerp(-MARGIN, W + MARGIN, r());
+    const front = r() > 0.48;
+    const y = front
+      ? lerp(pathBot(x) + 1.5, cliffLipY(x, sp) - 1, r())
+      : lerp(cliffCrestY(x) + 2, pathTop(x) - 1.5, r());
+    if (!Number.isFinite(y)) continue;
+    const h = 2 + r() * half * 0.34;
+    g.strokeStyle = alpha(r() < 0.5 ? pal.grassB : pal.grassRim, 0.42 + r() * 0.28);
+    g.beginPath();
+    g.moveTo(x, y); g.lineTo(x - 1, y - h);
+    g.moveTo(x + 1.1, y); g.lineTo(x + 2, y - h * 0.78);
+    g.stroke();
   }
   g.restore();
 
-  g.beginPath(); trace(xs, (x) => fyAt(x) + deckFront - 0.6); trace(rev, (x) => fyAt(x) + deckFront + ledgeH); g.closePath();
-  g.fillStyle = shade(pal.coping, 0.06); g.fill();
-  g.strokeStyle = alpha(PAL.ink, 0.26); g.lineWidth = 1; g.beginPath(); trace(xs, (x) => fyAt(x) + deckFront + ledgeH); g.stroke();
-  g.strokeStyle = alpha(PAL.cream, 0.45); g.beginPath(); trace(xs, (x) => fyAt(x) + deckFront - 0.6); g.stroke();
+  // Soft edge-tinted crest silhouette contour (no harsh ink outline)
+  g.strokeStyle = alpha(shade(pal.grassB, 0.25), 0.32);
+  g.lineWidth = 1.1;
+  g.beginPath();
+  trace(xs, cliffCrestY);
+  g.stroke();
 
-  g.beginPath(); trace(xs, (x) => fyAt(x) - deckBack - curbH); trace(rev, (x) => fyAt(x) - deckBack); g.closePath();
-  g.fillStyle = pal.coping; g.fill();
-  g.strokeStyle = alpha(PAL.cream, 0.58); g.lineWidth = 1; g.beginPath(); trace(xs, (x) => fyAt(x) - deckBack - curbH); g.stroke();
-  g.strokeStyle = alpha(PAL.ink, 0.22); g.beginPath(); trace(xs, (x) => fyAt(x) - deckBack); g.stroke();
-
-  // ---- D) rail along the back: posts and a rail (rope swags on the coast), a lantern post now and then
-  const postStep = clamp(half * 4.6, 36, 74), bW = Math.max(2.6, half * 0.26), bH = Math.max(5, half * 0.72);
-  let prev = null, n = 0;
-  for (let x = postStep * 0.45; x <= W - postStep * 0.3; x += postStep, n++) {
-    const by = fyAt(x) - deckBack - curbH * 0.7;
-    if (prev) {
-      g.strokeStyle = alpha(loc === 'coast' ? PAL.wood2 : mixHex(PAL.wood, PAL.stone2, 0.3), 0.75); g.lineWidth = Math.max(1, half * 0.1);
-      if (loc === 'coast') { g.beginPath(); g.moveTo(prev[0], prev[1] - bH * 0.65); g.quadraticCurveTo((prev[0] + x) / 2, (prev[1] + by) / 2 - bH * 0.15, x, by - bH * 0.65); g.stroke(); }
-      else { for (const f of [0.82, 0.42]) { g.beginPath(); g.moveTo(prev[0], prev[1] - bH * f); g.lineTo(x, by - bH * f); g.stroke(); } }
+  // ---- 2) Overlook ridge details: mossy shrubs, tucked rocks & wildflowers perched on the grassy rim
+  const shrubStep = clamp(half * 4.5, 34, 72);
+  let idx = 0;
+  for (let x = -18 + r() * 16; x <= W + 18; x += shrubStep * (0.75 + r() * 0.5), idx++) {
+    const crest = cliffCrestY(x);
+    const backLim = pathTop(x) - half * 0.22;
+    if (backLim - crest < 4) continue;
+    const y = lerp(crest + 2.5, backLim, 0.25 + r() * 0.5);
+    const rad = clamp(half * (0.34 + r() * 0.32), 2.8, 7.5);
+    // Soft contact shadow
+    g.fillStyle = alpha(theme.shadeCol, 0.18);
+    g.beginPath(); g.ellipse(x + 0.8, y + rad * 0.28, rad * 1.28, rad * 0.42, 0, 0, TAU); g.fill();
+    if (idx % 4 === 1) {
+      // Natural partially-buried limestone/moss boulder along the ridge
+      g.fillStyle = pal.rockMid;
+      g.beginPath(); g.ellipse(x, y, rad * 1.15, rad * 0.58, (r() - 0.5) * 0.2, 0, TAU); g.fill();
+      g.fillStyle = alpha(pal.rockLit, 0.65);
+      g.beginPath(); g.ellipse(x - rad * 0.25, y - rad * 0.18, rad * 0.68, rad * 0.26, -0.1, 0, TAU); g.fill();
+      if (!pal.winter) {
+        g.fillStyle = alpha(PAL.moss, 0.68);
+        g.beginPath(); g.ellipse(x + rad * 0.3, y - rad * 0.28, rad * 0.46, rad * 0.18, 0, 0, TAU); g.fill();
+      }
+    } else {
+      // Rounded cozy shrub clump + tiny blossoms (matches reference hills)
+      const sc = idx % 2 ? pal.grassB : shade(PAL.moss, 0.08);
+      g.fillStyle = pal.winter ? mixHex(PAL.snow, sc, 0.55) : sc;
+      g.beginPath(); g.ellipse(x, y, rad * 1.32, rad * 0.66, 0, 0, TAU); g.fill();
+      g.fillStyle = alpha(pal.grassRim, 0.55);
+      g.beginPath(); g.ellipse(x - rad * 0.28, y - rad * 0.22, rad * 0.72, rad * 0.32, 0, 0, TAU); g.fill();
+      if (!pal.winter && idx % 2 === 0) {
+        g.fillStyle = pal.flowerCols[idx % pal.flowerCols.length];
+        for (let f = -1; f <= 1; f++) {
+          g.beginPath();
+          g.arc(x + f * rad * 0.45, y - rad * (0.24 + (f & 1) * 0.14), Math.max(1.1, rad * 0.22), 0, TAU);
+          g.fill();
+        }
+      }
     }
-    g.fillStyle = alpha(PAL.ink, 0.2); g.fillRect(x - bW * 0.55, by - bH + 1, bW * 1.35, bH);
-    g.fillStyle = loc === 'coast' ? PAL.wood : tint(pal.coping, 0.1);
-    g.beginPath(); g.roundRect(x - bW * 0.5, by - bH, bW, bH, bW * 0.35); g.fill();
-    g.strokeStyle = alpha(PAL.ink, 0.32); g.lineWidth = 0.85; g.stroke();
-    g.fillStyle = loc === 'tundra' ? '#f6fafd' : alpha(PAL.cream, 0.75); g.fillRect(x - bW * 0.45, by - bH, bW * 0.9, Math.max(1.2, bH * 0.22));
-    if (n % 3 === 1) {
-      const lh = bH * 1.5;
-      g.strokeStyle = PAL.woodDark || PAL.wood2; g.lineWidth = 1.3; g.beginPath(); g.moveTo(x, by - bH); g.lineTo(x, by - bH - lh); g.stroke();
-      g.fillStyle = alpha(PAL.cream, 0.95); g.beginPath(); g.roundRect(x - 1.8, by - bH - lh - 3.6, 3.6, 4.4, 1.2); g.fill();
-      g.strokeStyle = alpha(PAL.ink, 0.35); g.lineWidth = 0.8; g.stroke();
-    }
-    prev = [x, by];
   }
 
-  // ---- E) lip dressing over land: grass tufts on the edge, blades and flowers over the cornice, hanging vines
-  if (lx1 - lx0 > 6) {
-    g.save(); g.beginPath(); g.rect(lx0, 0, lx1 - lx0, H + 4); g.clip();
-    g.lineWidth = 1.1;
-    for (let x = lx0 + 2; x < lx1; x += 5 + r() * 6) {
-      const y = fyAt(x) + deckFront + ledgeH * 0.35;
-      g.strokeStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.moss, 0.85);
-      g.beginPath(); g.moveTo(x, y - 1); g.quadraticCurveTo(x - 1.5, y + 1, x - 1.2, y + 2.5 + r() * 4); g.moveTo(x + 1.5, y - 1); g.quadraticCurveTo(x + 2.8, y + 1, x + 2.2, y + 2 + r() * 3.5); g.stroke();
-      if (r() < 0.22) { g.fillStyle = [PAL.cream, PAL.blossom, PAL.wheatHead][(x | 0) % 3]; g.beginPath(); g.arc(x, y + 1 + r() * 3, Math.max(1, half * 0.1), 0, TAU); g.fill(); }
+  // ---- 3) Continuous natural earthen event path along the grassy cliff top
+  g.beginPath();
+  trace(xs, pathTop);
+  trace(rev, pathBot);
+  g.closePath();
+
+  const pg = g.createLinearGradient(0, midFy - roadBack, 0, midFy + roadFront);
+  pg.addColorStop(0, pal.pathTop);
+  pg.addColorStop(0.55, mixHex(pal.pathTop, pal.pathBot, 0.48));
+  pg.addColorStop(1, pal.pathBot);
+  g.fillStyle = pg;
+  g.fill();
+
+  g.save();
+  g.clip();
+  // Watercolor soil washes
+  if (wc) {
+    for (let i = 0; i < Math.max(8, Math.ceil(W / 48)); i++) {
+      const wx = lerp(-MARGIN, W + MARGIN, r());
+      const wy = fyAt(wx) + (r() - 0.5) * half * 0.65;
+      g.fillStyle = alpha(i % 2 ? pal.pathTop : pal.pathTrack, 0.2);
+      g.beginPath(); g.ellipse(wx, wy, half * (1.4 + r() * 1.8), half * 0.36, 0, 0, TAU); g.fill();
     }
-    for (let x = lx0 + 30 + r() * 50; x < lx1 - 10; x += 90 + r() * 110) {
-      const y0 = fyAt(x) + deckFront + ledgeH, len = Math.max(10, faceH * (0.3 + r() * 0.35));
-      g.strokeStyle = alpha(PAL.grass3, 0.9); g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y0);
-      for (let k = 1; k <= 5; k++) g.lineTo(x + Math.sin(k * 1.7 + x) * 2, y0 + len * k / 5);
+  }
+  // Worn sunlit walker/wagon track slightly offset down the trail
+  g.strokeStyle = alpha(pal.pathTrack, 0.42);
+  g.lineWidth = Math.max(2, half * 0.34);
+  g.lineCap = 'round';
+  g.beginPath();
+  trace(xs, (x) => fyAt(x) + roadFront * 0.1 + noise1(x * 0.03, 9) * half * 0.1);
+  g.stroke();
+
+  // Scattered organic pebbles & wheel-dust speckles
+  const pebN = Math.ceil((W + MARGIN * 2) / 9);
+  for (let i = 0; i < pebN; i++) {
+    const px = lerp(-MARGIN, W + MARGIN, r());
+    const py = lerp(pathTop(px) + 1.5, pathBot(px) - 1.5, r());
+    g.fillStyle = alpha(r() < 0.5 ? pal.pathTop : pal.rockDark, 0.18 + r() * 0.22);
+    g.beginPath();
+    g.ellipse(px, py, 0.8 + r() * 1.4, 0.55 + r() * 0.7, r() * 0.6, 0, TAU);
+    g.fill();
+  }
+
+  // Optional subtle Atelier road dressing adapted to natural earth (never flagstones/rails)
+  if (roadCos && roadCos !== 'default') {
+    const col = roadCos === 'moonstone' ? '#b9ccff' : roadCos === 'starpath' ? '#f5da88' : PAL.cream;
+    for (let x = 10; x < W - 10; x += clamp(half * 2.2, 14, 28)) {
+      const y = fyAt(x) + (r() - 0.5) * half * 0.55;
+      g.fillStyle = alpha(col, 0.42);
+      g.beginPath(); g.ellipse(x, y, half * 0.2, half * 0.11, (r() - 0.5) * 0.4, 0, TAU); g.fill();
+    }
+  }
+  g.restore();
+
+  // Soft grass-and-earth verge blending the trail naturally into the cliff turf (never sharp lines)
+  g.strokeStyle = alpha(pal.grassRim, 0.58);
+  g.lineWidth = 1.25;
+  g.beginPath(); trace(xs, pathTop); g.stroke();
+  g.strokeStyle = alpha(pal.grassB, 0.36);
+  g.lineWidth = 1.2;
+  g.beginPath(); trace(xs, pathBot); g.stroke();
+
+  for (let x = -20 + r() * 8; x < W + 20; x += 6 + r() * 7) {
+    const side = r() > 0.5 ? pathBot(x) : pathTop(x);
+    const dir = side === pathBot(x) ? -1 : 1;
+    const bh = 1.8 + r() * 2.4;
+    g.strokeStyle = alpha(r() < 0.5 ? pal.grassB : pal.grassRim, 0.6);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x, side + dir * 0.5);
+    g.lineTo(x + (r() - 0.5) * 2, side - dir * bh);
+    g.stroke();
+  }
+
+  // ---- 4) Natural exposed cliff face / rocky headland below the near grass edge (zero pillars/walls!)
+  g.save();
+  g.beginPath();
+  trace(xs, (x) => cliffLipY(x, sp));
+  g.lineTo(W + MARGIN, H + 8);
+  g.lineTo(-MARGIN, H + 8);
+  g.closePath();
+
+  const rg = g.createLinearGradient(0, midFy + roadFront + half * 0.5, 0, H);
+  rg.addColorStop(0, pal.rockLit);
+  rg.addColorStop(0.32, pal.rockMid);
+  rg.addColorStop(0.76, pal.rockDark);
+  rg.addColorStop(1, pal.rockDeep);
+  g.fillStyle = rg;
+  g.fill();
+
+  g.save();
+  g.clip();
+  // Undulating natural rock & earth strata bands
+  const strataN = top ? 2 : 3;
+  for (let b = 0; b < strataN; b++) {
+    const off = (b + 0.5) * (cliffH / (strataN + 0.8));
+    const amp = cliffH * 0.14;
+    const yAt = (x) => cliffLipY(x, sp) + off + (noise1(x * 0.015 + b * 6.7, 11) - 0.5) * 2 * amp;
+    if (wc) {
+      g.fillStyle = alpha(b % 2 ? pal.rockDeep : pal.rockLit, 0.12);
+      g.beginPath();
+      trace(xs, yAt);
+      trace(rev, (x) => yAt(x) + cliffH * 0.22);
+      g.closePath();
+      g.fill();
+    }
+    g.strokeStyle = alpha(theme.shadeCol, 0.24);
+    g.lineWidth = 1.25;
+    g.beginPath(); trace(xs, yAt); g.stroke();
+    g.strokeStyle = alpha(pal.rockLit, 0.24);
+    g.lineWidth = 0.9;
+    g.beginPath(); trace(xs, (x) => yAt(x) + 1.4); g.stroke();
+  }
+
+  // Natural embedded boulders & outcrop ledges along the cliff face
+  const rockCount = Math.max(4, Math.ceil((W + MARGIN * 2) / 48));
+  for (let i = 0; i < rockCount; i++) {
+    const rx = lerp(-MARGIN + 10, W + MARGIN - 10, (i + 0.2 + r() * 0.6) / rockCount);
+    const topY = cliffLipY(rx, sp);
+    const ry = topY + Math.max(3, (H - topY) * (0.28 + r() * 0.52));
+    const rad = clamp(half * (0.42 + r() * 0.55), 3.2, 10.5);
+    g.fillStyle = alpha(pal.rockDeep, 0.55);
+    g.beginPath(); g.ellipse(rx + 1.2, ry + 1.5, rad * 1.45, rad * 0.72, (r() - 0.5) * 0.25, 0, TAU); g.fill();
+    g.fillStyle = mixHex(pal.rockMid, pal.rockLit, 0.3);
+    g.beginPath(); g.ellipse(rx, ry, rad * 1.38, rad * 0.66, (r() - 0.5) * 0.25, 0, TAU); g.fill();
+    g.fillStyle = alpha(pal.rockLit, 0.52);
+    g.beginPath(); g.ellipse(rx - rad * 0.3, ry - rad * 0.22, rad * 0.68, rad * 0.26, -0.1, 0, TAU); g.fill();
+    if (!pal.winter && i % 2 === 0) {
+      g.fillStyle = alpha(PAL.moss, 0.55);
+      g.beginPath(); g.ellipse(rx + rad * 0.25, ry - rad * 0.42, rad * 0.58, rad * 0.2, 0, 0, TAU); g.fill();
+    }
+  }
+
+  // Earth fissures / rain cracks angled organically
+  for (let i = 0; i < Math.max(3, Math.ceil(W / 65)); i++) {
+    const cx = lerp(-20, W + 20, r());
+    let cy = cliffLipY(cx, sp) + 2 + r() * cliffH * 0.25;
+    const len = 5 + r() * cliffH * 0.45;
+    g.strokeStyle = alpha(theme.shadeCol, 0.28);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    for (let k = 0; k < 3; k++) {
+      cy += len / 3;
+      g.lineTo(cx + (r() - 0.5) * 6, cy);
+    }
+    g.stroke();
+  }
+
+  // Coastal headland surf when ocean/dune/ice crosses the promontory in vertical docks
+  if (sp.water) {
+    const [wx0, wx1] = sp.water;
+    const foamCol = loc === 'coast' ? mixHex(PAL.water, PAL.cream, 0.72) : loc === 'tundra' ? '#e8f1f8' : pal.rockLit;
+    g.strokeStyle = alpha(foamCol, 0.55);
+    g.lineWidth = 1.4;
+    for (let k = 0; k < 2; k++) {
+      g.beginPath();
+      for (let x = wx0; x <= wx1; x += 6) {
+        const y = H - 3 - k * 3 + Math.sin(x * 0.14 + k * 2) * 1.4;
+        if (x === wx0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
       g.stroke();
-      for (let k = 1; k <= 5; k++) { g.fillStyle = alpha(k % 2 ? PAL.moss : PAL.grassLight, 0.85); g.beginPath(); g.ellipse(x + Math.sin(k * 1.7 + x) * 2 + (k % 2 ? 2 : -2), y0 + len * k / 5, 2.2, 1.3, 0, 0, TAU); g.fill(); }
     }
-    g.restore();
   }
+
+  // Subtle turf overhang shadow directly beneath the grassy lip
+  g.beginPath();
+  trace(xs, (x) => cliffLipY(x, sp) - 0.5);
+  trace(rev, (x) => cliffLipY(x, sp) + Math.max(3.5, half * 0.52));
+  g.closePath();
+  const sg = g.createLinearGradient(0, midFy + roadFront + half * 0.5, 0, midFy + roadFront + half * 1.15);
+  sg.addColorStop(0, alpha(theme.shadeCol, 0.46));
+  sg.addColorStop(1, alpha(theme.shadeCol, 0));
+  g.fillStyle = sg;
+  g.fill();
+  g.restore();
+
+  // Overhanging grass blades, moss cushions & cliff-edge wildflowers draping over the rock lip
+  g.lineWidth = 1.1;
+  g.lineCap = 'round';
+  for (let x = -20 + r() * 5; x < W + 20; x += 5 + r() * 6.5) {
+    const y = cliffLipY(x, sp);
+    g.strokeStyle = alpha(r() < 0.5 ? pal.grassB : pal.grassRim, 0.85);
+    g.beginPath();
+    g.moveTo(x, y - 1);
+    g.quadraticCurveTo(x - 1.4, y + 1.2, x - 1, y + 2.8 + r() * 3.5);
+    g.moveTo(x + 1.5, y - 1);
+    g.quadraticCurveTo(x + 2.7, y + 1.0, x + 2.1, y + 2.2 + r() * 3.0);
+    g.stroke();
+    if (!pal.winter && r() < 0.2) {
+      g.fillStyle = pal.flowerCols[(x | 0) % pal.flowerCols.length];
+      g.beginPath();
+      g.arc(x, y + 1 + r() * 2.5, Math.max(1, half * 0.1), 0, TAU);
+      g.fill();
+    }
+  }
+
+  g.restore();
+  g.restore();
   return minTopY;
 }

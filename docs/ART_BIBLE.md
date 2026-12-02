@@ -86,14 +86,15 @@ and the camera (`adv-cine.js`) never crops it, even mid-move.
 
 ### The event road is a landform
 
-Cameos, visitors, wonders and Easter eggs travel a raised terrace road along the near edge. It is built in `event-land.js` as
-one piece of geography, not a strip: a grassy **bank** the meadow climbs into, **ramps** that leave the kingdom road (in the
-side view three of them; from above, two that splay from the keep's forecourt) and rise to gate piers with lanterns, the
-**deck** itself (flagstones, a worn track, rail and lantern posts), and below it a **cliff**: dressed retaining wall over
-layered rock, moss, vines, buttresses and a valley mist, because the drop continues past the screen edge. Where the coast
-cuts across the road in the bird's-eye docks, the road carries on as an arched causeway over the water, so it never stops
-short. Everything keys off `foregroundY()`, the line actors walk, so whatever travels the road stands on the deck. When
-you add something that rides the road, place it on that line and check it against the rail, ramp mouths and cliff.
+Cameos, visitors, wonders and Easter eggs travel a natural earthen path along the crown of a foreground cliff ridge
+overlooking the kingdom below. It is built in `event-land.js` as continuous natural geography, not constructed
+infrastructure: no masonry retaining walls, buttresses, railings, stone ramps, or arched viaducts. A gentle valley
+shadow behind the ridge anchors it above the lower kingdom meadow (`paintBank` in `groundTex`), while the foreground
+cliff itself (`paintTerrace`) carries a rolling grassy overlook crest with shrubs, wildflowers and half-buried fieldstones,
+an undulating earthen trail extending continuously beyond both screen edges, and natural layered rock and earth dropping
+toward the viewer. In vertical dock views, it adapts as a mossy coastal/inland bluff promontory. Everything keys off
+`foregroundY()` (unclamped so travelers enter and exit smoothly across both screen edges). When you add something that
+rides the road, place it on that curve and keep foreground event visibility ahead of background kingdom glow.
 
 ## Room to be different
 
