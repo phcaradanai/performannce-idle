@@ -75,6 +75,7 @@ export function drawHero(g, px, py, s, i, pDef, hData, out, st, t) {
   const p = heroPerson(i, pDef, out, hData?.hat || 'plume');
   const f = st.facing || 1, H = s * 1.2 * HH[i];
   p.facing = f; p.moving = !!st.moving; p.phase = t * 11 + i * 1.4; p.glance = st.glance;
+  p.emote = st.emote; p.speaking = !!st.talk; p.back = !!st.back;
   g.save(); g.translate(px, py);
   // a coloured ground ring: each hero is findable by colour even at a glance
   g.strokeStyle = alpha(HRING[i], 0.55); g.lineWidth = Math.max(1.2, s * 0.06); EL(g, 0, 0, H * 0.46, H * 0.12); g.stroke();
@@ -84,6 +85,7 @@ export function drawHero(g, px, py, s, i, pDef, hData, out, st, t) {
   g.save(); g.translate(px, py);
   if (st.sit) { g.translate(0, 0); g.scale(1, 0.86); }
   if (st.hurt > 0) { g.translate(-f * st.hurt * H * 0.12, 0); g.rotate(-f * st.hurt * 0.12); }
+  if (st.talk) g.translate(0, -Math.abs(Math.sin(t * 7 + i)) * H * 0.014);   // a nod with each phrase
   A.drawPerson(g, 0, 0, H, p, t);
   const hx = f * H * 0.1, hy = -H * 0.48;   // where the hand ends up
   const cast = st.cast, sway = Math.sin(t * 3 + i) * 0.05;
@@ -107,7 +109,7 @@ export function drawHero(g, px, py, s, i, pDef, hData, out, st, t) {
     g.strokeStyle = '#7b5844'; g.lineWidth = Math.max(1.6, H * 0.06); g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -H * 0.02); g.lineTo(f * H * 0.03, -H * 1.18); g.stroke();
     g.strokeStyle = PAL.gold; g.lineWidth = Math.max(1, H * 0.035); g.beginPath(); g.moveTo(-H * 0.04, -H * 0.5); g.lineTo(H * 0.07, -H * 0.5); g.stroke();
     const oy = -H * 1.22, ox = f * H * 0.03, r = H * (0.12 + (cast ? 0.07 * cast : 0));
-    A.drawGlow(g, ox, oy, r * (cast ? 4.5 : 3), PAL.core, cast ? 0.85 : 0.55);
+    A.drawGlowSignal(g, ox, oy, r * (cast ? 4.5 : 3), PAL.core, cast ? 0.85 : 0.55);
     g.fillStyle = PAL.core; CI(g, ox, oy, r); g.fill(); edge(g, PAL.core, 1);
     g.fillStyle = '#ffffff'; CI(g, ox - r * 0.3, oy - r * 0.3, r * 0.34); g.fill();
     if (cast) for (let k = 0; k < 3; k++) { const a = t * 6 + k * 2.1; star4(g, ox + Math.cos(a) * r * 2, oy + Math.sin(a) * r * 1.6, r * 0.5, '#fff0b0', 0.9 * cast); }
@@ -129,8 +131,12 @@ export function drawHero(g, px, py, s, i, pDef, hData, out, st, t) {
 
 // ------------------------------------------------------------------ the people met on the road
 const npcCache = {};
+// what the person met on the road is doing right now: set by the stage before drawing
+export const npcAct = { talk: false, emote: undefined };
 function npcPerson(id, o) {
-  return (npcCache[id] ||= { cloth: 'sage', cloth2: 'cream', skin: PAL.skin2, hair: '#5a4140', hat: 'none', facing: -1, phase: 0, seed: 5, moving: false, h: 1.05, role: id, job: id, ...o });
+  const p = (npcCache[id] ||= { cloth: 'sage', cloth2: 'cream', skin: PAL.skin2, hair: '#5a4140', hat: 'none', facing: -1, phase: 0, seed: 5, moving: false, h: 1.05, role: id, job: id, ...o });
+  p.speaking = npcAct.talk; p.emote = npcAct.emote;
+  return p;
 }
 // every figure faces left, toward the party, and gives the odd wave
 export function drawNpc(g, evId, nx, gy, s, t, sailing) {
@@ -398,7 +404,7 @@ export function drawFxScene(g, e, heroes, bossX, gy, s, px, py, W, H) {
       const from = heroes[fx.fromIdx || 1] || { x: px + W * 0.3, y: gy };
       const k = Math.min(1, u / 0.72), arc = (kk) => ({ x: lerp(from.x + s * 0.4, tx, kk), y: lerp(from.y - s * 1.3, ty, kk) - Math.sin(kk * Math.PI) * s * 1.3 });
       if (u < 0.78) { for (let i = 7; i >= 0; i--) { const q = arc(Math.max(0, k - i * 0.05)); g.fillStyle = alpha(fx.col, 0.5 * (1 - i / 8) * fade); CI(g, q.x, q.y, s * (0.26 - i * 0.022)); g.fill(); }
-        const h = arc(k); A.drawGlow(g, h.x, h.y, s * 1.5, fx.col, 0.85); star4(g, h.x, h.y, s * (fx.emp ? 0.42 : 0.3), '#ffffff', 1); }
+        const h = arc(k); A.drawGlowSignal(g, h.x, h.y, s * 1.5, fx.col, 0.85); star4(g, h.x, h.y, s * (fx.emp ? 0.42 : 0.3), '#ffffff', 1); }
       if (u > 0.68) { const v = (u - 0.68) / 0.32; impactStar(g, tx, ty, s * (fx.emp ? 1.0 : 0.72), fx.col, v, 0.5); for (let i = 0; i < 6; i++) { const a = i * 1.047 + v; g.fillStyle = alpha(fx.col, 0.8 * (1 - v)); EL(g, tx + Math.cos(a) * s * (0.5 + v), ty + Math.sin(a) * s * (0.5 + v), s * 0.1, s * 0.06, a); g.fill(); } }
     } else if (fx.kind === 'volley') {
       const from = heroes[fx.fromIdx || 2] || { x: px + W * 0.25, y: gy };

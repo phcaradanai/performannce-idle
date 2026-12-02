@@ -7,7 +7,8 @@ import { S, live, act, COSTS, canAfford, towerStats, smite, say, chatterFor, rat
 import { tele, SCENARIOS, setMode, setScenario, fmtBytes } from './telemetry.js';
 import { audio, setSound } from './audio.js';
 import { clamp, THEMES, themeId, applyTheme, PAL } from './util.js';
-import { clearSprites, drawEnemy } from './art.js';
+import { clearSprites, drawEnemy, fx, setGlow } from './art.js';
+import './atmosphere-text.js';
 import { artMode, setArtMode } from './watercolor.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
 import { toggleFollow } from './adventure.js';
@@ -536,6 +537,9 @@ function buildAlmanac() {
       <h3 class="sec" id="performanceHeading">${tr('alm.performance')}</h3>
       <div class="seg" id="performanceSeg" role="group" aria-labelledby="performanceHeading" aria-describedby="performanceDesc">${performanceModes.map(mode => `<button data-performance="${mode}">${tr('performance.' + mode)}</button>`).join('')}</div>
       <p class="scen" id="performanceDesc"></p>
+      <h3 class="sec" id="glowHeading" style="margin-top:13px">${tr('alm.glow')}</h3>
+      <div class="sl" style="grid-template-columns:1fr 54px"><input type="range" id="glowIn" min="0" max="150" step="5" aria-labelledby="glowHeading" aria-describedby="glowDesc"><span id="glowV"></span></div>
+      <p class="scen" id="glowDesc">${tr('alm.glow.d')}</p>
     </div>
     <div class="wide2"><div class="sec">${tr('alm.palette')}</div><div class="themes">${themes}</div>
       <div class="scen">${tr('alm.paletteNote')}</div></div>
@@ -578,6 +582,9 @@ function buildAlmanac() {
       for (const [key, value] of Object.entries(patch)) localStorage.setItem('coreDefender.' + key, value);
     }
   };
+  const showGlow = () => { $('glowIn').value = Math.round(fx.glow * 100); $('glowV').textContent = fx.glow <= 0 ? tr('alm.glowOff') : Math.round(fx.glow * 100) + '%'; };
+  $('glowIn').oninput = (e) => { setGlow(+e.target.value / 100); showGlow(); };
+  showGlow();
   el.querySelectorAll('[data-fps]').forEach((b) => (b.onclick = () => setRendering({ fps: +b.dataset.fps })));
   el.querySelectorAll('[data-performance]').forEach((b) => (b.onclick = () => setRendering({ performanceMode: b.dataset.performance })));
   if (app.prefs) {

@@ -29,6 +29,7 @@ export const cameos = {
   pinkDoor: { lane: 'ground', time: 13.5, color: '#f09bb4', rare: true, staged: true },
   batNoble: { lane: 'ground', time: 15.0, color: '#8f6aa8', rare: true, staged: true },
   rivalDuel: { lane: 'ground', time: 14.5, color: '#e68c64', rare: true, staged: true },
+  lastPatrol: { lane: 'ground', time: 22, color: '#6f8fc4', rare: true, staged: true },
 };
 
 export function cameoLabel(cameo, tr) {

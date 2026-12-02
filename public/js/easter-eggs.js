@@ -6,6 +6,7 @@ import { earn, toast, S } from './world.js';
 import { PAL, alpha, clamp, lerp, smooth, TAU } from './util.js';
 import { sfx } from './audio.js';
 import { t as tr } from './i18n.js';
+import { renderLastPatrol } from './egg-patrol.js';
 
 const INK = '#4e3e4d';
 const CREAM = '#fff5dc';
@@ -743,6 +744,7 @@ const RENDERERS = {
   pinkDoor: renderPinkDoor,
   batNoble: renderBatNoble,
   rivalDuel: renderRivalDuel,
+  lastPatrol: (g, flow, hover, layer) => renderLastPatrol(g, flow, hover, layer, { stageMetrics, queueBubble, playOnce }),
 };
 
 let lastBounds = null;
@@ -771,7 +773,7 @@ export function hitTestStaged(flow, x, y) {
 export function interactStaged(flow) {
   if (!flow?.staged || flow._clicked) return false;
   flow._clicked = flow.age;
-  const gold = flow.key === 'rivalDuel' ? 45 : flow.key === 'batNoble' ? 40 : 35;
+  const gold = flow.key === 'lastPatrol' ? 55 : flow.key === 'rivalDuel' ? 45 : flow.key === 'batNoble' ? 40 : 35;
   earn('gold', gold, clamp((S.t * 3) % 40 + 10, 12, 36), 0, 2.2);
   toast(tr(`eg.${flow.key}.click`, { n: gold }), 'moment');
   sfx('coin');

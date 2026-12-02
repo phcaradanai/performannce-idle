@@ -9,6 +9,7 @@
 //  Procs the village hearths: one chimney per share of running programs; all of them, thick
 // Hover any of them for its name in words. Everything eases, and the states have a little
 // hysteresis so a reading on the edge does not flicker.
+import { atm } from './atmos.js';
 import { cam, P, Pc, onScreenX, ZMAX } from './cam.js';
 import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
@@ -129,8 +130,11 @@ function cloud(ctx, x, y, r, body, belly, rim) {
   ctx.fillStyle = body; ell(ctx, x, y + r * 0.08, r * 0.98, r * 0.3); ell(ctx, x - r * 0.5, y - r * 0.02, r * 0.5, r * 0.36); ell(ctx, x + r * 0.48, y, r * 0.55, r * 0.34); ell(ctx, x - r * 0.02, y - r * 0.2, r * 0.6, r * 0.48);
   ctx.fillStyle = rim; ell(ctx, x - r * 0.12, y - r * 0.42, r * 0.34, r * 0.16);
 }
-function storm(add, light, hit, t, dt, night) {
+function storm(add, light, hit, _t, dt, night) {
+  const t = atm.t;   // weather moves in real time, not game time
   const c = smooth(clamp(V.cpu)), tier = V.tier.cpu, col = riftColors();
+  // the clouds' drift is integrated: a change in CPU load changes their pace, never their place
+  V.cu = (V.cu || 0) + atm.dt * (0.0003 + c * 0.001);
   V.bolt = Math.max(0, V.bolt - dt * 2.6); V.flash = Math.max(0, V.flash - dt * 4);
   if (tier === 2 && Math.random() < dt * (0.25 + (V.cpu - 0.6) * 1.6)) { V.bolt = 1; V.flash = 1; V.boltX = Math.random(); V.boltSeed = Math.random() * 99; }
   add(RIFT_X, 7, (ctx) => {
@@ -157,7 +161,7 @@ function storm(add, light, hit, t, dt, night) {
       for (let x = x0 + 30; x < x1; x += r0 * 1.1) ell(ctx, x + Math.sin(x) * 6, edge(x) - 2, r0 * 0.75, r0 * 0.32);
     }
     for (let i = 0; i < n; i++) {
-      const cl = CLOUDS[i], u = (cl.u + t * (0.0006 + c * 0.0015)) % 1;
+      const cl = CLOUDS[i], u = (cl.u + V.cu) % 1;
       const x = lerp(x0, x1, u), y = lerp(y0, y1, cl.y) - (tier === 2 ? r0 * 0.3 : 0), r = r0 * cl.s;
       cloud(ctx, x, y, r, body, belly, rim);
     }
@@ -322,7 +326,9 @@ function doves(add, light, hit, t, night) {
 }
 
 // ------------------------------------------------------------------ Processes: the village hearths
-function hearths(add, light, hit, t, night) {
+function hearths(add, light, hit, _t, night) {
+  const t = atm.t;
+  V.hu = (V.hu || 0) + atm.dt * (0.026 + clamp(V.procs) * 0.02);
   const tier = V.tier.procs, p = clamp(V.procs);
   const homes = S.houses.filter((h) => h.lvl > 0);
   if (!homes.length) return;
@@ -338,7 +344,7 @@ function hearths(add, light, hit, t, night) {
       const cx = sc ? base[0] + sc[0] * k : Pc(hs.x + 0.6, hs.z, 0)[0], cy = sc ? base[1] + sc[1] * k : Pc(hs.x, hs.z, 3.4 + h.lvl * 0.4)[1];
       const scC = thick ? mixHex(PAL.stone2, PAL.stoneDark, 0.2) : mixHex(PAL.stone2, PAL.cream, 0.38);
       for (let i = 0; i < puffs; i++) {
-        const u = (t * (0.032 + p * 0.028) + i / puffs + (h.seed || 0) * 0.13) % 1;
+        const u = (V.hu + i / puffs + (h.seed || 0) * 0.13) % 1;
         const r = mx(thick ? 4.5 : 3.2, k * ((thick ? 0.38 : 0.26) + u * (thick ? 0.82 : 0.55)));
         const a = (thick ? 0.52 : 0.38) * Math.sin(u * Math.PI);
         A.drawPuff(ctx, cx + u * u * k * 1.1 + Math.sin(t * 0.22 + i + u * 2.4) * k * 0.14, cy - u * k * (thick ? 2.8 : 1.9), r, r * 0.82, scC, a);

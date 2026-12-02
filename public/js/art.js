@@ -71,27 +71,59 @@ export function blit(ctx, s, sx, sy, sc = 1, flip = false) {
 export function glow(color) {
   let c = glowCache.get(color);
   if (c) return c;
+  if (glowCache.size > 96) glowCache.clear();   // continuously blended colours must not leak a canvas per frame
   c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, alpha(color, 1));
-  gr.addColorStop(0.25, alpha(color, 0.55));
-  gr.addColorStop(0.6, alpha(color, 0.15));
+  // a gaussian-like falloff (no flat bright plateau): overlapping glows stay soft instead of fusing into white
+  gr.addColorStop(0, alpha(color, 0.95));
+  gr.addColorStop(0.18, alpha(color, 0.6));
+  gr.addColorStop(0.42, alpha(color, 0.27));
+  gr.addColorStop(0.7, alpha(color, 0.075));
   gr.addColorStop(1, alpha(color, 0));
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   glowCache.set(color, c);
   return c;
 }
+// Glow Intensity (Atelier > Settings): decorative glow follows `fx.glow` (0 = off, 1 = as painted, up to 1.5);
+// signals (telemetry, combat, events) use drawGlowSignal, which keeps a readable floor even when glow is off.
+export const fx = { glow: 1 };
+const GLOW_KEY = 'coreDefender.glow';
+try { const v = parseFloat(localStorage.getItem(GLOW_KEY)); if (Number.isFinite(v)) fx.glow = Math.max(0, Math.min(1.5, v)); } catch (_) {}
+let glowT = 0;
+export function setGlow(v) {
+  fx.glow = Math.max(0, Math.min(1.5, Math.round(v * 100) / 100));
+  try { localStorage.setItem(GLOW_KEY, String(fx.glow)); } catch (_) {}
+  // glow baked into cached sprites is repainted once the slider settles; live glow follows at once
+  clearTimeout(glowT); glowT = setTimeout(clearSprites, 220);
+}
+export const signalGlow = () => 0.62 + 0.38 * Math.min(fx.glow, 1) + Math.max(0, fx.glow - 1) * 0.5;
 export function drawGlow(ctx, sx, sy, r, color, a = 1) {
+  a *= fx.glow;
   if (a <= 0.01 || r < 1) return;
-  ctx.globalAlpha = a;
+  ctx.globalAlpha = Math.min(1, a);
+  ctx.drawImage(glow(color), sx - r, sy - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+}
+// a soft blob that is not light at all (shadows, mist): never touched by Glow Intensity
+export function drawGlowPlain(ctx, sx, sy, r, color, a = 1) {
+  if (a <= 0.01 || r < 1) return;
+  ctx.globalAlpha = Math.min(1, a);
+  ctx.drawImage(glow(color), sx - r, sy - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+}
+export function drawGlowSignal(ctx, sx, sy, r, color, a = 1) {
+  a *= signalGlow();
+  if (a <= 0.01 || r < 1) return;
+  ctx.globalAlpha = Math.min(1, a);
   ctx.drawImage(glow(color), sx - r, sy - r, r * 2, r * 2);
   ctx.globalAlpha = 1;
 }
 export function softPuff(color) {
   let c = puffCache.get(color);
   if (c) return c;
+  if (puffCache.size > 96) puffCache.clear();
   c = document.createElement('canvas');
   c.width = c.height = 96;
   const g = c.getContext('2d');
@@ -1938,26 +1970,45 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.fillStyle = p._skShade; ctx.beginPath(); ctx.ellipse(-f * r * 0.1, hy + r * 0.62, r * 0.7, r * 0.34, 0, 0, Math.PI); ctx.fill();
     ctx.fillStyle = p.skin; ctx.beginPath(); ctx.ellipse(-f * r * 0.98, hy + r * 0.12, r * 0.17, r * 0.24, 0, 0, TAU); ctx.fill(); ctx.stroke();
   }
+  if (p.back) {   // seen from behind: hair where the face would be
+    ctx.fillStyle = hairC; ctx.beginPath(); ctx.arc(0, hy + 0.01 * H, r * 1.04, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha('#fff', 0.14); ctx.beginPath(); ctx.ellipse(-f * r * 0.35, hy - r * 0.35, r * 0.32, r * 0.18, -0.5, 0, TAU); ctx.fill();
+  }
   drawHat(ctx, p, H, hy, f);
-  if (H > 14) {
+  if (H > 14 && !p.back) {
     // eyes: blink every few seconds, glance about while idle
     const blink = ((t + seed * 1.37) % 4.3) < 0.13;
     const look = p.glance != null ? p.glance * 0.029 * H : idle ? Math.round(Math.sin(t * 0.45 + seed) * 1.2) * 0.025 * H : 0;
     const ew = Math.max(1, 0.034 * H), eh = blink ? Math.max(0.6, 0.012 * H) : Math.max(1.1, 0.05 * H);
     const ey = hy - 0.01 * H + (blink ? 0.02 * H : 0);
+    // acting: an emotion changes the eyes, the brows and the mouth (used by the expedition's close-ups)
+    const emo = p.emote, awe = emo === 'awe';
     ctx.fillStyle = PAL.ink;
-    ctx.fillRect(f * 0.06 * H - 0.6 + look, ey, ew, eh);
-    if (H > 20) ctx.fillRect(f * 0.06 * H - 0.6 + look - f * 0.1 * H, ey, ew, eh);
+    if (emo === 'joy') {   // eyes closed in a smile
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = Math.max(1, 0.026 * H); ctx.lineCap = 'round';
+      for (const dx of H > 20 ? [0, -f * 0.1 * H] : [0]) { ctx.beginPath(); ctx.arc(f * 0.06 * H + look + dx + ew / 2, ey + eh * 0.9, 0.032 * H, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+    } else {
+      const eh2 = awe ? eh * 1.7 : eh, ew2 = awe ? ew * 1.3 : ew;
+      ctx.fillRect(f * 0.06 * H - 0.6 + look, ey - (eh2 - eh) / 2, ew2, eh2);
+      if (H > 20) ctx.fillRect(f * 0.06 * H - 0.6 + look - f * 0.1 * H, ey - (eh2 - eh) / 2, ew2, eh2);
+    }
     if (fine) {   // brows, nose, a small mouth
       ctx.strokeStyle = alpha(shade(hairC, 0.2), 0.85); ctx.lineWidth = Math.max(1, 0.022 * H);
-      ctx.beginPath(); ctx.moveTo(f * 0.03 * H, ey - 0.06 * H); ctx.lineTo(f * 0.09 * H, ey - 0.07 * H + (p.mood === 'busy' ? 0.03 * H : 0)); ctx.moveTo(-f * 0.06 * H, ey - 0.07 * H); ctx.lineTo(-f * 0.13 * H, ey - 0.06 * H); ctx.stroke();
+      const bIn = emo === 'worry' ? -0.035 * H : emo === 'determined' || emo === 'shout' ? 0.03 * H : awe ? -0.03 * H : 0, bOut = emo === 'worry' ? 0.02 * H : emo === 'determined' || emo === 'shout' ? -0.012 * H : awe ? -0.03 * H : 0;
+      ctx.beginPath(); ctx.moveTo(f * 0.03 * H, ey - 0.06 * H + bIn); ctx.lineTo(f * 0.09 * H, ey - 0.07 * H + bOut + (p.mood === 'busy' ? 0.03 * H : 0)); ctx.moveTo(-f * 0.06 * H, ey - 0.07 * H + bOut); ctx.lineTo(-f * 0.13 * H, ey - 0.06 * H + bIn); ctx.stroke();
       ctx.fillStyle = p._skShade; ctx.beginPath(); ctx.ellipse(f * 0.115 * H, hy + 0.045 * H, 0.026 * H, 0.03 * H, 0, 0, TAU); ctx.fill();
       ctx.strokeStyle = alpha(PAL.ink, 0.6); ctx.lineWidth = Math.max(1, 0.02 * H);
-      ctx.beginPath(); ctx.moveTo(f * 0.03 * H, hy + 0.095 * H); ctx.quadraticCurveTo(f * 0.06 * H, hy + 0.115 * H + (p.mood === 'busy' ? -0.025 * H : 0), f * 0.095 * H, hy + 0.09 * H); ctx.stroke();
+      const mo = f * 0.065 * H, my = hy + 0.1 * H;
+      if (p.speaking || emo === 'shout') { ctx.fillStyle = '#7b3a3a'; ctx.beginPath(); ctx.ellipse(mo, my, 0.032 * H, (emo === 'shout' ? 0.05 : 0.012 + Math.abs(Math.sin(t * 11 + seed)) * 0.034) * H, 0, 0, TAU); ctx.fill(); }
+      else if (awe) { ctx.fillStyle = '#7b3a3a'; ctx.beginPath(); ctx.ellipse(mo, my + 0.01 * H, 0.026 * H, 0.034 * H, 0, 0, TAU); ctx.fill(); }
+      else if (emo === 'joy') { ctx.fillStyle = '#7b3a3a'; ctx.beginPath(); ctx.arc(mo, my - 0.01 * H, 0.05 * H, 0.15, Math.PI - 0.15); ctx.closePath(); ctx.fill(); }
+      else if (emo === 'worry') { ctx.beginPath(); ctx.moveTo(f * 0.03 * H, my + 0.01 * H); ctx.quadraticCurveTo(f * 0.06 * H, my - 0.025 * H, f * 0.095 * H, my + 0.01 * H); ctx.stroke(); }
+      else if (emo === 'determined') { ctx.beginPath(); ctx.moveTo(f * 0.035 * H, my); ctx.lineTo(f * 0.095 * H, my); ctx.stroke(); }
+      else { ctx.beginPath(); ctx.moveTo(f * 0.03 * H, hy + 0.095 * H); ctx.quadraticCurveTo(f * 0.06 * H, hy + 0.115 * H + (p.mood === 'busy' ? -0.025 * H : 0), f * 0.095 * H, hy + 0.09 * H); ctx.stroke(); }
     }
   }
-  if (H > 18) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.09 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
-  if (p._beard && fine) {   // moustache or beard over the lower face
+  if (H > 18 && !p.back) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.09 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
+  if (p._beard && fine && !p.back) {   // moustache or beard over the lower face
     ctx.fillStyle = p._beardC;
     if (p._beard === 2) { ctx.beginPath(); ctx.moveTo(-r * 0.95, hy + r * 0.1); ctx.quadraticCurveTo(-r * 0.9, hy + r * 1.45, f * r * 0.2, hy + r * 1.45); ctx.quadraticCurveTo(r * 0.95, hy + r * 1.2, r * 0.95, hy + r * 0.1); ctx.quadraticCurveTo(0, hy + r * 0.55, -r * 0.95, hy + r * 0.1); ctx.fill(); }
     else { ctx.beginPath(); ctx.ellipse(f * 0.07 * H, hy + 0.075 * H, 0.085 * H, 0.03 * H, 0, 0, TAU); ctx.fill(); }
@@ -2320,7 +2371,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       blk(0, -0.62 * sz, 0.42 * sz, 0.3 * sz);
       // the heart: a rune crystal that pulses
       const pu = 0.7 + 0.3 * Math.sin(t * 3 + e.seed);
-      drawGlow(ctx, 0, -0.6 * sz, 0.3 * sz, PAL.core, 0.5 * pu);
+      drawGlowSignal(ctx, 0, -0.6 * sz, 0.3 * sz, PAL.core, 0.5 * pu);
       ctx.fillStyle = C(PAL.core); PT([[0, -0.78], [0.1, -0.6], [0, -0.42], [-0.1, -0.6]]); ctx.fill();
       ctx.fillStyle = alpha('#ffffff', 0.7); PT([[0, -0.74], [0.04, -0.62], [0, -0.56], [-0.04, -0.62]]); ctx.fill();
       ctx.strokeStyle = alpha(PAL.core, 0.85 * pu); ctx.lineWidth = Math.max(1, 0.03 * sz); ctx.beginPath(); ctx.moveTo(-0.3 * sz, -0.7 * sz); ctx.lineTo(-0.18 * sz, -0.62 * sz); ctx.lineTo(-0.26 * sz, -0.5 * sz); ctx.moveTo(0.3 * sz, -0.72 * sz); ctx.lineTo(0.2 * sz, -0.6 * sz); ctx.stroke();
@@ -2349,7 +2400,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       // a long sleeve reaches out with the lantern
       ctx.fillStyle = alpha(c, 0.85); ctx.beginPath(); ctx.moveTo(0.16 * sz, -0.78 * sz); ctx.quadraticCurveTo(0.42 * sz, -0.72 * sz, 0.44 * sz, -0.56 * sz); ctx.lineTo(0.3 * sz, -0.56 * sz); ctx.quadraticCurveTo(0.26 * sz, -0.66 * sz, 0.14 * sz, -0.66 * sz); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = PAL.ink; ctx.lineWidth = Math.max(1, 0.02 * sz); ctx.beginPath(); ctx.moveTo(0.4 * sz, -0.56 * sz); ctx.lineTo(0.4 * sz, -0.46 * sz); ctx.stroke();
-      drawGlow(ctx, 0.4 * sz, -0.38 * sz, 0.28 * sz, PAL.core, 0.6);
+      drawGlowSignal(ctx, 0.4 * sz, -0.38 * sz, 0.28 * sz, PAL.core, 0.6);
       ctx.fillStyle = C(PAL.core); ctx.beginPath(); ctx.roundRect(0.35 * sz, -0.46 * sz, 0.1 * sz, 0.12 * sz, 0.03 * sz); ctx.fill();
       ctx.fillStyle = alpha('#ffffff', 0.4); for (let i = 0; i < 3; i++) { const u = ((t * 0.5 + i / 3) % 1); CI(-0.2 * sz - u * 0.3 * sz, -0.3 * sz - u * 0.3 * sz + Math.sin(t * 3 + i) * 0.04 * sz, Math.max(0.8, 0.04 * sz * (1 - u))); ctx.fill(); }
       break;
@@ -2402,7 +2453,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       const hot = wind * 0.9;
       ctx.strokeStyle = hot > 0.05 ? mixHex('#d6d3e0', '#fff4c8', hot) : '#d6d3e0'; ctx.lineWidth = Math.max(1.6, 0.075 * sz); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.82 * sz); ctx.stroke();
       ctx.strokeStyle = C(PAL.gold); ctx.lineWidth = Math.max(1.2, 0.04 * sz); ctx.beginPath(); ctx.moveTo(-0.08 * sz, -0.02 * sz); ctx.lineTo(0.08 * sz, -0.02 * sz); ctx.stroke();
-      if (hot > 0.05) drawGlow(ctx, 0, -0.5 * sz, 0.4 * sz, '#fff0b0', 0.5 * hot);
+      if (hot > 0.05) drawGlowSignal(ctx, 0, -0.5 * sz, 0.4 * sz, '#fff0b0', 0.5 * hot);
       ctx.restore();
       break;
     }

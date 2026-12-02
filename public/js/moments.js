@@ -4,6 +4,7 @@
 //    after rain, shooting stars, deer at dawn and dusk, a cloud shaped like a whale
 // None of it touches the economy; it only adds to the Almanac's Sightings.
 import { cam, P, Pc, onScreenX } from './cam.js';
+import { atm } from './atmos.js';
 import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry } from './util.js';
@@ -398,14 +399,15 @@ function collectRare(api, t, night) {
   }
 }
 // winter snow and the seasons' drifting petals/leaves are drawn after the grade
-export function drawWeatherLife(ctx, t) {
+export function drawWeatherLife(ctx, _t) {
   if (season() !== 3) return;
+  const t = atm.t;
   const n = Math.round((cam.W * cam.H) / 2800 * (0.35 + S.weather.rain * 0.65 + S.weather.cloud * 0.2));
   ctx.fillStyle = alpha('#ffffff', 0.78);
   for (let i = 0; i < n; i++) {
-    const sp = 4.5 + (i % 4) * 1.8 + S.weather.rain * 4.5;
+    const sp = 4.5 + (i % 4) * 1.8;
     const x = (((i * 97.13 + t * (1.0 + (i % 3) * 0.7) + Math.sin(t * 0.28 + i) * 5) % (cam.W + 20)) + cam.W + 20) % (cam.W + 20) - 10;
-    const y = ((i * 53.7 + t * sp) % (cam.H + 10)) - 5;
+    const y = ((i * 53.7 + t * sp + atm.fall) % (cam.H + 10)) - 5;
     const r = 0.8 + (i % 3) * 0.45;
     ctx.beginPath(); ctx.arc(x, y, r * 0.65, 0, TAU); ctx.fill();
   }
@@ -514,7 +516,7 @@ export function updateLife(dt) {
   updateCat(dt);
   // seasonal drift: occasional gentle fallen leaves (atmos.js carries the steady motes)
   const sn = season();
-  if ((sn === 0 || sn === 2) && Math.random() < dt * 0.35) {
+  if ((sn === 0 || sn === 2) && Math.random() < dt * 0.35 * live.atmK) {
     live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 7.5), vx: rand(0.18, 0.42) * (0.6 + S.weather.wind), vz: 0, vy: -0.18, t: 0, life: 9, s: sn === 0 ? 0.11 : 0.14, ph: rand(0, 6),
       col: pick(sn === 0 ? [PAL.blossom, PAL.cream, PAL.rose] : [PAL.autumn, PAL.coral, PAL.mustard]) });
   }
@@ -561,11 +563,11 @@ export function updateLife(dt) {
       see('star', 'm.star', true);
     }
   }
-  for (const st of M.stars) st.t += dt;
+  for (const st of M.stars) st.t += dt * live.atmK;   // what crosses the sky keeps real-time pace at any game speed
   M.stars = M.stars.filter((st) => st.t < st.life);
   // running moments
-  if (M.balloon && (M.balloon.u += dt / 80) >= 1) M.balloon = null;
-  if (M.whale && (M.whale.u += dt / 110) >= 1) M.whale = null;
+  if (M.balloon && (M.balloon.u += dt * live.atmK / 80) >= 1) M.balloon = null;
+  if (M.whale && (M.whale.u += dt * live.atmK / 110) >= 1) M.whale = null;
   if (M.deer) {
     const d = M.deer;
     d.u += dt / 70;
@@ -594,7 +596,7 @@ export function updateLife(dt) {
   }
   if (M.lanterns) {
     let alive = false;
-    for (const l of M.lanterns.list) { l.t += dt; if (l.t < l.life) alive = true; }
+    for (const l of M.lanterns.list) { l.t += dt * live.atmK; if (l.t < l.life) alive = true; }
     if (!alive) M.lanterns = null;
   }
   // start something new now and then (never two big moments at once)

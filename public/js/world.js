@@ -224,6 +224,7 @@ export const S = {
 };
 
 export const live = {
+  atmK: 1,   // 1 / game speed: lets air (smoke, leaves) keep real-time pace
   villagers: [], guards: [], enemies: [], projectiles: [], particles: [], texts: [], birds: [], carts: [], bolts: [],
   toasts: [], bubbles: [],
   spawnQueue: [],
@@ -576,6 +577,7 @@ export function burst(x, z, y, n, type, col) {
   if (live.particles.length > 700) live.particles.splice(0, live.particles.length - 700);
 }
 function smoke(x, z, y, col = '#e9e2da', s = 0.3) {
+  if (live.atmK < 1 && Math.random() > live.atmK) return;   // hurried time: fewer puffs per tick, same density per second
   live.particles.push({ type: 'smoke', x, z, y, vx: 0.12 + S.weather.wind * 0.25, vz: 0, vy: rand(0.22, 0.38), t: 0, life: rand(4.5, 6.5), s, col });
 }
 
@@ -1154,7 +1156,7 @@ function updateWeather(dt) {
   w.rain = lerp(w.rain, w.kind === 'rain' ? 1 : 0, 1 - Math.exp(-dt * 0.3));
   w.cloud = lerp(w.cloud, w.kind === 'clear' ? 0.2 : w.kind === 'breeze' ? 0.35 : 0.8, 1 - Math.exp(-dt * 0.2));
   w.wind = lerp(w.wind, w.kind === 'breeze' ? 1 : w.kind === 'rain' ? 0.6 : 0.3, 1 - Math.exp(-dt * 0.3));
-  if (w.wind > 0.55 && Math.random() < dt * w.wind * 0.65) {
+  if (w.wind > 0.55 && Math.random() < dt * w.wind * 0.65 * live.atmK) {
     live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 8), vx: rand(0.35, 0.85) * w.wind, vz: 0, vy: -0.2, t: 0, life: 7, s: 0.14, col: pick([PAL.autumn, PAL.blossom, PAL.mustard, PAL.grass]), ph: rand(0, 6) });
   }
 }
@@ -1293,9 +1295,11 @@ export function update(dt) {
   stewardThink(dt);
   // particles
   for (const p of live.particles) {
-    p.t += dt;
-    if (p.type === 'smoke') { p.x += p.vx * dt; p.y += p.vy * dt; p.s += dt * 0.14; }
-    else if (p.type === 'leaf') { p.ph += dt * 1.1; p.x += p.vx * dt; p.y += (p.vy + Math.sin(p.ph) * 0.22) * dt; if (p.y < 0.05) { p.y = 0.05; p.vx *= 0.9; } }
+    // smoke and leaves belong to the air, not the game: they keep real-time pace at any game speed
+    const ad = p.type === 'smoke' || p.type === 'leaf' ? dt * live.atmK : dt;
+    p.t += ad;
+    if (p.type === 'smoke') { const e = 1 - 0.6 * (p.t / p.life); p.x += p.vx * ad; p.y += p.vy * ad * e; p.s += ad * 0.16; }
+    else if (p.type === 'leaf') { p.ph += ad * 0.9; p.x += p.vx * ad; p.y += (p.vy + Math.sin(p.ph) * 0.2) * ad; if (p.y < 0.05) { p.y = 0.05; p.vx *= 0.9; } }
     else if (p.type === 'magic' || p.type === 'ember') { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
     else if (p.type === 'wisp') {
       // rise, then home in on the Core crystal above the keep

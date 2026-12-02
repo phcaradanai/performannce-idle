@@ -28,6 +28,7 @@ import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, fo
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
+import { tickAtmos } from './atmos.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
 applyStatic();
 try { applyTheme(localStorage.getItem('coreDefender.theme') || 'meadow'); } catch (_) {}
@@ -448,6 +449,7 @@ let lastTick = performance.now(), nextTick = lastTick, timer;
 let hudT = 0, saveT = 0, msAvg = 0, fpsCount = 0, fpsT = lastTick;
 function step(dt) {
   const n = UI.settings.speed;
+  W.live.atmK = 1 / n;   // smoke, leaves and other air keep real-time pace however fast the kingdom is hurried
   for (let i = 0; i < n; i++) {
     W.update(dt); updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt);
     updateCelebrations(dt); updatePasture(dt);
@@ -473,6 +475,7 @@ function tick() {
   const t0 = performance.now();
   updateTelemetry(dt);
   if (rate) {
+    tickAtmos(now);   // the sky's own clock: real elapsed time, independent of frame rate, game speed and focus
     // Keep simulation steps stable at low render rates.
     const slices = Math.ceil(dt / 0.1);
     for (let i = 0; i < slices; i++) step(dt / slices);

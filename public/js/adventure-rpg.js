@@ -3,6 +3,7 @@
 import { clamp, mulberry, PAL, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import './adventure-text.js';
+import './adv-lines.js';
 
 let W = null; // bound { S, toast, earn, note, refreshBonus, sfx, coreX, burst }
 
@@ -316,27 +317,27 @@ function onEnterStage(e, st, prevIdx) {
   }
   if (st.kind === 'choice') {
     e.choice.timer = e.choice.autoLimit;
-    speakKey(2, `adv.ev.${st.evId}.q`);
+    speakKey(2, `adv.ev.${st.evId}.q`, undefined, 2.6);   // the camera establishes the scene before anyone speaks
   } else if (st.kind === 'skirmish') {
     e.boss.foesHp = e.boss.foesMax;
     speakKey(0, 'adv.skill.sunburst');
   } else if (st.kind === 'wonder') {
     e.hp = Math.min(e.maxHp, e.hp + 15);
     e.morale = Math.min(100, e.morale + 10);
-    speakKey(1, 'adv.cap.wonder');
+    sayRole(e, 1, 'awe');
   } else if (st.kind === 'camp') {
     e.hp = e.maxHp;
     const idx = (e.seed + Math.floor(e.t)) % 4;
-    e.bubble = { who: idx % 3, pool: 'adv.campBanter', poolIdx: idx, t: 0, life: 5.5 };
+    e.bubble = { who: idx % 3, pool: 'adv.campBanter', poolIdx: idx, t: -2.6, life: 5.5 };
   } else if (st.kind === 'boss') {
     e.boss.defeated = false;
     e.boss.hp = e.boss.maxHp;
-    speakKey(0, 'adv.cap.boss', { bossKey: 'adv.boss.' + e.boss.id });
+    sayRole(e, e.seed % 3, 'bossIntro', 2.8);
   } else if (st.kind === 'discovery') {
     e.boss.defeated = true;
     e.boss.hp = 0;
     spawnSparkles(e, PAL.gold, 14);
-    speakKey(1, 'adv.cap.discovery', { discKey: 'adv.disc.' + e.discoveryId });
+    sayRole(e, (e.seed + 1) % 3, 'cheer', 1.6);
   }
 }
 
@@ -409,6 +410,8 @@ function tickCombat(e, dt, isBoss, localU) {
     const bondBoost = 1 + ((A.party[hIdx]?.bond || 1) - 1) * 0.1;
     const dmg = Math.round((isBoss ? 24 : 26) * (empowered ? 1.65 : 1) * bondBoost + (e.t % 7));
     e.heroFlash[hIdx] = 1;
+    e.castN = (e.castN || 0) + 1;
+    if (empowered || e.castN % 3 === 0) e.cine = { who: hIdx, at: e.t };   // the director punches in on the caster now and then, never on every swing
     const hero = HERO_DEFS[hIdx];
     const skillId = empowered ? hero.skills[1] : hero.skills[0];
 
@@ -436,7 +439,7 @@ function tickCombat(e, dt, isBoss, localU) {
       if (e.boss.hp <= 0) {
         e.boss.defeated = true;
         spawnSparkles(e, PAL.gold, 16);
-        speakKey(0, 'adv.cap.victory', { bossKey: 'adv.boss.' + e.boss.id });
+        sayRole(e, (e.seed + 2) % 3, 'victory');
       }
     } else {
       e.boss.foesHp = Math.max(0, e.boss.foesHp - dmg);
@@ -561,9 +564,13 @@ export function customizeHero(idx, field, val) {
   return true;
 }
 
-function speakKey(who, key, vars) {
+// a hero reacts to a big beat in their own voice (see adv-lines.js)
+function sayRole(e, who, beat, delay = 0) {
+  e.bubble = { who, pool: `adv.say.${beat}.${HERO_DEFS[who].id}`, poolIdx: e.seed + who, t: -delay, life: 5.6 };   // a delay lets the camera finish its reveal first
+}
+function speakKey(who, key, vars, delay = 0) {
   if (!W?.S?.exp) return;
-  W.S.exp.bubble = { who, key, vars, t: 0, life: 5.2 };
+  W.S.exp.bubble = { who, key, vars, t: -delay, life: 5.2 };
 }
 
 function speakQuip(who, heroId, rng) {

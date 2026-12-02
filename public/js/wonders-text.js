@@ -33,6 +33,7 @@ const worlds = {
   pinkDoor: ['The Rose Portal', 'A mysterious pink doorway opened on the path. A nervous boy in a yellow shirt noticed you watching, peeked at the kingdom, and slipped quietly back inside.', 'ประตูสีชมพูพิศวง', 'ประตูสีชมพูปรากฏกลางทาง เด็กชายเสื้อเหลืองเดินออกมาตัวสั่นนิดๆ สบตากับคุณผ่านหน้าจอ ก่อนจะมองสำรวจอาณาจักรแล้วกลับเข้าไปอย่างสุภาพ'],
   batNoble: ['The Velvet Count', 'A bat transformed into a plum-caped noble, bowed to the viewer, then flew straight into the glass with a dizzy crack.', 'เคานต์ค้างคาวกำมะหยี่', 'ค้างคาวน้อยแปลงร่างเป็นขุนนางผ้าคลุมม่วงคำนับผู้ชม ก่อนจะบินชนกระจกหน้าจอจนร้าวแล้วค่อยๆ บินจากไปอย่างงุนงง'],
   rivalDuel: ['The Meadow Showdown', 'Two rivals in white and scarlet traded spinning kicks and fiery uppercuts before clashing and blasting apart in opposite arcs.', 'ศึกประลองริมทุ่ง', 'สองยอดฝีมือชุดขาวและแดงดวลเพลงหมัดกลางทุ่ง ทั้งลูกเตะหมุนตัวและอัปเปอร์คัตเพลิง ก่อนจะปะทะกันจนกระเด็นแยกไปคนละทิศ'],
+  lastPatrol: ['Constable Juniper’s Bad Shift', 'A police constable in a navy cap sprinted down the road with a cartoon horde of zombies close behind. She skidded, popped off three dizzying shots, took a radio call, answered it with a shrug, and ran on.', 'กะดึกสุดวุ่นของตำรวจจูนิเปอร์', 'ตำรวจสาวในหมวกสีกรมท่าวิ่งหนีฝูงซอมบี้การ์ตูนมาตามถนน เธอไถลหยุด ยิงสามนัดจนพวกมันมึนงง รับวิทยุจากศูนย์ ตอบด้วยการยักไหล่ แล้วออกวิ่งต่อ'],
   glassMoth: ['The Glass Moth', 'A moon moth leaned against the glass and followed your movement.', 'ผีเสื้อจันทร์ที่กระจก', 'ผีเสื้อจันทร์เกาะกระจกและมองตามการเคลื่อนไหวของคุณ'],
 };
 const collection = {
@@ -59,6 +60,12 @@ const en = {
   'eg.batNoble.click': 'The startled Count bows awkwardly! (+{n} gold)',
   'eg.rivalDuel.clash': 'HYAA!!',
   'eg.rivalDuel.click': 'Cheers fuel their spirit! (+{n} gold)',
+  'eg.lastPatrol.radio': 'Dispatch: “Constable Juniper, what’s your status?”',
+  'eg.lastPatrol.reply1': 'Status: sprinting. Slightly outnumbered.',
+  'eg.lastPatrol.reply2': 'Tell the chief I’ll be late. Again.',
+  'eg.lastPatrol.groan': 'Snaaacks…',
+  'eg.lastPatrol.scream': 'Ah! Too close!',
+  'eg.lastPatrol.click': 'Juniper tips her cap and tosses a coin! (+{n} gold)',
 };
 const th = {
   'decor.title': 'งานประดับเมือง', 'decor.note': 'ใช้ทรัพยากรในคลังสั่งทำของประดับถาวร เลือกจัดแสดงได้ตามใจ',
@@ -76,6 +83,12 @@ const th = {
   'eg.batNoble.click': 'ท่านเคานต์สะดุ้งเล็กน้อยแล้วยิ้มแก้เขิน (+{n} ทอง)',
   'eg.rivalDuel.clash': 'ย้ากก!!',
   'eg.rivalDuel.click': 'เสียงเชียร์ปลุกใจนักสู้ทั้งสอง! (+{n} ทอง)',
+  'eg.lastPatrol.radio': 'ศูนย์: “ตำรวจจูนิเปอร์ รายงานสถานการณ์ด้วย”',
+  'eg.lastPatrol.reply1': 'สถานการณ์: กำลังวิ่งค่ะ โดนรุมนิดหน่อย',
+  'eg.lastPatrol.reply2': 'ฝากบอกหัวหน้าว่าจะไปสาย อีกแล้วค่ะ',
+  'eg.lastPatrol.groan': 'ขออะไรกินหน่อย…',
+  'eg.lastPatrol.scream': 'ว้าย! ใกล้เกินไปแล้ว!',
+  'eg.lastPatrol.click': 'จูนิเปอร์แตะหมวกทักทายแล้วโยนเหรียญให้ (+{n} ทอง)',
 };
 for (const [group, entries] of [['wonder', worlds], ['decor', collection]]) {
   for (const [key, [name, desc, thai, thaiDesc]] of Object.entries(entries)) {

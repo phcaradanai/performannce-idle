@@ -222,6 +222,47 @@ Now and then something rare happens: a patchwork balloon, a merchant caravan tha
 village, lantern night, a rainbow after rain, shooting stars, deer at the forest edge at dawn or
 dusk, a cloud shaped like a whale. Each one is recorded under **Almanac → Kingdom → Sightings**.
 
+## A peaceful, living painting (sky, air and light)
+
+The sky is a painted layer, not a conveyor belt. A few cumulus keep their place and change shape
+instead of crossing the screen: each cloud is a handful of soft puffs that breathe, nudge and fade on
+cycles of one to four minutes, over a high veil of streaks and a low bank of haze. They drift only a
+pixel or so a second, take on the sun's colour at dawn and dusk, and ease in and out with the weather.
+Mist, smoke, wind-blown petals, snow and the Rift's storm clouds follow the same philosophy.
+
+All of it runs on its own **atmosphere clock** (`atmos.js`): real elapsed time, advanced once per drawn
+frame, so the pace never depends on frame rate, **game speed (Hurry time)**, window focus or dock edge.
+Anything whose speed depends on the weather or the machine's load (wind, CPU clouds, chimney smoke) is
+*integrated*, so a change bends the pace rather than teleporting things across the screen.
+
+Lights are gathered into one low-resolution light map and laid over the scene with soft-light plus a
+gentle screen (`lightpass.js`), instead of being added up past white: windows, lanterns and fireflies
+warm what is painted without covering it. **Almanac → Settings → Glow intensity** goes from Off to 150%,
+applies instantly and is remembered. Decorative glow follows it; telemetry readings, combat and event
+signals keep a readable floor even when glow is off.
+
+## Expeditions as an animated series
+
+The expedition window is directed like a short film (`adv-cine.js`). Each beat is framed for what is
+happening: an **establishing wide**, a **tracking shot** with lead room, a **rear-following** shot (the
+heroes seen from behind), a **low angle**; **two-shots, close-ups on whoever is speaking and over-the-shoulder**
+views (with the listener's rim-lit silhouette in the foreground) during conversations; a slow **crane
+reveal** from the heroes' faces out to a wonder or a discovery; a **low-angle boss reveal** with letterbox
+bars, a calm fight wide that leans toward the action, a brief punch-in on a skill cast (never every swing),
+and a slow pull-back when the guardian yields. The camera is a target pose that the shown pose eases toward in
+real time, so every move is smooth: nothing hard-cuts, and the only shake is one soft shudder on a heavy blow.
+The pose is shared by drawing and tapping, and framing shrinks and slides so the party is never cropped in a
+narrow pane.
+
+Heroes act: awe, joy, worry, determination and shouting change their eyes, brows and mouth; whoever talks
+nods with each phrase, and the person met on the road talks and beams in turn. At the big beats the heroes
+speak in their own voices (`adv-lines.js`, English and Thai) instead of a narrator announcing the scene.
+
+**Constable Juniper's Bad Shift** is a rare Easter egg on the event road (`egg-patrol.js`): an original
+police-uniformed survivor sprints from a shambling, cartoon (bloodless) horde, skids, turns, pops off three
+shots that only daze them, takes a radio call, answers it with a shrug and a point while the horde closes in,
+double-takes, and runs on.
+
 ## The living world (Atelier)
 
 The Royal Atelier has a **Living World** page next to Architecture, Paths, Nature and Plaza & Folk. It
@@ -336,7 +377,7 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
 - `public/js/` – `world.js` simulation, `render.js` scene + lighting + cached layers,
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
-  `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` golden-hour light and seasonal drift, `rifts.js` Rift Packs and locations (`mobs.js` their foes),
-  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects, `adv-scenery.js` its landscapes), `living.js` companions and ambience (`atelier-text.js` their text), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` the atmosphere clock, golden-hour light and seasonal drift (`sky.js` the painted clouds, `lightpass.js` the light map), `rifts.js` Rift Packs and locations (`mobs.js` their foes),
+  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects, `adv-scenery.js` its landscapes, `adv-cine.js` its camera and acting, `adv-lines.js` its in-character lines), `egg-patrol.js` the Juniper Easter egg, `living.js` companions and ambience (`atelier-text.js` their text), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
   `roster.js` the process roster and professions, `crew.js` the working villagers, `hr.js` the HR Center (`hr-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

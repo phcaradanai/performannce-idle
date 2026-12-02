@@ -9,6 +9,7 @@ import { cam, topShoreZ } from './cam.js';
 import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
+import { fx } from './art.js';
 
 export const PACKS = {
   gloom: { mobs: ['slime', 'imp', 'boar'], a: '#ae9ec5', b: '#78628c', core: '#f6e3ff', fx: 'magic', cost: null },
@@ -268,7 +269,8 @@ export function drawProvinceNight(ctx, W, hy, t, night) {
   if (location() !== 'tundra') return;
   if (cam.view === 'top') {
     // seen from above: the aurora's light ripples across the snow at night
-    if (night < 0.2) return;
+    if (night < 0.2 || fx.glow <= 0) return;
+    night *= Math.min(fx.glow, 1.3);
     ctx.globalCompositeOperation = 'lighter';
     const H = cam.H, side = cam.mirror ? 0 : W;
     for (let k = 0; k < 3; k++) {
@@ -282,7 +284,8 @@ export function drawProvinceNight(ctx, W, hy, t, night) {
     return;
   }
   // a slim strip has little sky: thinner, softer curtains there, and 'screen' so they never burn to white
-  const a = (0.06 + night * 0.3) * clamp(hy / 160, 0.45, 1);
+  const a = (0.06 + night * 0.3) * clamp(hy / 160, 0.45, 1) * Math.min(fx.glow, 1.3);
+  if (a < 0.01) return;
   ctx.globalCompositeOperation = 'screen';
   for (let k = 0; k < 3; k++) {
     const g = ctx.createLinearGradient(0, hy * 0.1, 0, hy * 0.6);

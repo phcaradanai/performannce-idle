@@ -6,6 +6,9 @@ import { S, daylight } from './world.js';
 import * as A from './art.js';
 import * as A2 from './adv-art.js';
 import { ridge, drawBiomeProps, drawRoadside } from './adv-scenery.js';
+import { drawPaneClouds } from './sky.js';
+import { directCamera, project, acting, drawOts, drawBars } from './adv-cine.js';
+import { atm } from './atmos.js';
 import { equipped } from './cosmetics.js';
 import { drawCompanion } from './living.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU } from './util.js';
@@ -17,6 +20,7 @@ import {
 
 export const WORLDS = DESTS;
 const ADV = { rect: null, pane: null, fade: 0 };
+const OTS = { a: 0, idx: 0 };
 export const adventureRect = () => ADV.rect;
 
 // Divided split-screen geometry so the kingdom and the living adventure never overlap.
@@ -98,10 +102,9 @@ export function collectAdventure({ hit }) {
 
     // Tappable party members for charming dialogue reactions: the same layout and camera the scene is drawn with
     if (!cur) return;
-    const L = stageLayout(M, st?.kind), cm = cameraFor(M, L, S.exp, cur), s = L.s;
+    const L = stageLayout(M, st?.kind), cm = directCamera(M, L, S.exp, cur), s = L.s;
     for (let i = 0; i < 3; i++) {
-      const hx = cm.fx + (L.partyCenter + (1 - i) * s * 1.08 - cm.fx) * cm.k;
-      const gyz = cm.fy + (L.gy - cm.fy) * cm.k, sz = s * cm.k;
+      const [hx, gyz] = project(cm, L.partyCenter + (1 - i) * s * 1.08, L.gy), sz = s * cm.k;
       hit(hx - sz * 0.55, gyz - sz * 1.65, hx + sz * 0.55, gyz + 4, 'adventure', 'hero:' + i, tr('adv.hero.' + HERO_DEFS[i].id + '.name'));
     }
 
@@ -189,24 +192,6 @@ function stageLayout(M, kind) {
   };
 }
 const ease = (u) => (u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u));
-// The "camera": each beat of the story frames the action differently, like panels on a comic page.
-function cameraFor(M, L, e, cur) {
-  const st = cur.stage, kind = st.kind, tS = Math.max(0, (cur.u - st.from) * e.total);
-  let k = 1, fx = L.partyCenter, fy = L.gy - L.s;
-  const mid = (a, b) => (a + b) / 2;
-  if (kind === 'travel') { k = 1 + 0.04 * ease(tS / 9); }
-  else if (kind === 'choice') { k = 1 + 0.17 * ease(tS / 2.4); fx = mid(L.partyCenter, L.npcX); }
-  else if (kind === 'wonder') { k = 1.1 + 0.04 * ease(tS / 6); fx = mid(L.partyCenter, L.npcX); }
-  else if (kind === 'camp') { k = 1.1 + 0.04 * ease(tS / 5); fx = mid(L.partyCenter, L.npcX - L.s * 0.7); fy = L.gy - L.s * 0.6; }
-  else if (kind === 'skirmish') { k = 1 + 0.14 * (1 - ease(tS / 1.8)) + 0.025 * Math.max(0, e.boss.hitFlash - 0.5); fx = mid(L.partyCenter, L.bossX); }
-  else if (kind === 'boss') {
-    const intro = 1 - ease(tS / 2.6);
-    k = 1 + 0.15 * intro + 0.03 * Math.max(0, e.boss.hitFlash - 0.5) + (e.boss.telegraph > 0 ? 0.035 : 0) + (e.boss.defeated ? 0.1 : 0);
-    fx = e.boss.defeated ? L.bossX : lerp(mid(L.partyCenter, L.bossX), L.bossX, 0.7 * intro); fy = L.gy - L.s * 1.1;
-  } else if (kind === 'discovery') { k = 1 + 0.15 * ease(tS / 2.6); fx = mid(L.partyCenter, L.bossX); }
-  return { k, fx, fy, tS };
-}
-
 function scenePane(ctx, t, e, R, M) {
   ctx.textAlign = 'left';
   const cur = currentStage(e);
@@ -222,15 +207,16 @@ function scenePane(ctx, t, e, R, M) {
   const sailing = biome === 'ocean';
   const dist = moving ? e.t * 14 : isCamp ? 0 : e.t * 3.5;
   const L = stageLayout(M, kind), { gy, s, partyCenter, bossX, npcX } = L;
-  const cm = cameraFor(M, L, e, cur);
+  const cm = directCamera(M, L, e, cur);
   // a little shake sells a hit or a looming strike
-  const sh = (e.boss.hitFlash > 0.6 ? 1.6 : 0) + (e.boss.telegraph > 0 ? 1.3 : 0);
-  const shx = sh ? Math.sin(t * 61) * sh * (s / 30) : 0, shy = sh ? Math.cos(t * 53) * sh * (s / 40) : 0;
-  const Zp = (px, py) => [cm.fx + (px - cm.fx) * cm.k + shx, cm.fy + (py - cm.fy) * cm.k + shy];
+  // a heavy blow or a looming strike gives one soft shudder, not a rattle (and never during peaceful beats)
+  const sh = (e.boss.hitFlash > 0.88 ? 0.9 : 0) + (e.boss.telegraph > 0.5 ? 0.8 : 0);
+  const shx = sh ? Math.sin(t * 38) * sh * (s / 42) : 0, shy = sh ? Math.cos(t * 31) * sh * (s / 56) : 0;
+  const Zp = (px, py) => project(cm, px, py, shx, shy);
 
   ctx.save();
   ctx.beginPath(); ctx.rect(x, y, W, H); ctx.clip();
-  ctx.translate(cm.fx + shx, cm.fy + shy); ctx.scale(cm.k, cm.k); ctx.translate(-cm.fx, -cm.fy);
+  ctx.translate(cm.Cx + shx, cm.Cy + shy); ctx.rotate(cm.rot); ctx.scale(cm.k, cm.k * cm.sy); ctx.translate(-cm.cx, -cm.cy);
 
   const skyGrad = ctx.createLinearGradient(0, y, 0, y + H);
   skyGrad.addColorStop(0, destDef.sky[0]); skyGrad.addColorStop(1, destDef.sky[1]);
@@ -239,7 +225,7 @@ function scenePane(ctx, t, e, R, M) {
   // Authentic watercolor sky washes inside pane
   ctx.save();
   ctx.translate(x, y);
-  wcSkyWashes(ctx, W, H, Math.max(20, gy - y), destDef.sky[0], mixHex(mixHex(destDef.sky[0], destDef.sky[1], 0.5), PAL.rose, 0.2), destDef.sky[1], t);
+  wcSkyWashes(ctx, W, H, Math.max(20, gy - y), destDef.sky[0], mixHex(mixHex(destDef.sky[0], destDef.sky[1], 0.5), PAL.rose, 0.2), destDef.sky[1], atm.t);
   ctx.restore();
 
   // Stars for Star/Sunken/Night/Camp
@@ -262,15 +248,7 @@ function scenePane(ctx, t, e, R, M) {
   ctx.fillStyle = isCamp || dl < 0.4 ? '#eef1ff' : '#fff5de';
   ctx.beginPath(); ctx.arc(sunX, sunY, sr, 0, TAU); ctx.fill();
   if (!['cavern', 'forbidden'].includes(biome)) {
-    for (let i = 0; i < 3; i++) {
-      const cxCloud = x + (((i * 0.36 + t * 0.0022) % 1) * (W + 90)) - 45;
-      const cyCloud = y + H * (0.14 + i * 0.08);
-      ctx.fillStyle = alpha('#fff9ef', 0.48);
-      ctx.beginPath();
-      ctx.ellipse(cxCloud, cyCloud, sr * 2.5, sr * 0.72, 0, 0, TAU);
-      ctx.ellipse(cxCloud + sr * 0.9, cyCloud - sr * 0.32, sr * 1.4, sr * 0.65, 0, 0, TAU);
-      ctx.fill();
-    }
+    drawPaneClouds(ctx, x, y, W, H, sr * 2.1);
   }
 
   // Far & mid watercolor mountain/biome ridges + biome-specific scenery
@@ -300,6 +278,9 @@ function scenePane(ctx, t, e, R, M) {
   // Stage prop / NPC / Discovery shrine
   const deckY = sailing ? gy + Math.sin(t * 1.6) * 2.5 - s * 0.32 : gy;
   const npcY = sailing ? gy + Math.cos(t * 1.5 + 1) * 2.2 - s * 0.14 : gy;
+  // the person met on the road talks (a few seconds out of every seven) or beams, so a conversation has two sides
+  A2.npcAct.talk = kind === 'choice' && e.choice?.picked == null && cm.tS % 7 < 2.8;
+  A2.npcAct.emote = kind === 'wonder' ? 'joy' : undefined;
   drawStageSubject(ctx, kind, st, e, destDef, npcX, bossX, npcY, gy, s, t, sailing);
 
   // Sailing Caravel Hull under party during Ocean biome!
@@ -328,6 +309,7 @@ function scenePane(ctx, t, e, R, M) {
       shielded: i === 0 && (inCombat || e.aidFlash > 0),
       hurt: inCombat ? hurtU * (i === 0 ? 1 : 0.6) : 0,
       glance: kind === 'choice' || kind === 'wonder' ? 1 : undefined,
+      ...acting(kind, i, e, cm),
     }, t);
   }
   // the companion from the Atelier comes along on the road, a few steps ahead (and keeps out of the way of a fight or a conversation)
@@ -361,6 +343,11 @@ function scenePane(ctx, t, e, R, M) {
   }
   ctx.restore();
 
+  // over-the-shoulder shots: the listening hero's dark silhouette in the foreground, painted with the rest
+  OTS.a += ((cm.ots >= 0 ? 1 : 0) - OTS.a) * (1 - Math.exp(-Math.min(0.25, atm.dt) * 3));
+  if (cm.ots >= 0) OTS.idx = cm.ots;
+  if (OTS.a > 0.02) { const hd = AState.party[OTS.idx]; drawOts(ctx, M, OTS.idx, HERO_DEFS[OTS.idx], ADV_OUTFITS[hd?.outfit] || ADV_OUTFITS.meadow, hd?.hat || 'plume', OTS.a); }
+
   // Cold-press watercolor paper finish over the living scene
   keyGrade(ctx, R.x, R.y, R.w, R.h);
   if (!paintScene(ctx, R.x, R.y, R.w, R.h)) drawPaperOverlay(ctx, R.x + R.w, R.y + R.h, 0.11);
@@ -369,6 +356,7 @@ function scenePane(ctx, t, e, R, M) {
   // All of it is drawn after the painted pass so type stays crisp.
   const zb = Zp(bossX, deckY), zs = s * cm.k;
   const zHeroes = heroesPos.map((h) => { const q = Zp(h.x, h.y); return { x: q[0], y: q[1] }; });
+  drawBars(ctx, M, cm.bars);
   drawPanelFrame(ctx, M, e, kind, t);
   drawFloatingNumbers(ctx, M, e, zHeroes[1], zb[0], zb[1], zs);
   A2.drawFxText(ctx, e, zb[0], zb[1], zs, M);
@@ -631,7 +619,7 @@ function drawBoss(ctx, bx, gy, s, e, def, t) {
   // a dark ground oval anchors the guardian; red when it is about to strike
   ctx.fillStyle = tele ? 'rgba(235,110,95,0.35)' : 'rgba(59,46,69,0.22)';
   ctx.beginPath(); ctx.ellipse(0, bs * 0.8 - bob - sink, bs * 0.8, bs * 0.12, 0, 0, TAU); ctx.fill();
-  A.drawGlow(ctx, 0, 0, bs * 2.2, tele ? PAL.coral : def.boss.glow, tele ? 0.8 : 0.45);
+  (tele ? A.drawGlowSignal : A.drawGlow)(ctx, 0, 0, bs * 2.2, tele ? PAL.coral : def.boss.glow, tele ? 0.8 : 0.45);
   A2.drawBossModel(ctx, b.kind, bs, A2.contrastWith(def.boss.col, [def.mid, def.ground, def.far]), def.boss.glow, t, { flash, tele });
   ctx.restore();
   ctx.globalAlpha = 1;

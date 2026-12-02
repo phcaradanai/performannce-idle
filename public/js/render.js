@@ -10,7 +10,9 @@ import * as Life from './moments.js';
 import * as Gs from './guests.js';
 import { collectVitals } from './vitals.js';
 import { collectWorks, cobbleRoad, castleDress } from './works.js';
-import { drawShafts, drawMotes } from './atmos.js';
+import { drawShafts, drawMotes, atm } from './atmos.js';
+import { drawSkyClouds, drawCloudShadows } from './sky.js';
+import { paintLights } from './lightpass.js';
 import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
 import { drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
@@ -34,11 +36,9 @@ export const hover = { x: -1, y: -1, item: null };
 let groundTex = null, groundKey = '';
 let vignette = null, vigKey = '';
 const stars = [];
-const clouds = [];
 (function seed() {
   const r = mulberry(99);
   for (let i = 0; i < 90; i++) stars.push([r(), r() * 0.6, r() * 6, 0.4 + r() * 0.8]);
-  for (let i = 0; i < 9; i++) clouds.push({ x: r() * 140 - 20, y: 0.08 + r() * 0.32, s: 0.7 + r() * 0.9, sp: 0.4 + r() * 0.6, seed: (r() * 100) | 0 });
 })();
 
 // ------------------------------------------------------------------ sky
@@ -60,7 +60,7 @@ function drawSky(ctx, t = 0) {
   g.addColorStop(0, top); g.addColorStop(1, bot);
   ctx.fillStyle = g; ctx.fillRect(0, 0, cam.W, hy + 12);
   // blue and cream average to a muddy green: the middle of the sky passes through rose-lavender instead
-  wcSkyWashes(ctx, cam.W, cam.H, hy, top, mixHex(mixHex(top, bot, 0.5), PAL.rose, 0.24), bot, t);
+  wcSkyWashes(ctx, cam.W, cam.H, hy, top, mixHex(mixHex(top, bot, 0.5), PAL.rose, 0.24), bot, atm.t);
   const sunU = (S.day - 0.22) / 0.62;
   if (sunU > -0.05 && sunU < 1.05) {
     const sx = cam.W * (0.08 + sunU * 0.84), sy = hy - Math.sin(clamp(sunU) * Math.PI) * hy * 0.75 + hy * 0.12;
@@ -70,14 +70,16 @@ function drawSky(ctx, t = 0) {
   }
 }
 // drawn after the night grade so they stay bright; kept to the upper sky
-function drawNightSky(ctx, t, night) {
+function drawNightSky(ctx, _t, night) {
+  const t = atm.t;
   if (night < 0.05) return;
   const hy = horizonY();
+  ctx.fillStyle = PAL.cream;   // one fill colour, alpha per star: no colour strings built per frame
   for (const [x, y, ph, s] of stars) {
-    const a = night * (0.5 + 0.5 * Math.sin(t * 0.8 + ph)) * 0.72;
-    ctx.fillStyle = alpha(PAL.cream, a);
+    ctx.globalAlpha = night * (0.5 + 0.5 * Math.sin(t * 0.8 + ph)) * 0.72;
     ctx.fillRect(x * cam.W, y * hy * 0.8, s * 1.4, s * 1.4);
   }
+  ctx.globalAlpha = 1;
   const aur = night * clamp(tele.s.gpu * 1.3);
   if (aur > 0.04) {
     for (let b = 0; b < 3; b++) {
@@ -115,76 +117,6 @@ function gradeColor(night, dusk, cloud) {
   mul([255, 205, 176], dusk * 0.36);
   mul([208, 214, 230], Math.max(0, cloud - 0.5) * 0.72);
   return c;
-}
-
-function cloudSprite(seed, tintCol) {
-  const bucket = tintCol ? tintCol : PAL.haze;
-  return A.sprite('cloud:' + (seed % 5) + ':' + bucket, 7, 2.4, (g) => {
-    const r = mulberry(seed);
-    // clouds are white-pink with cool lavender undersides; a warm yellow cloud over blue sky reads as green
-    const core = mixHex('#fffaf3', PAL.rose, 0.1);
-    const edge = mixHex(PAL.mist, '#fff4ee', 0.45);
-    if (isWatercolor()) {
-      // lifted-out cumulus: pale paper tops, a cool lavender belly, soft but defined edges
-      const belly = mixHex(PAL.lavender, edge, 0.5);
-      const puffs = [];
-      for (let i = 0; i < 7; i++) puffs.push([(i - 3) * 0.85 + (r() - 0.5) * 0.4, -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, 0.72 + r() * 0.5]);
-      for (const [x, y, rad] of puffs) {
-        const gr = g.createRadialGradient(x, y + rad * 0.25, rad * 0.2, x, y + rad * 0.2, rad * 1.02);
-        gr.addColorStop(0, alpha(belly, 0.5)); gr.addColorStop(0.85, alpha(belly, 0.36)); gr.addColorStop(1, alpha(belly, 0));
-        g.fillStyle = gr; g.beginPath(); g.arc(x, y + rad * 0.2, rad * 1.02, 0, TAU); g.fill();
-      }
-      for (const [x, y, rad] of puffs) {
-        const gr = g.createRadialGradient(x - rad * 0.25, y - rad * 0.3, rad * 0.1, x, y, rad);
-        gr.addColorStop(0, alpha(PAL.cream, 0.96)); gr.addColorStop(0.72, alpha(core, 0.9)); gr.addColorStop(1, alpha(core, 0));
-        g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, TAU); g.fill();
-      }
-      return;
-    }
-    for (let i = 0; i < 7; i++) {
-      const x = (i - 3) * 0.85 + (r() - 0.5) * 0.4, y = -0.9 - Math.sin((i / 6) * Math.PI) * 0.6 + r() * 0.2, rad = 0.72 + r() * 0.5;
-      const gr = g.createRadialGradient(x - 0.2, y - 0.3, 0.1, x, y, rad);
-      gr.addColorStop(0, alpha(core, 0.88)); gr.addColorStop(1, alpha(edge, 0));
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, TAU); g.fill();
-    }
-  });
-}
-function drawClouds(ctx, dt, t) {
-  const hy = horizonY();
-  const w = S.weather;
-  const [, bot] = skyCols(S.day);
-  // bucket sky horizon tint slightly so cloud sprites stay cached across minutes
-  const skyTint = mixHex(PAL.haze, bot, 0.55).slice(0, 5) + '00';
-  for (const c of clouds) {
-    c.x += dt * c.sp * (0.042 + w.wind * 0.085);
-    if (c.x > 125) c.x = -25;
-    const show = c.seed % 10 < 3 + w.cloud * 7;
-    if (!show) continue;
-    if (cam.view === 'side') {
-      const par = cam.showcase ? (c.x - cam.camX * 0.3) : c.x;
-      const sx = ((par + 20) / 140) * (cam.W + 300) - 150;
-      const sy = c.y * hy + Math.sin(t * 0.08 + c.seed) * 1.5;
-      const s = cloudSprite(c.seed, skyTint);
-      ctx.globalAlpha = 0.42 + w.cloud * 0.28;
-      A.blit(ctx, s, sx, sy + s.ay * 0.4, c.s * clamp(hy / (cam.ks * 6), 0.6, 1.6));
-      ctx.globalAlpha = 1;
-    }
-  }
-}
-function drawCloudShadows(ctx) {
-  if (cam.view !== 'top') return;
-  const w = S.weather;
-  for (const c of clouds) {
-    if (c.seed % 10 >= 3 + w.cloud * 7) continue;
-    const sx = cam.W * (0.15 + ((c.seed * 37) % 70) / 100);
-    const sy = ((c.x + 20) / 140) * (cam.H + 200) - 100;
-    const r = cam.W * 0.35 * c.s;
-    ctx.save(); ctx.translate(sx, sy); ctx.scale(1, 0.6);
-    const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    gr.addColorStop(0, 'rgba(59,46,69,0.09)'); gr.addColorStop(1, 'rgba(59,46,69,0)');
-    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-    ctx.restore();
-  }
 }
 
 // ------------------------------------------------------------------ distant hills (side view)
@@ -682,7 +614,7 @@ function drawDecorStatic(ctx, o) {
     const tr = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
     ctx.save();
     ctx.translate(p[0], p[1]); ctx.scale(1, cam.view === 'top' ? 0.56 : 0.31);
-    A.drawGlow(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
+    A.drawGlowPlain(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
     ctx.restore();
     A.blit(ctx, tr, p[0], p[1]); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks + 2);
   } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
@@ -888,7 +820,7 @@ function drawField(ctx, f, t, crop = 'wheat') {
     for (let x = f.x0 + 0.2; x < f.x1 - 0.1; x += crop === 'pumpkin' ? 0.65 : 0.28) {
       const p = P(x, z, 0);
       const h = cam.ks * (cam.view === 'side' ? (crop === 'pumpkin' ? 0.35 : 0.75) : 0.55);
-      const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
+      const sway = Math.sin(atm.t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
       ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + sway, p[1] - h);
     }
     ctx.strokeStyle = r % 2 ? stemColA : stemColB;
@@ -900,7 +832,7 @@ function drawField(ctx, f, t, crop = 'wheat') {
     for (let x = f.x0 + 0.25; x < f.x1 - 0.15; x += stepX) {
       const p = P(x, z, 0);
       const h = cam.ks * (cam.view === 'side' ? (crop === 'pumpkin' ? 0.12 : 0.75) : 0.55);
-      const sway = Math.sin(t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
+      const sway = Math.sin(atm.t * 1.1 + x * 0.8 + r) * (1.0 + wind * 1.8);
       if (crop === 'pumpkin') {
         ctx.fillStyle = PAL.ember;
         ctx.moveTo(p[0] + cam.ks * 0.2, p[1]);
@@ -1087,7 +1019,9 @@ function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
 
 const lights = [];
 const archers = [];
-function light(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a]); }
+function light(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a, false]); }
+// telemetry, combat and event lights: they keep a readable floor whatever the Glow Intensity
+function lightSignal(sx, sy, r, col, a) { lights.push([sx, sy, r, col, a, true]); }
 
 function treeItem(o, t) {
   const gp = o.grove ? groveSpot(o) : o;
@@ -1122,7 +1056,7 @@ function treeItem(o, t) {
     const tk = A.trunkSprite(tt, o.size, o.seed);
     const cn = A.canopySprite(tt, o.size, o.seed);
     A.blit(ctx, tk, p[0], p[1]);
-    const sway = Math.sin(t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
+    const sway = Math.sin(atm.t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
     ctx.save();
     ctx.translate(p[0], p[1] - tk.meta.h * cam.ks + 2);
     ctx.transform(1, 0, sway * 0.02, 1, 0, 0);
@@ -1333,7 +1267,7 @@ function projectItems(t, night) {
         }
         if (m.gem) light(p[0] + m.gem[0] * k, p[1] + m.gem[1] * k, k * 1.3, PAL.core, 0.3 + night * 0.5);
       } else if (pj.k === 'wards') {
-        light(p[0] + m.glow[0] * k, p[1] + m.glow[1] * k, k * 1.4, PAL.core, 0.25 + night * 0.5 + (live.enemies.some((e) => e.hp > 0 && e.x < GATE_X + 9) ? 0.4 : 0));
+        lightSignal(p[0] + m.glow[0] * k, p[1] + m.glow[1] * k, k * 1.4, PAL.core, 0.25 + night * 0.5 + (live.enemies.some((e) => e.hp > 0 && e.x < GATE_X + 9) ? 0.4 : 0));
       } else if (pj.k === 'bell') {
         // the bell swings for a while when a wave is sighted
         const sw = live.bellT > 0 ? Math.sin(t * 9) * 0.5 * Math.min(1, live.bellT) : 0;
@@ -1362,7 +1296,7 @@ function collect(t) {
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
   Gs.collectGuests({ add, light, hit, isHover, hoverRing }, t, night);
-  collectVitals({ add, light, hit }, t, night);
+  collectVitals({ add, light: lightSignal, hit }, t, night);
   collectWorks({ add, light, hit }, t, night);
   collectCosmetics({ add, light }, t, night);
   Rf.collectProvince({ add, light }, P, t, night);
@@ -1433,7 +1367,7 @@ function collect(t) {
     const cy = p[1] + m.coreY * k;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
     A.drawCore(ctx, p[0], cy, k, t, S.core.hp / S.core.max, pulse);
-    light(p[0], cy, k * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
+    lightSignal(p[0], cy, k * (3 + pulse + live.corePulse * 3), PAL.core, 0.55 + night * 0.45 + live.corePulse * 0.4);
     for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * k, p[1] + ly * k, k * 1.6, PAL.emberHot, night * 0.8);
     // pennants for each completed relic set fly from the battlement
     const sets = Object.keys(RELIC_SETS).filter(setDone);
@@ -1450,7 +1384,7 @@ function collect(t) {
       if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
     });
     castleDress(ctx, p[0], p[1], k, m, t, night, light);
-    if (live.dimFlash > 0) light(p[0], cy, k * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
+    if (live.dimFlash > 0) lightSignal(p[0], cy, k * 30 * live.dimFlash, PAL.coreHot, live.dimFlash);
   }, -0.5);
   // houses
   for (const h of S.houses) {
@@ -1551,7 +1485,7 @@ function collect(t) {
       const sc = top ? 0.86 : 1;
       const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
       ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
-      light(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
+      lightSignal(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
     }, -0.2);
   }
   // ore carts
@@ -1630,7 +1564,7 @@ function collect(t) {
         ctx.fillStyle = mixHex(PAL.lavender, PAL.cream, ch);
         ctx.beginPath(); ctx.arc(ox, oy, cam.ks * (0.2 + ch * 0.08), 0, TAU); ctx.fill();
         if (tw.lvl >= 3) { ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ox, oy, cam.ks * 0.55, cam.ks * 0.18, Math.sin(t) * 0.3, 0, TAU); ctx.stroke(); }
-        light(ox, oy, cam.ks * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
+        lightSignal(ox, oy, cam.ks * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
       }
     });
   });
@@ -1644,7 +1578,7 @@ function collect(t) {
     if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true, rc); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
     else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false, rc); }
     Rf.riftWeather(ctx, p[0], p[1], cam.ks, t, top);
-    light(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), rc.a, 0.4 + power * 0.4);
+    lightSignal(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (4 + power * 4), rc.a, 0.4 + power * 0.4);
     hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
   });
   // villagers
@@ -1693,7 +1627,7 @@ function collect(t) {
       ctx.globalAlpha = 1;
       if (e.hp > 0) {
         if (e.rank) {
-          light(p[0], p[1] - e.alt * cam.ks - e.size * cam.ks * 0.5, cam.ks * e.size * 1.6, e.auraColor, 0.25 + night * 0.4);
+          lightSignal(p[0], p[1] - e.alt * cam.ks - e.size * cam.ks * 0.5, cam.ks * e.size * 1.6, e.auraColor, 0.25 + night * 0.4);
           // rank pips
           for (let i = 0; i < e.rank; i++) { ctx.fillStyle = e.auraColor; ctx.beginPath(); ctx.arc(p[0] + (i - (e.rank - 1) / 2) * cam.ks * 0.35, p[1] - (e.alt + e.size * 1.45 + 0.35) * cam.ks, cam.ks * 0.12, 0, TAU); ctx.fill(); }
         }
@@ -1723,10 +1657,10 @@ function collect(t) {
         ctx.restore();
       } else {
         ctx.strokeStyle = alpha(PAL.lavender, 0.5); ctx.lineWidth = Math.max(2, cam.ks * 0.26); ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(a[0], a[1]); ctx.stroke();   // the comet's tail
-        A.drawGlow(ctx, a[0], a[1], cam.ks * 1.15, PAL.lavender, 0.75);
+        A.drawGlowSignal(ctx, a[0], a[1], cam.ks * 1.15, PAL.lavender, 0.75);
         ctx.fillStyle = alpha(PAL.ink, 0.5); ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.22, 0, TAU); ctx.fill();
         ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(a[0], a[1], cam.ks * 0.17, 0, TAU); ctx.fill();
-        light(a[0], a[1], cam.ks * 2, PAL.lavender, 0.45);
+        lightSignal(a[0], a[1], cam.ks * 2, PAL.lavender, 0.45);
       }
     }, -5);
   }
@@ -1749,8 +1683,11 @@ function drawParticles(ctx) {
     const u = p.t / p.life;
     const s = p.s * cam.ks;
     switch (p.type) {
-      case 'smoke':
-        A.drawPuff(ctx, q[0], q[1], Math.max(2, s * 1.6), Math.max(2, s * 1.4), p.col || PAL.stone2, 0.32 * Math.sin(u * Math.PI)); break;
+      case 'smoke': {
+        // a lazy plume: it widens, sways a little more as it climbs and dissolves without a visible edge
+        const sway = Math.sin(p.t * 0.9 + p.x * 3.1) * s * 0.4 * u;
+        A.drawPuff(ctx, q[0] + sway, q[1], Math.max(2, s * 1.7), Math.max(2, s * 1.45), p.col || PAL.stone2, 0.3 * Math.pow(Math.sin(u * Math.PI), 1.35)); break;
+      }
       case 'spark': case 'ember':
         ctx.fillStyle = alpha(p.col || PAL.emberHot, 1 - u);
         ctx.fillRect(q[0] - s / 2, q[1] - s / 2, Math.max(1.5, s), Math.max(1.5, s)); break;
@@ -1765,9 +1702,9 @@ function drawParticles(ctx) {
         ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(1.5, s) * Math.abs(Math.cos(p.t * 12)), Math.max(1.5, s), 0, 0, TAU); ctx.fill(); break;
       case 'wisp': {
         const a = Math.min(1, p.t * 3);
-        A.drawGlow(ctx, q[0], q[1], s * 5, p.col, 0.5 * a);
+        A.drawGlowSignal(ctx, q[0], q[1], s * 5, p.col, 0.5 * a);
         ctx.fillStyle = alpha(PAL.coreHot, 0.9 * a); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.2, s * 0.9), 0, TAU); ctx.fill();
-        light(q[0], q[1], s * 6, p.col, 0.5);
+        lightSignal(q[0], q[1], s * 6, p.col, 0.5);
         break;
       }
       case 'leaf':
@@ -1815,7 +1752,7 @@ function drawBolts(ctx, t) {
       ctx.stroke();
       ctx.strokeStyle = alpha(PAL.coreHot, 0.92 * fade); ctx.lineWidth = Math.max(1.8, cam.ks * 0.15) * fade;
       ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke();
-      light(gx, gy - cam.ks, cam.ks * 6.5 * fade, PAL.coreHot, fade * 0.85);
+      lightSignal(gx, gy - cam.ks, cam.ks * 6.5 * fade, PAL.coreHot, fade * 0.85);
       ctx.fillStyle = alpha(PAL.coreHot, 0.3 * fade); ctx.beginPath(); ctx.ellipse(gx, gy, cam.ks * b.r * (0.45 + u), cam.ks * b.r * 0.28 * (0.45 + u), 0, 0, TAU); ctx.fill();
     } else if (b.beam) {
       const c = P(CORE_X, coreZ(), cam.view === 'top' ? 4 : 7.6);
@@ -1824,14 +1761,14 @@ function drawBolts(ctx, t) {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
       ctx.strokeStyle = alpha(PAL.coreHot, 0.9 * fade); ctx.lineWidth = Math.max(1.6, cam.ks * 0.14) * fade;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(g[0], g[1] - cam.ks * 0.6); ctx.stroke();
-      light(g[0], g[1], cam.ks * 2.8, PAL.core, fade * 0.85);
+      lightSignal(g[0], g[1], cam.ks * 2.8, PAL.core, fade * 0.85);
     } else {
       const sy = cam.view === 'side' ? 0.3 : 0.6, fade = 1 - u;
       ctx.strokeStyle = alpha(PAL.lavender, 0.55 * fade); ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u, cam.ks * b.r * u * sy, 0, 0, TAU); ctx.stroke();
       ctx.strokeStyle = alpha(PAL.cream, 0.72 * fade); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.ellipse(g[0], g[1], cam.ks * b.r * u * 0.72, cam.ks * b.r * u * sy * 0.72, 0, 0, TAU); ctx.stroke();
-      light(g[0], g[1], cam.ks * 2.6, PAL.lavender, 0.68 * fade);
+      lightSignal(g[0], g[1], cam.ks * 2.6, PAL.lavender, 0.68 * fade);
     }
   }
 }
@@ -1847,7 +1784,8 @@ function drawHaze(ctx) {
   g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.32, alpha(bot, 0.15)); g.addColorStop(1, alpha(bot, 0));
   ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.25, cam.W, d * 0.8);
 }
-function drawFireflies(ctx, t, night) {
+function drawFireflies(ctx, _t, night) {
+  const t = atm.t;
   if (night < 0.3) {
     // by day: slow drifting pollen and dandelion fluff
     const a0 = (0.3 - night) / 0.3 * 0.42;
@@ -1870,28 +1808,32 @@ function drawFireflies(ctx, t, night) {
     ctx.fillStyle = alpha(PAL.cream, a); ctx.beginPath(); ctx.arc(q[0], q[1], 1.15, 0, TAU); ctx.fill();
   }
 }
-function drawFog(ctx, t) {
+// mist: broad soft banks that slowly drift and breathe (real-time, so the pace never depends on game speed)
+const MIST = Array.from({ length: 12 }, (_, i) => ({ x: (i * 0.381) % 1, v: 0.5 + ((i * 0.57) % 1) * 0.9, ph: i * 2.3, band: i % 3, w: 0.8 + ((i * 0.31) % 1) * 0.7 }));
+function drawFog(ctx, _t) {
   const f = live.fog;
   if (f < 0.02) return;
+  const t = atm.t;
   if (cam.view === 'side') {
-    const y = cam.groundY;
-    for (let i = 0; i < 3; i++) {
-      const yy = y - cam.ks * (0.2 + i * 0.9) + Math.sin(t * 0.06 + i * 2.1) * cam.ks * 0.18;
-      const g = ctx.createLinearGradient(0, yy - cam.ks * 1.8, 0, yy + cam.ks * 1.8);
-      g.addColorStop(0, alpha(PAL.mist, 0)); g.addColorStop(0.5, alpha(PAL.mist, f * (0.24 - i * 0.05))); g.addColorStop(1, alpha(PAL.mist, 0));
-      ctx.fillStyle = g;
-      ctx.fillRect(0, yy - cam.ks * 1.8, cam.W, cam.ks * 3.6);
+    const W = cam.W, ks = cam.ks, y = cam.groundY;
+    for (const m of MIST) {
+      const rx = W * 0.3 * m.w, span = W + rx * 2;
+      const x = ((((m.x * span + atm.drift * 420 * m.v) % span) + span) % span) - rx;
+      const yy = y - ks * (0.2 + m.band * 0.9) + Math.sin(t * 0.05 + m.ph) * ks * 0.16;
+      const breathe = 0.78 + 0.22 * Math.sin(t * 0.06 + m.ph * 1.7);
+      A.drawPuff(ctx, x, yy, rx, ks * 1.7, PAL.mist, f * (0.22 - m.band * 0.045) * breathe * Math.min(1, (x + rx) / rx) * Math.min(1, (W + rx - x) / rx));
     }
   } else {
     for (let i = 0; i < 6; i++) {
       const u = (i / 6 + t * 0.0022) % 1;
       const x = (Math.sin(t * 0.025 + i * 1.7) * 0.45 + 0.5) * cam.W, y = u * cam.H;
       const edgeFade = Math.sin(u * Math.PI);
-      A.drawGlow(ctx, x, y, cam.W * 0.58, PAL.mist, f * 0.28 * edgeFade);
+      A.drawGlowPlain(ctx, x, y, cam.W * 0.58, PAL.mist, f * 0.28 * edgeFade);
     }
   }
 }
-function drawRain(ctx, t) {
+function drawRain(ctx, _t) {
+  const t = atm.t;
   const r = S.weather.rain;
   if (r < 0.03 || PAL.snow) return;   // in winter it snows instead (moments.js)
   ctx.strokeStyle = alpha(PAL.mist, 0.32 * r); ctx.lineWidth = 1;
@@ -2105,16 +2047,16 @@ export function renderFrame(ctx, dt, t) {
   applyFocusTransform(ctx);
   // 1) sky, clouds and the cached ground
   if (!top) drawSky(ctx, t);
-  drawClouds(ctx, dt, t);
-  if (!top) Life.drawSkyLife(ctx, t, horizonY(), light);
+  drawSkyClouds(ctx, horizonY());
+  if (!top) Life.drawSkyLife(ctx, atm.t, horizonY(), light);
   drawBackdrop(ctx);
-  if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), t, night); drawSkyEventHorizon(ctx, t, horizonY(), night); }
-  else drawSkyEventTopSea(ctx, t, P);
+  if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), atm.t, night); drawSkyEventHorizon(ctx, atm.t, horizonY(), night); }
+  else drawSkyEventTopSea(ctx, atm.t, P);
   drawHaze(ctx);
   drawCameo(ctx, 'sky');
   drawSpectacles(ctx, 'sky', t, night, light);
   drawCloudShadows(ctx);
-  Life.drawGroundShadows(ctx, t);
+  Life.drawGroundShadows(ctx, atm.t);
   drawPastureGround(ctx);
   drawField(ctx, SITES.field1, t, S.farm?.crops?.[0] || 'wheat');
   drawField(ctx, SITES.field2, t, S.farm?.crops?.[1] || 'wheat');
@@ -2122,8 +2064,8 @@ export function renderFrame(ctx, dt, t) {
   corruption(ctx);
   // 2) the diorama, far to near
   for (const it of items) it.fn(ctx);
-  Life.drawAirLife(ctx, t, light);
-  drawSkyEventAir(ctx, t);
+  Life.drawAirLife(ctx, atm.t, light);
+  drawSkyEventAir(ctx, atm.t);
   drawForeground(ctx);
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
@@ -2133,7 +2075,7 @@ export function renderFrame(ctx, dt, t) {
   drawParticles(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
-  drawMotes(ctx, t, night);
+  drawMotes(ctx, night);
   keyGrade(ctx, 0, 0, cam.W, cam.H, top);
   // 3) grade: multiply keeps contrast (no milky haze at night)
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
@@ -2151,24 +2093,23 @@ export function renderFrame(ctx, dt, t) {
     ctx.fillRect(0, 0, cam.W, cam.H);
     ctx.globalCompositeOperation = 'source-over';
   }
-  drawSkyEventNight(ctx, t, night, horizonY());
+  drawSkyEventNight(ctx, atm.t, night, horizonY());
   if (!top) drawNightSky(ctx, t, night);
-  Life.drawNightLife(ctx, t, night, horizonY(), gc, light);
-  if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), t, night);
+  Life.drawNightLife(ctx, atm.t, night, horizonY(), gc, light);
+  if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), atm.t, night);
   drawFog(ctx, t);
-  drawShafts(ctx, t);
-  // 4) additive lights
+  drawShafts(ctx);
+  // 4) lights: gathered into one soft light map and laid over the scene (never summed past white)
   drawFireflies(ctx, t, night);
-  { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, t, { P, night, view: cam.view }); }
+  { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
   if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.8); } }
-  ctx.globalCompositeOperation = 'lighter';
-  const lightBoost = 0.24 + night * 0.76;
-  for (const [x, y, r, c, a] of lights) { const v = Math.min(1, a) * lightBoost * 0.5; if (v > 0.035) A.drawGlow(ctx, x, y, r, c, v); }
-  ctx.globalCompositeOperation = 'source-over';
+  paintLights(ctx, lights, night);
+  const lateFrom = lights.length;
   drawRain(ctx, t);
   Life.drawWeatherLife(ctx, t);
-  drawSkyEventWeather(ctx, t);
+  drawSkyEventWeather(ctx, atm.t);
   drawCelebrationAir(ctx, t, night, light);
+  if (lights.length > lateFrom) paintLights(ctx, lights.slice(lateFrom), night);   // lights pushed by the air layers above
   ctx.restore();
   if (!document.body.classList.contains('app')) drawVignette(ctx);
   // 4b) watercolor: the whole finished scene is repainted in one pass (paper overlay only as a fallback)
