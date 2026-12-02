@@ -263,6 +263,12 @@ police-uniformed survivor sprints from a shambling, cartoon (bloodless) horde, s
 shots that only daze them, takes a radio call, answers it with a shrug and a point while the horde closes in,
 double-takes, and runs on.
 
+## Art direction
+
+The look of the game — one painted storybook language with room for every character's personality — is written down in
+[`docs/ART_BIBLE.md`](docs/ART_BIBLE.md), with screenshots from the running game in `docs/art/`. Agents and contributors:
+start there (and see `AGENTS.md`) before adding or changing art.
+
 ## Weather that leaves a mark
 
 Rain soaks the ground: the road darkens, puddles fill one by one holding the colour of the sky, ripple while it falls and

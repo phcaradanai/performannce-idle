@@ -3,7 +3,7 @@
 // responsive across all dock orientations, and features playful fourth-wall beats.
 import { cam, foregroundY } from './cam.js';
 import { earn, toast, S } from './world.js';
-import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen } from './util.js';
+import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen, H } from './util.js';
 import { sfx } from './audio.js';
 import { t as tr } from './i18n.js';
 import { renderLastPatrol } from './egg-patrol.js';
@@ -73,7 +73,7 @@ function drawBubble(g, x, y, text, scale = 1, a = 1) {
   g.lineTo(tipX, py + 5);
   g.lineTo(tipX + 4, py);
   g.fill();
-  g.fillStyle = '#4a3d4c';
+  g.fillStyle = H('#4a3d4c');
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, px, py - h / 2 + 0.5, w - 12);
@@ -108,13 +108,13 @@ function drawTimidBoy(g, s, t, opts = {}) {
   oval(g, 0, 0, s * 0.42, s * 0.11, alpha(INK, 0.22));
   // Shoes & socks
   for (const side of [-1, 1]) {
-    oval(g, side * 0.13 * s, -0.04 * s, 0.1 * s, 0.06 * s, '#fff7e8');
-    oval(g, side * 0.14 * s, -0.02 * s, 0.11 * s, 0.055 * s, '#6d94c4');
-    g.fillStyle = '#f2caa8';
+    oval(g, side * 0.13 * s, -0.04 * s, 0.1 * s, 0.06 * s, H('#fff7e8'));
+    oval(g, side * 0.14 * s, -0.02 * s, 0.11 * s, 0.055 * s, H('#6d94c4'));
+    g.fillStyle = H('#f2caa8');
     g.fillRect(side * 0.12 * s - 0.05 * s, -0.24 * s, 0.1 * s, 0.2 * s);
   }
   // Cornflower-blue shorts
-  g.fillStyle = '#628bc4';
+  g.fillStyle = H('#628bc4');
   g.strokeStyle = INK;
   g.lineWidth = Math.max(1.1, s * 0.06);
   g.beginPath();
@@ -122,7 +122,7 @@ function drawTimidBoy(g, s, t, opts = {}) {
   g.fill();
   g.stroke();
   // Yellow top + collar
-  g.fillStyle = grad(g, 0, -0.92 * s, 0, -0.44 * s, '#f6d86e', '#e5ba49');
+  g.fillStyle = grad(g, 0, -0.92 * s, 0, -0.44 * s, H('#f6d86e'), H('#e5ba49'));
   g.beginPath();
   g.roundRect(-0.27 * s, -0.92 * s, 0.54 * s, 0.48 * s, 0.1 * s);
   g.fill();
@@ -136,20 +136,20 @@ function drawTimidBoy(g, s, t, opts = {}) {
     g.save();
     g.translate(side * 0.28 * s, -0.84 * s);
     g.rotate(side === 1 ? -0.25 + waveAng : 0.22);
-    g.fillStyle = '#f2ca58';
+    g.fillStyle = H('#f2ca58');
     g.beginPath();
     g.roundRect(-0.07 * s, 0, 0.14 * s, 0.3 * s, 0.06 * s);
     g.fill();
     g.stroke();
-    circ(g, 0, 0.32 * s, 0.075 * s, '#f6d2b6');
+    circ(g, 0, 0.32 * s, 0.075 * s, H('#f6d2b6'));
     g.restore();
   }
   // Head & expressive face
   const hy = -1.16 * s;
-  circ(g, 0, hy, 0.32 * s, '#f7d6ba');
+  circ(g, 0, hy, 0.32 * s, H('#f7d6ba'));
   strokeOval(g, 0, hy, 0.32 * s, 0.31 * s, INK, Math.max(1.1, s * 0.06));
   // Fluffy dark-brown hair
-  g.fillStyle = '#4e3c40';
+  g.fillStyle = H('#4e3c40');
   g.beginPath();
   g.arc(0, hy - 0.04 * s, 0.33 * s, Math.PI * 0.92, Math.PI * 2.08);
   g.quadraticCurveTo(0.18 * s, hy - 0.2 * s, 0.02 * s, hy - 0.14 * s);
@@ -170,20 +170,20 @@ function drawTimidBoy(g, s, t, opts = {}) {
         circ(g, ex + px, hy, 0.036 * s, INK);
         circ(g, ex + px + 0.015 * s, hy - 0.015 * s, 0.014 * s, '#fff');
       }
-      strokeOval(g, ex, hy, 0.088 * s, 0.085 * s, '#635362', Math.max(1.0, s * 0.04));
+      strokeOval(g, ex, hy, 0.088 * s, 0.085 * s, H('#635362'), Math.max(1.0, s * 0.04));
     }
-    g.strokeStyle = '#635362'; g.lineWidth = Math.max(0.9, s * 0.035);
+    g.strokeStyle = H('#635362'); g.lineWidth = Math.max(0.9, s * 0.035);
     g.beginPath(); g.moveTo(-0.022 * s + shift * 0.5, hy); g.lineTo(0.022 * s + shift * 0.5, hy); g.stroke();
     // Rosy cheeks + nervous tiny mouth
-    oval(g, -0.18 * s, hy + 0.09 * s, 0.055 * s, 0.03 * s, alpha('#eb8c9c', 0.55));
-    oval(g, 0.18 * s, hy + 0.09 * s, 0.055 * s, 0.03 * s, alpha('#eb8c9c', 0.55));
-    oval(g, shift * 0.4, hy + 0.12 * s, tremble ? 0.035 * s : 0.025 * s, tremble ? 0.045 * s : 0.018 * s, '#c66d74');
+    oval(g, -0.18 * s, hy + 0.09 * s, 0.055 * s, 0.03 * s, alpha(H('#eb8c9c'), 0.55));
+    oval(g, 0.18 * s, hy + 0.09 * s, 0.055 * s, 0.03 * s, alpha(H('#eb8c9c'), 0.55));
+    oval(g, shift * 0.4, hy + 0.12 * s, tremble ? 0.035 * s : 0.025 * s, tremble ? 0.045 * s : 0.018 * s, H('#c66d74'));
   } else {
     // Turned profile peeking toward kingdom
     const ex = Math.sign(facingKing) * 0.14 * s;
     circ(g, ex, hy, 0.06 * s, '#fff');
     circ(g, ex + Math.sign(facingKing) * 0.025 * s, hy, 0.032 * s, INK);
-    strokeOval(g, ex, hy, 0.085 * s, 0.082 * s, '#635362', Math.max(1.0, s * 0.04));
+    strokeOval(g, ex, hy, 0.085 * s, 0.082 * s, H('#635362'), Math.max(1.0, s * 0.04));
   }
   g.restore();
 }
@@ -195,7 +195,7 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   g.scale(sc, sc);
   oval(g, 0, 0.04 * s, 0.72 * s, 0.14 * s, alpha(INK, 0.24));
   // Outer door frame
-  g.fillStyle = '#e887a4';
+  g.fillStyle = H('#e887a4');
   g.strokeStyle = INK;
   g.lineWidth = Math.max(1.2, s * 0.07);
   g.beginPath();
@@ -204,9 +204,9 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   g.stroke();
   // Shimmering otherworld portal interior when open
   const portal = g.createLinearGradient(0, -1.86 * s, 0, 0);
-  portal.addColorStop(0, '#c6b4f0');
-  portal.addColorStop(0.5, '#f8d8ea');
-  portal.addColorStop(1, '#fff6dd');
+  portal.addColorStop(0, H('#c6b4f0'));
+  portal.addColorStop(0.5, H('#f8d8ea'));
+  portal.addColorStop(1, H('#fff6dd'));
   g.fillStyle = portal;
   g.fillRect(-0.46 * s, -1.86 * s, 0.92 * s, 1.84 * s);
   for (let i = 0; i < 4; i++) {
@@ -215,7 +215,7 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   }
   // Hinged pink door leaf swinging outward cleanly
   const leafW = Math.max(0.14, Math.cos(openAmt * Math.PI * 0.46)) * 0.92 * s;
-  g.fillStyle = grad(g, -0.46 * s, -1.86 * s, -0.46 * s + leafW, 0, '#f4a4bc', '#df7696');
+  g.fillStyle = grad(g, -0.46 * s, -1.86 * s, -0.46 * s + leafW, 0, H('#f4a4bc'), H('#df7696'));
   g.strokeStyle = INK;
   g.beginPath();
   g.rect(-0.46 * s, -1.86 * s, leafW, 1.84 * s);
@@ -223,10 +223,10 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   g.stroke();
   if (leafW > 0.28 * s) {
     // Brass doorknob & recessed panel
-    g.strokeStyle = alpha('#b64c6c', 0.55);
+    g.strokeStyle = alpha(H('#b64c6c'), 0.55);
     g.strokeRect(-0.37 * s, -1.72 * s, leafW * 0.76, 0.68 * s);
     g.strokeRect(-0.37 * s, -0.92 * s, leafW * 0.76, 0.74 * s);
-    circ(g, -0.46 * s + leafW * 0.84, -0.92 * s, 0.065 * s, '#f2cc70');
+    circ(g, -0.46 * s + leafW * 0.84, -0.92 * s, 0.065 * s, H('#f2cc70'));
   }
   g.restore();
 }
@@ -254,7 +254,7 @@ function renderPinkDoor(g, flow, hover, layer) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU + flow.age * 2;
       const r = (0.4 + pRate * 1.1) * s;
-      circ(g, Math.cos(a) * r, -s + Math.sin(a) * r * 0.8, 0.08 * s, alpha('#f7b4ca', 0.85 * (1 - pRate * 0.5)));
+      circ(g, Math.cos(a) * r, -s + Math.sin(a) * r * 0.8, 0.08 * s, alpha(H('#f7b4ca'), 0.85 * (1 - pRate * 0.5)));
     }
   }
   drawPinkDoor(g, s, openAmt, appear, flow.age);
@@ -300,7 +300,7 @@ function drawBat(g, s, flap, opts = {}) {
   for (const side of [-1, 1]) {
     g.save();
     g.scale(side, 1);
-    g.fillStyle = grad(g, 0, -0.3 * s, s, 0.2 * s, '#5b446c', '#3b2c4a');
+    g.fillStyle = grad(g, 0, -0.3 * s, s, 0.2 * s, H('#5b446c'), H('#3b2c4a'));
     g.strokeStyle = INK;
     g.lineWidth = Math.max(1.1, s * 0.055);
     g.beginPath();
@@ -314,10 +314,10 @@ function drawBat(g, s, flap, opts = {}) {
     g.restore();
   }
   // Fluffy torso + tufted ears
-  oval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, '#5d496e');
+  oval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, H('#5d496e'));
   strokeOval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, INK, Math.max(1.1, s * 0.055));
   for (const side of [-1, 1]) {
-    g.fillStyle = '#5d496e';
+    g.fillStyle = H('#5d496e');
     g.beginPath();
     g.moveTo(side * 0.08 * s, -0.2 * s);
     g.lineTo(side * 0.24 * s, -0.44 * s);
@@ -329,12 +329,12 @@ function drawBat(g, s, flap, opts = {}) {
   // Eyes & fangs
   for (const side of [-1, 1]) {
     if (dizzy) {
-      g.strokeStyle = '#ffdf88'; g.lineWidth = Math.max(1.2, s * 0.055);
+      g.strokeStyle = H('#ffdf88'); g.lineWidth = Math.max(1.2, s * 0.055);
       g.beginPath();
       g.arc(side * 0.09 * s, -0.05 * s, 0.055 * s, t * 7, t * 7 + Math.PI * 1.35);
       g.stroke();
     } else {
-      circ(g, side * 0.09 * s, -0.05 * s, 0.052 * s, '#ffd876');
+      circ(g, side * 0.09 * s, -0.05 * s, 0.052 * s, H('#ffd876'));
       circ(g, side * 0.09 * s, -0.05 * s, 0.022 * s, INK);
     }
   }
@@ -354,7 +354,7 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   oval(g, 0, 0, s * 0.56, s * 0.12, alpha(INK, 0.26));
   const sway = Math.sin(t * 2.5) * 0.03 * s;
   // Dramatic plum-and-crimson cloak + tall collar
-  g.fillStyle = grad(g, 0, -1.65 * s, 0, 0, '#49375a', '#2e223d');
+  g.fillStyle = grad(g, 0, -1.65 * s, 0, 0, H('#49375a'), H('#2e223d'));
   g.strokeStyle = INK;
   g.lineWidth = Math.max(1.2, s * 0.06);
   g.beginPath();
@@ -366,7 +366,7 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   g.fill();
   g.stroke();
   // Crimson inner cape lining + high gothic collar
-  g.fillStyle = '#9e4356';
+  g.fillStyle = H('#9e4356');
   g.beginPath();
   g.moveTo(-0.34 * s, -1.08 * s);
   g.lineTo(-0.46 * s, -1.48 * s);
@@ -378,22 +378,22 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   g.fill();
   g.stroke();
   // Vest + cream cravat + ruby brooch
-  g.fillStyle = '#73384a';
+  g.fillStyle = H('#73384a');
   g.fillRect(-0.2 * s, -1.02 * s, 0.4 * s, 0.56 * s);
   g.fillStyle = CREAM;
   g.beginPath();
   g.moveTo(-0.1 * s, -1.05 * s); g.lineTo(0.1 * s, -1.05 * s); g.lineTo(0.05 * s, -0.76 * s); g.lineTo(-0.05 * s, -0.76 * s); g.closePath();
   g.fill();
-  circ(g, 0, -0.98 * s, 0.048 * s, '#e8687a');
+  circ(g, 0, -0.98 * s, 0.048 * s, H('#e8687a'));
 
   // Head + swept silver-black hair + theatrical smirk
   g.save();
   g.translate(0, -1.25 * s + bow * 0.09 * s);
   g.rotate(bow * 0.12);
-  circ(g, 0, 0, 0.25 * s, '#ede1dc');
+  circ(g, 0, 0, 0.25 * s, H('#ede1dc'));
   strokeOval(g, 0, 0, 0.25 * s, 0.24 * s, INK, Math.max(1.1, s * 0.055));
   // Widow's peak hair
-  g.fillStyle = '#34293d';
+  g.fillStyle = H('#34293d');
   g.beginPath();
   g.arc(0, -0.05 * s, 0.26 * s, Math.PI, TAU);
   g.lineTo(0.24 * s, 0); g.lineTo(0, -0.06 * s); g.lineTo(-0.24 * s, 0);
@@ -403,7 +403,7 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   const px = clamp(lookDir * 0.03 * s, -0.035 * s, 0.035 * s);
   for (const side of [-1, 1]) {
     circ(g, side * 0.09 * s, -0.01 * s, 0.048 * s, '#fff');
-    circ(g, side * 0.09 * s + px, -0.01 * s, 0.026 * s, '#d98f3a');
+    circ(g, side * 0.09 * s + px, -0.01 * s, 0.026 * s, H('#d98f3a'));
   }
   g.strokeStyle = INK; g.lineWidth = Math.max(1.0, s * 0.04);
   g.beginPath(); g.moveTo(-0.06 * s, 0.11 * s); g.quadraticCurveTo(0.02 * s, 0.15 * s, 0.08 * s, 0.1 * s); g.stroke();
@@ -484,7 +484,7 @@ function renderBatNoble(g, flow, hover, layer) {
       for (let i = 0; i < 9; i++) {
         const a = (i / 9) * TAU + flow.age * 5;
         const r = Math.sin(trP * Math.PI) * 1.15 * s;
-        circ(g, Math.cos(a) * r, -0.8 * s + Math.sin(a) * r * 0.7, 0.2 * s * Math.sin(trP * Math.PI), alpha('#9c7ac4', 0.75));
+        circ(g, Math.cos(a) * r, -0.8 * s + Math.sin(a) * r * 0.7, 0.2 * s * Math.sin(trP * Math.PI), alpha(H('#9c7ac4'), 0.75));
       }
       g.restore();
       return { x0: gx - s, y0: gy - 1.9 * s, x1: gx + s, y1: gy + 0.3 * s, x: gx, y: gy - s };
@@ -535,7 +535,7 @@ function renderBatNoble(g, flow, hover, layer) {
   if (dizzy) {
     for (let i = 0; i < 3; i++) {
       const a = flow.age * 6 + (i * TAU) / 3;
-      circ(g, Math.cos(a) * bScale * 0.42, -bScale * 0.45 + Math.sin(a) * bScale * 0.14, bScale * 0.06, '#ffe078');
+      circ(g, Math.cos(a) * bScale * 0.42, -bScale * 0.45 + Math.sin(a) * bScale * 0.14, bScale * 0.06, H('#ffe078'));
     }
   }
   g.restore();
@@ -548,10 +548,10 @@ function renderBatNoble(g, flow, hover, layer) {
 // ------------------------------------------------------------------ 3) Rival Fighters Duel
 function drawFighter(g, s, t, opts = {}) {
   const { red = false, pose = 'stance', spin = 0, facing = 1 } = opts;
-  const gi = red ? '#cf5b52' : '#f4eee6';
-  const giDark = red ? '#9b3d3a' : '#cfc5bc';
-  const belt = '#3d313d';
-  const skin = '#f2c8a8';
+  const gi = red ? H('#cf5b52') : H('#f4eee6');
+  const giDark = red ? H('#9b3d3a') : H('#cfc5bc');
+  const belt = H('#3d313d');
+  const skin = H('#f2c8a8');
   g.save();
   g.scale(facing, 1);
   g.lineJoin = 'round';
@@ -591,7 +591,7 @@ function drawFighter(g, s, t, opts = {}) {
   g.fillStyle = skin;
   if (pose === 'uppercut') {
     g.fillRect(0.05 * s, -1.52 * s, 0.15 * s, 0.56 * s);
-    circ(g, 0.12 * s, -1.54 * s, 0.1 * s, red ? '#f5b84c' : '#8fd8e8');
+    circ(g, 0.12 * s, -1.54 * s, 0.1 * s, red ? H('#f5b84c') : H('#8fd8e8'));
   } else {
     g.fillRect(0.12 * s, -0.84 * s + bob, punchExt, 0.14 * s);
     circ(g, 0.14 * s + punchExt, -0.77 * s + bob, 0.095 * s, skin);
@@ -603,7 +603,7 @@ function drawFighter(g, s, t, opts = {}) {
   strokeOval(g, 0, hy, 0.25 * s, 0.24 * s, INK, Math.max(1.1, s * 0.055));
   if (red) {
     // Flame-gold spiky hair
-    g.fillStyle = '#d99e44';
+    g.fillStyle = H('#d99e44');
     g.beginPath();
     g.moveTo(-0.24 * s, hy - 0.06 * s);
     g.lineTo(-0.28 * s, hy - 0.28 * s); g.lineTo(-0.08 * s, hy - 0.22 * s);
@@ -613,11 +613,11 @@ function drawFighter(g, s, t, opts = {}) {
     g.fill();
   } else {
     // Dark tousled hair + fluttering crimson headband
-    g.fillStyle = '#43343e';
+    g.fillStyle = H('#43343e');
     g.beginPath();
     g.arc(0, hy - 0.05 * s, 0.25 * s, Math.PI, TAU);
     g.fill();
-    g.fillStyle = '#d85b58';
+    g.fillStyle = H('#d85b58');
     g.fillRect(-0.25 * s, hy - 0.12 * s, 0.5 * s, 0.08 * s);
     const tail = Math.sin(t * 14) * 0.06 * s;
     g.beginPath();
@@ -652,9 +652,9 @@ function renderRivalDuel(g, flow, hover, layer) {
       g.translate(gx, gy - s * 0.85);
       const ringA = 1 - k * 0.8;
       const halo = g.createRadialGradient(0, 0, 0, 0, 0, R);
-      halo.addColorStop(0, alpha('#fff8dc', 0.9 * ringA));
-      halo.addColorStop(0.5, alpha('#ffd076', 0.45 * ringA));
-      halo.addColorStop(1, alpha('#e87860', 0));
+      halo.addColorStop(0, alpha(H('#fff8dc'), 0.9 * ringA));
+      halo.addColorStop(0.5, alpha(H('#ffd076'), 0.45 * ringA));
+      halo.addColorStop(1, alpha(H('#e87860'), 0));
       circ(g, 0, 0, R, halo);
       g.strokeStyle = alpha(CREAM, ringA);
       g.lineWidth = Math.max(1.8, s * 0.12);
@@ -684,7 +684,7 @@ function renderRivalDuel(g, flow, hover, layer) {
     // Impact sparks between them
     for (let i = 0; i < 4; i++) {
       const a = flow.age * 10 + i * 1.5;
-      circ(g, gx + Math.cos(a) * s * 0.28, gy - s * 0.8 + Math.sin(a) * s * 0.2, s * 0.06, '#ffe288');
+      circ(g, gx + Math.cos(a) * s * 0.28, gy - s * 0.8 + Math.sin(a) * s * 0.2, s * 0.06, H('#ffe288'));
     }
   } else if (u < 0.5) {
     // Spinning hurricane kick from White!
@@ -696,7 +696,7 @@ function renderRivalDuel(g, flow, hover, layer) {
     if (k > 0.2) playOnce(flow, 'kick', 'bow');
     // Cyan wind arc ribbons
     g.save();
-    g.strokeStyle = alpha('#88e0ec', 0.72 * Math.sin(k * Math.PI));
+    g.strokeStyle = alpha(H('#88e0ec'), 0.72 * Math.sin(k * Math.PI));
     g.lineWidth = Math.max(1.6, s * 0.11);
     g.beginPath(); g.ellipse(lx, ly - 0.55 * s, s * 0.9, s * 0.28, 0, 0, TAU); g.stroke();
     g.restore();
@@ -709,7 +709,7 @@ function renderRivalDuel(g, flow, hover, layer) {
     lx = gx - span * 0.52 - Math.sin(k * Math.PI) * s * 0.18;
     if (k > 0.15) playOnce(flow, 'uppercut', 'zap');
     g.save();
-    g.strokeStyle = alpha('#f49a52', 0.82 * Math.sin(k * Math.PI));
+    g.strokeStyle = alpha(H('#f49a52'), 0.82 * Math.sin(k * Math.PI));
     g.lineWidth = Math.max(2, s * 0.14);
     g.beginPath();
     g.arc(rx, gy - 0.8 * s, s * 1.05, Math.PI * 0.9, Math.PI * 1.75);
@@ -721,8 +721,8 @@ function renderRivalDuel(g, flow, hover, layer) {
     lx = lerp(gx - span * 0.65, gx - s * 0.35, k);
     rx = lerp(gx + span * 0.65, gx + s * 0.35, k);
     lPose = 'clash'; rPose = 'clash';
-    circ(g, lx + s * 0.5, gy - 0.78 * s, s * (0.14 + k * 0.16), alpha('#84e2f0', 0.8));
-    circ(g, rx - s * 0.5, gy - 0.78 * s, s * (0.14 + k * 0.16), alpha('#f59a58', 0.8));
+    circ(g, lx + s * 0.5, gy - 0.78 * s, s * (0.14 + k * 0.16), alpha(H('#84e2f0'), 0.8));
+    circ(g, rx - s * 0.5, gy - 0.78 * s, s * (0.14 + k * 0.16), alpha(H('#f59a58'), 0.8));
   } else {
     // Blasted apart in opposite arcs off-screen!
     const k = clamp((u - 0.78) / 0.22);
@@ -733,7 +733,7 @@ function renderRivalDuel(g, flow, hover, layer) {
     lPose = 'ko'; rPose = 'ko';
     // Cartoon twinkle glint as they vanish off-edge
     if (k > 0.72) {
-      for (const tx of [20, cam.W - 20]) circ(g, tx, gy - s * 1.4, s * 0.18 * (1 - (k - 0.72) * 3.5), '#fff6cc');
+      for (const tx of [20, cam.W - 20]) circ(g, tx, gy - s * 1.4, s * 0.18 * (1 - (k - 0.72) * 3.5), H('#fff6cc'));
     }
   }
 

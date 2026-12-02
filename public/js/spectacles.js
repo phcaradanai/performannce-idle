@@ -1,5 +1,6 @@
 import { cam, P, foregroundY } from './cam.js';
 import { t as tr } from './i18n.js';
+import { H } from './util.js';
 import './spectacles-text.js';
 
 let W = null;
@@ -8,27 +9,27 @@ export function bindSpecWorld(ctx) { W = ctx; }
 export const SPECTACLES = {
   balloonRegatta: {
     id: 'balloonRegatta', layer: 'sky', dur: 44, cost: { gold: 700, wood: 70 },
-    colors: ['#d97b62', '#e8b85a', '#6ea4bf', '#9b7cb8'],
+    colors: [H('#d97b62'), H('#e8b85a'), H('#6ea4bf'), H('#9b7cb8')],
   },
   aerialShow: {
     id: 'aerialShow', layer: 'sky', dur: 38, cost: { gold: 880, stone: 60 },
-    colors: ['#c9685c', '#5a8ab0', '#e3b559'],
+    colors: [H('#c9685c'), H('#5a8ab0'), H('#e3b559')],
   },
   magicalVisitors: {
     id: 'magicalVisitors', layer: 'sky', dur: 42, cost: { gold: 1250, wood: 85, stone: 65 },
-    colors: ['#a796e8', '#e6c86e', '#7ac7c4'],
+    colors: [H('#a796e8'), H('#e6c86e'), H('#7ac7c4')],
   },
   meadowRace: {
     id: 'meadowRace', layer: 'ground', dur: 36, cost: { gold: 650, wood: 55 },
-    colors: ['#c95f4a', '#5b8f6b', '#d9a441', '#6984b8'],
+    colors: [H('#c95f4a'), H('#5b8f6b'), H('#d9a441'), H('#6984b8')],
   },
   grandParade: {
     id: 'grandParade', layer: 'ground', dur: 46, cost: { gold: 1100, wood: 95, stone: 65 },
-    colors: ['#d46b5e', '#e8ba58', '#6893b8', '#9974ad'],
+    colors: [H('#d46b5e'), H('#e8ba58'), H('#6893b8'), H('#9974ad')],
   },
   travelingFair: {
     id: 'travelingFair', layer: 'ground', dur: 42, cost: { gold: 850, wood: 80 },
-    colors: ['#cf6f4d', '#6fa17d', '#e0b153'],
+    colors: [H('#cf6f4d'), H('#6fa17d'), H('#e0b153')],
   },
 };
 export const SPECTACLE_KEYS = Object.keys(SPECTACLES);
@@ -59,7 +60,7 @@ function spawnActors(def) {
         scale: 0.85 + (i % 2) * 0.25,
         bob: i * 1.4,
         color: def.colors[i % def.colors.length],
-        trim: i % 2 === 0 ? '#f4e3b2' : '#d6786b',
+        trim: i % 2 === 0 ? H('#f4e3b2') : H('#d6786b'),
       });
     }
   } else if (def.id === 'aerialShow') {
@@ -144,7 +145,7 @@ export function interactSpectacle(id, sx, sy) {
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
     const sp = 35 + Math.random() * 65;
-    ST.sparks.push({ x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 28, life: 0.9, max: 0.9, c: '#ffe082' });
+    ST.sparks.push({ x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 28, life: 0.9, max: 0.9, c: H('#ffe082') });
   }
   return true;
 }
@@ -190,7 +191,7 @@ function drawCharm(ctx, charmId, t, night, light) {
       ctx.save();
       ctx.translate(kx, ky);
       ctx.rotate(Math.sin(t * 0.8 + i) * 0.14);
-      ctx.fillStyle = ['#d4735c', '#e6b858', '#689ab8'][i];
+      ctx.fillStyle = [H('#d4735c'), H('#e6b858'), H('#689ab8')][i];
       ctx.beginPath();
       ctx.moveTo(0, -10); ctx.lineTo(8, 0); ctx.lineTo(0, 12); ctx.lineTo(-8, 0); ctx.closePath();
       ctx.fill();
@@ -206,11 +207,11 @@ function drawCharm(ctx, charmId, t, night, light) {
     const x = ((t * 9) % (w + 140)) - 70;
     const y = h * 0.21 + Math.sin(t * 0.4) * 5;
     ctx.globalAlpha = 0.58;
-    ctx.fillStyle = night ? '#5f688a' : '#7b6859';
+    ctx.fillStyle = night ? H('#5f688a') : H('#7b6859');
     ctx.beginPath(); ctx.ellipse(x, y, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#4e3f35';
+    ctx.fillStyle = H('#4e3f35');
     ctx.fillRect(x - 7, y + 10, 14, 4);
-    if (night) light?.(x, y + 12, 18, '#ffcd78', 0.45);
+    if (night) light?.(x, y + 12, 18, H('#ffcd78'), 0.45);
   } else if (charmId === 'isleLanterns') {
     for (let i = 0; i < 6; i++) {
       const lx = w * (0.1 + i * 0.16) + Math.sin(t * 0.35 + i * 1.3) * 18;
@@ -218,7 +219,7 @@ function drawCharm(ctx, charmId, t, night, light) {
       const a = night ? 0.85 : 0.42;
       ctx.fillStyle = `rgba(255,202,110,${a})`;
       ctx.fillRect(lx - 3, ly - 4, 6, 8);
-      if (night) light?.(lx, ly, 20, '#ffbe69', 0.36);
+      if (night) light?.(lx, ly, 20, H('#ffbe69'), 0.36);
     }
   } else if (charmId === 'prismHalo') {
     const cx = w * 0.72, cy = h * 0.22;
@@ -245,18 +246,18 @@ function drawBalloon(ctx, x, y, sc, col, trim, night, light) {
   ctx.beginPath();
   ctx.ellipse(0, -14, 6, 17, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#5a4636';
+  ctx.strokeStyle = H('#5a4636');
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(-5, 3); ctx.lineTo(-4, 11);
   ctx.moveTo(5, 3); ctx.lineTo(4, 11);
   ctx.stroke();
-  ctx.fillStyle = '#73533b';
+  ctx.fillStyle = H('#73533b');
   ctx.fillRect(-5, 11, 10, 6);
   if (night) {
-    ctx.fillStyle = '#ffd98a';
+    ctx.fillStyle = H('#ffd98a');
     ctx.fillRect(-2, 6, 4, 4);
-    light?.(x, y + 7 * sc, 26 * sc, '#ffcd78', 0.48);
+    light?.(x, y + 7 * sc, 26 * sc, H('#ffcd78'), 0.48);
   }
   ctx.restore();
 }
@@ -283,20 +284,20 @@ function drawStarCaravel(ctx, x, y, dir, night, light, t) {
   ctx.translate(x, y);
   ctx.scale(dir, 1);
   // Hull
-  ctx.fillStyle = '#5c4e75';
+  ctx.fillStyle = H('#5c4e75');
   ctx.beginPath();
   ctx.moveTo(-24, 0); ctx.quadraticCurveTo(0, 12, 26, -2);
   ctx.lineTo(18, -7); ctx.lineTo(-18, -6); ctx.closePath();
   ctx.fill();
   // Shimmering sails
-  ctx.fillStyle = '#ede3ff';
+  ctx.fillStyle = H('#ede3ff');
   ctx.beginPath(); ctx.moveTo(-4, -6); ctx.lineTo(6, -30); ctx.lineTo(14, -7); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#d9c2f0';
+  ctx.fillStyle = H('#d9c2f0');
   ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(-6, -24); ctx.lineTo(0, -6); ctx.closePath(); ctx.fill();
   // Lantern
-  ctx.fillStyle = '#ffe58f';
+  ctx.fillStyle = H('#ffe58f');
   ctx.beginPath(); ctx.arc(24, -4, 3, 0, Math.PI * 2); ctx.fill();
-  if (night) light?.(x, y - 6, 46, '#c3b4ff', 0.44);
+  if (night) light?.(x, y - 6, 46, H('#c3b4ff'), 0.44);
   ctx.restore();
   // Stardust sparkles
   for (let i = 0; i < 4; i++) {
@@ -334,7 +335,7 @@ export function drawSpectacles(ctx, layer, t, night, light) {
           if (a.sprite) {
             ctx.fillStyle = a.color;
             ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
-            if (night) light?.(sx, sy, 20, '#b4d2ff', 0.42);
+            if (night) light?.(sx, sy, 20, H('#b4d2ff'), 0.42);
           } else {
             drawStarCaravel(ctx, sx, sy, sp.dir, night, light, t);
           }
@@ -359,39 +360,39 @@ export function drawSpectacles(ctx, layer, t, night, light) {
         ctx.fillStyle = 'rgba(20,24,20,0.22)';
         ctx.beginPath(); ctx.ellipse(0, 2, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
         if (a.kind === 'float' || a.kind === 'wagon') {
-          ctx.fillStyle = a.kind === 'wagon' ? '#8c5d3c' : '#9c4b44';
+          ctx.fillStyle = a.kind === 'wagon' ? H('#8c5d3c') : H('#9c4b44');
           ctx.fillRect(-16, -20 - bob * 0.4, 32, 14);
           ctx.fillStyle = a.color;
           ctx.beginPath();
           ctx.moveTo(-18, -20 - bob * 0.4); ctx.lineTo(0, -32 - bob * 0.4); ctx.lineTo(18, -20 - bob * 0.4); ctx.closePath();
           ctx.fill();
-          ctx.fillStyle = '#402c1f';
+          ctx.fillStyle = H('#402c1f');
           ctx.beginPath(); ctx.arc(-9, -4, 4.5, 0, Math.PI * 2); ctx.arc(9, -4, 4.5, 0, Math.PI * 2); ctx.fill();
-          if (night) light?.(sx, sy - 18, 32, '#ffcd78', 0.46);
+          if (night) light?.(sx, sy - 18, 32, H('#ffcd78'), 0.46);
         } else if (a.mounted || a.kind === 'pony') {
-          ctx.fillStyle = '#9c714c';
+          ctx.fillStyle = H('#9c714c');
           ctx.fillRect(-9, -13 - bob, 16, 7);
           ctx.fillRect(5, -18 - bob, 5, 7);
           ctx.fillStyle = a.color;
           ctx.fillRect(-3, -22 - bob, 6, 9);
-          ctx.fillStyle = '#edd2b4';
+          ctx.fillStyle = H('#edd2b4');
           ctx.beginPath(); ctx.arc(0, -25 - bob, 3, 0, Math.PI * 2); ctx.fill();
         } else {
           // Walker / banner / drum / juggler
           ctx.fillStyle = a.color;
           ctx.fillRect(-3, -15 - bob, 6, 11);
-          ctx.fillStyle = '#edd2b4';
+          ctx.fillStyle = H('#edd2b4');
           ctx.beginPath(); ctx.arc(0, -18 - bob, 3.2, 0, Math.PI * 2); ctx.fill();
           if (a.kind === 'banner') {
-            ctx.strokeStyle = '#5c422c'; ctx.lineWidth = 1.4;
+            ctx.strokeStyle = H('#5c422c'); ctx.lineWidth = 1.4;
             ctx.beginPath(); ctx.moveTo(3, -8 - bob); ctx.lineTo(3, -34 - bob); ctx.stroke();
-            ctx.fillStyle = '#e6b858';
+            ctx.fillStyle = H('#e6b858');
             ctx.fillRect(3, -34 - bob, 12, 7);
           } else if (a.kind === 'drum') {
-            ctx.fillStyle = '#d9b578';
+            ctx.fillStyle = H('#d9b578');
             ctx.fillRect(2, -13 - bob, 6, 5);
           }
-          if (night && sp.id === 'grandParade') light?.(sx, sy - 16, 22, '#ffc873', 0.42);
+          if (night && sp.id === 'grandParade') light?.(sx, sy - 16, 22, H('#ffc873'), 0.42);
         }
         ctx.restore();
         ST.hitBoxes.push({ layer: 'ground', sx, sy: sy - 12, r: 24, id: sp.id });

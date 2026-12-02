@@ -1,0 +1,151 @@
+# CORE DEFENDER — Art Bible
+
+A short, living guide to the look of the game. It describes what the strongest existing art already does, so new work
+can be different in personality and still be unmistakably CORE DEFENDER. It is guidance, not a rulebook: when a rule
+gets in the way of a better picture, make the picture and then update this page.
+
+> **The identity in one line.** A cozy storybook diorama on the edge of your screen: soft, hand-painted toys in warm,
+> living light, where even the strangest visitor looks like it was painted with the same brushes.
+
+## The five pillars
+
+1. **Painted, not drawn.** Forms are soft gradient volumes with a lit side and a shadow side, not flat fills with hard
+   black lines. Texture comes from the Watercolor pass and gentle dabs, never from noise or glare.
+2. **One light for everyone.** Warm key light from the upper left, shadows that lean toward the palette's own shadow
+   hue (never grey or black), a soft contact shadow under everything that stands on the ground.
+3. **Friendly silhouettes.** Round, slightly chunky, readable at 20 px. A distinctive profile, a simple face (dot eyes,
+   one small mouth), one memorable prop or detail. Charm beats realism; menace is playful, never gory.
+4. **Calm by default, special by staging.** Ambient life is quiet; extraordinary moments get attention from composition,
+   motion, sound and a clear silhouette — not from brightness, saturation or harsh outlines.
+5. **It belongs to the weather and the hour.** Everything dims at dusk, leans in a gale, gets wet in rain and wears snow
+   in winter, in whichever palette and art mode is active.
+
+## Shared visual language
+
+**Shapes and proportions.** Ovals, rounded rectangles and soft wedges. Heads are large for the body,
+hands and feet small, buildings a little taller than real and leaning, with generous roofs. Vary size and posture
+between individuals so a crowd looks like a crowd of people, not a stamp.
+
+**Silhouette.** Test it filled black. Each type should be recognisable by outline alone: villagers by trade (hat, tool,
+carried thing), mobs by body plan, guests by vehicle or prop. Extraordinary things are allowed to be larger and have a
+bolder silhouette, but they stay inside the same family of curves.
+
+**Colour.** Work from `PAL` (the active palette) and `theme` (`key` light, `shadeCol`, `chroma`) in `util.js`. Eight
+palettes — meadow, blossom, lavender, honey, seaglass, plum, moss, ember — plus the biome looks (coast, dune, tundra)
+each have their own personality; keep it. Prefer 3–4 hues per object: one dominant, one companion, one small accent.
+Accents may be saturated; large areas should not be. Use `shade()` / `tint()` (OKLab, palette-aware) instead of
+black/white mixes. If a piece is drawn from fixed hex values (visitors, mobs, companions, eggs, spectacles), wrap each
+colour in `H('#rrggbb')` so it picks up the palette's key light and shadow hue while keeping its own values.
+
+**Brushwork and edges.** Soft gradients and a few dabs of paint inside shapes. Where an edge line is needed (buildings,
+cameos, eggs) it is thin, a darker tint of the object's own colour or the palette's shadow hue, partly transparent —
+see `outline()` in `art.js` and the ink handling in `wonders.js`/`easter-eggs.js`. Figures that are fully soft-edged
+(guests, mobs, most villagers) need no outline at all. Never `#000`, never a uniform 2 px line round everything.
+
+**Materials.** Cloth is matte with a seam or fold, wood has a grain dab, stone a few block edges, metal one highlight,
+glass a pale gradient with one streak, water holds the sky colour. One rendering idea per material, applied lightly.
+
+**Light.** Everything is drawn lit, then the scene is graded once (`gradeColor` in `render.js`) for night, dusk and
+cloud; anything drawn after the grade (visitors at the glass) goes through `inLight()` so it is graded too. Decorative
+lights use `light()` and respect the Glow Intensity setting; telemetry, combat and event signals use `lightSignal()` and
+always stay readable. Lights are gathered into one soft map and never add up to white.
+
+**Shadows.** An ellipse under the feet or wheels (a darker core inside a wider soft one), tinted, never solid.
+
+**Animation.** Slow things stay slow: clouds, smoke, mist and leaves run on the real-time atmosphere clock (`atm` in
+`atmos.js`), not on frame rate or game speed. Characters move with weight: ease in and out, anticipate before a strike,
+settle after. Reactions should be connected — people lean into wind, leaves pile where trees shed them, puddles ripple
+under rain. One idea per second of motion; stillness is part of the rhythm.
+
+**VFX.** Soft puffs, petals, motes and rings; short lifetimes; low alpha; a single flash at most. Sparkle sparingly.
+Comic effects (a *POP!* starburst) are hand-lettered and cream-coloured, never neon.
+
+**Environment integration.** Things sit *in* the ground: shadow, a little overlap with grass, a wake or dust where they
+move. Weather and season consequences live in `weathering.js`. Biome and palette change the scenery, never the logic of
+the characters.
+
+**UI.** Parchment and glass: cream panels, soft rims, serif headings, rounded corners, ink-brown text, one gold accent.
+Transitions ease out over about 0.3–0.6 s (`polish.css`); nothing bounces or flashes. Thai and English both fit without
+clipping, and text sits on opaque cream for readability over any scene.
+
+## Room to be different
+
+Personality lives in *what* a thing is, not in *how it is painted*. A pixel knight from an eight-colour world, a robot
+astronaut, a zombie constable with a radio, a floating teapot: all welcome, because each is built from the shared curves,
+palette pull and shadow. Break a rule on purpose when the idea needs it (a chunky-pixel visitor, an unusually bold
+silhouette for a guardian) — but keep the light, the shadow and the palette pull, and the piece will still belong.
+
+## Visual hierarchy
+
+| Tier | Examples | How it reads |
+| --- | --- | --- |
+| Ambient | clouds, smoke, leaves, petals, birds | low contrast, slow, never the focal point |
+| Everyday | villagers at work, animals, weather | clear silhouettes, small readable acts |
+| Encounter | guests, cameos, companions | a distinctive shape and a gentle entrance |
+| Extraordinary | rare eggs, celebrations, boss reveals, storms | staging: framing, timing, a single accent |
+
+An extraordinary moment may be bigger, better lit by the scene's own light, and given a letterbox or a pause — it should
+not be louder than the scene it appears in.
+
+## The game as the reference
+
+All images are real screenshots from the running game (`docs/art/`).
+
+| Image | What to look at |
+| --- | --- |
+| `kingdom-day-watercolor.jpg` | The baseline: soft volumes, warm key light, restrained greens with small accents, paper grain, no black lines. |
+| `guests.jpg` | Visitors from other worlds sharing one grammar: flat-gradient bodies, dot eyes, a prop each, a ground shadow. The pixel knight is the one intentional departure and still wears the shadow. |
+| `mobs.png` | Mobs as a family: round volumes, big friendly eyes, one trait each (claws, shell, hat). Colours pass through `H()`. |
+| `cameo-dusk.jpg` | A visitor at dusk: it dims with the scene and its windows glow, outline softened and tinted. |
+| `egg-juniper.jpg` | A rare Easter egg staged on the event road: small readable figures, comic *POOF!*, no glare. |
+| `glass-moth-night.jpg` | Something drawn over the final image still wears the night grade. |
+| `storm-sakura.jpg` | Weather as mood: rain, wind-carried petals and a dimmed sky, all in the palette. |
+| `wisteria-spring.jpg` | A cosmetic that belongs: draped lilac canopies share the foliage language of the oaks. |
+| `palette-ember.jpg` | The same kingdom in the Ember palette: a visitor, a fox companion and the villagers all pick up its warm key light and plum shadows. |
+| `expedition-boss.jpg` | The expedition pane, directed like a film, in the same pigments and soft edges as the kingdom. |
+| `night-market.jpg` | Celebration light: warm pools, never white-out; the pane keeps its own sky. |
+
+## Evaluating a new asset (in context, not in isolation)
+
+Put it in the real scene before judging it. A piece that looks fine on a blank canvas often fails in the village.
+
+1. **Run it.** `node core-defender/server/server.js` with `PORT=7788` (the `core-defender-dev` launch entry; it has its
+   own save). Useful handles, all on the dev page:
+   - `?edge=showcase&embed=1&day=0.45&art=watercolor` — the showcase view; change `day` (0–1: night ≈ 0.95, dusk ≈ 0.8)
+     and `art=classic|watercolor`; `?qa=exp:ocean,stage:boss` opens an expedition, `qa=loc:coast` a biome.
+   - `CD.wonders.start('catBus')`, `CD.guests.start('mecha')`, `CD.celeb.start('carnival')`, `CD.pin(x)` to park the
+     camera, `CD.W.S.t` (seasons: `dayLen * 6` per season) and `CD.W.S.weather.kind` (`rain`, `gale`, `storm`).
+   - A contact sheet is the fastest way to compare a whole family: draw `portrait(k)` for every guest, or call each
+     `MOBS[k]` into one canvas.
+2. **Squint test.** Blur or shrink the screenshot. Is the silhouette still readable? Does it pull focus more than its tier
+   deserves?
+3. **Both modes.** Check Normal and Watercolor. Fine detail should survive the paint pass; colour should not go muddy.
+4. **Two palettes, two hours.** Try meadow and a strongly different one (ember or seaglass), at noon and at night. Does
+   it adopt the light, or does it glow like a sticker?
+5. **Weather.** Rain, snow season and a gale: does it get wet, wear snow or lean where it should, or at least not look
+   dry and static next to everything else?
+6. **Sizes.** Docks from 330 px to full width; the pane, Thai text and long strings.
+7. **Cost.** No per-frame allocation of canvases or gradients you could cache (`sprite()` in `art.js`), no work when the
+   thing is off-screen.
+
+If the answer to "does it look like the same game?" is yes even though it is surprising, ship it. If it is no, adjust
+the light, shadow and palette pull before touching the design.
+
+## Where the tools live
+
+| Need | Use |
+| --- | --- |
+| Palette, light and shadow hue | `PAL`, `theme`, `shade()`, `tint()`, `H()`, `mixHex()`, `alpha()` — `util.js` |
+| Cached sprites, outlines, people, enemies | `sprite()`, `outline()`, `drawPerson()`, `drawEnemy()` — `art.js` |
+| Mobs | `MOBS` — `mobs.js` (draw at the feet, `C()` is the hit flash) |
+| Visitors, cameos, eggs | `guests.js`, `wonders.js`, `easter-eggs.js`, `egg-patrol.js` |
+| Weather, seasons, snow, puddles, storms | `weathering.js`, `atmos.js`, `sky.js`, `moments.js` |
+| Lights and glow | `light()`, `lightSignal()`, `lightpass.js`, `fx.glow` |
+| Watercolor pass | `watercolor.js` (`isWatercolor()`, `setArtMode`) |
+| Expedition look and camera | `adventure.js`, `adv-art.js`, `adv-cine.js` |
+| Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
+
+## Keeping this page alive
+
+When you add something distinctive that works, add its screenshot to `docs/art/` and one line to the table above. When a
+rule here is outgrown, change the rule and say why in the commit. Prefer examples from the game to more words.

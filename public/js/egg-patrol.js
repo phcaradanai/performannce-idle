@@ -5,7 +5,7 @@
 // The horde: pastel, hunched, mismatched and a little silly. Nothing here is graphic; every hit is a comic
 // starburst, a swirl of dizzy stars or a hat sent spinning into the air.
 import { cam } from './cam.js';
-import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen } from './util.js';
+import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen, H } from './util.js';
 import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
 
@@ -52,9 +52,9 @@ function drawOfficer(g, u, P) {
     let a = Math.sin(run + o) * 0.95 * amt, b = a - (0.35 + 0.95 * Math.max(0, Math.cos(run + o))) * amt;
     if (skid) { a = far ? -0.55 : 0.8; b = far ? -0.75 : 0.9; }
     if (!amt && !skid) { a = far ? -0.07 : 0.07; b = a; }
-    const col = far ? '#26385c' : NAVY2;
+    const col = far ? H('#26385c') : NAVY2;
     const q = limb(g, far ? -0.03 * u : 0.03 * u, -0.76 * u, a, 0.4 * u, b, 0.38 * u, 0.15 * u, col);
-    oval(g, q[2] + 0.05 * u, q[3] - 0.015 * u, 0.13 * u, 0.065 * u, far ? '#1f1c26' : BOOT, (b > 0.4 ? -0.3 : 0.1));
+    oval(g, q[2] + 0.05 * u, q[3] - 0.015 * u, 0.13 * u, 0.065 * u, far ? H('#1f1c26') : BOOT, (b > 0.4 ? -0.3 : 0.1));
   };
   legs(true); legs(false);
   // upper body, hinged at the hips
@@ -63,12 +63,12 @@ function drawOfficer(g, u, P) {
   const sw = Math.sin(run * 1 + 1) * 0.12 * amt + (skid ? 0.3 : 0) + Math.sin(t * 2.4) * 0.03;
   g.strokeStyle = HAIR; g.lineWidth = 0.13 * u;
   g.beginPath(); g.moveTo(-0.16 * u, -1.58 * u); g.quadraticCurveTo(-0.38 * u, -1.52 * u + sw * u, -0.44 * u - amt * 0.12 * u, -1.28 * u + sw * u * 2); g.stroke();
-  oval(g, -0.17 * u, -1.57 * u, 0.045 * u, 0.06 * u, '#d95b58');
+  oval(g, -0.17 * u, -1.57 * u, 0.045 * u, 0.06 * u, H('#d95b58'));
   // far arm
   const armBase = [0.0, -1.27 * u];
   const arm = (far) => {
     const sx = armBase[0] + (far ? -0.03 : 0.03) * u, sy = armBase[1] - (gest === 'shrug' ? smooth(gt) * 0.05 * u : 0);
-    let a = 0, b = 0, col = far ? '#2f4673' : NAVY;
+    let a = 0, b = 0, col = far ? H('#2f4673') : NAVY;
     if (amt > 0.05) { const ph = run + (far ? 0 : Math.PI); a = Math.sin(ph) * 0.95 * amt; b = a + 1.25 * amt + 0.1; }
     else { a = far ? -0.08 : 0.08; b = a + 0.08; }
     if (aim) { const rc = recoil * 0.28; a = lerp(a, (far ? 1.32 : 1.5) + rc, aim); b = lerp(b, (far ? 1.5 : 1.55) + rc, aim); }
@@ -90,22 +90,22 @@ function drawOfficer(g, u, P) {
   // torso
   g.fillStyle = NAVY; g.beginPath(); g.roundRect(-0.2 * u, -1.33 * u, 0.4 * u, 0.6 * u, 0.1 * u); g.fill();
   g.strokeStyle = alpha(INK, 0.5); g.lineWidth = Math.max(0.8, 0.025 * u); g.stroke();
-  g.fillStyle = '#1f2638'; g.fillRect(-0.2 * u, -0.8 * u, 0.4 * u, 0.07 * u);                              // belt
+  g.fillStyle = H('#1f2638'); g.fillRect(-0.2 * u, -0.8 * u, 0.4 * u, 0.07 * u);                              // belt
   g.fillStyle = GOLD; g.fillRect(-0.03 * u, -0.8 * u, 0.08 * u, 0.07 * u);
-  g.fillStyle = '#7a5640'; g.beginPath(); g.roundRect(-0.2 * u, -0.74 * u, 0.12 * u, 0.2 * u, 0.03 * u); g.fill();   // holster
-  poly(g, [[0.0, -1.33 * u], [0.1 * u, -1.33 * u], [0.04 * u, -1.2 * u]], '#e6eef6');                     // collar
+  g.fillStyle = H('#7a5640'); g.beginPath(); g.roundRect(-0.2 * u, -0.74 * u, 0.12 * u, 0.2 * u, 0.03 * u); g.fill();   // holster
+  poly(g, [[0.0, -1.33 * u], [0.1 * u, -1.33 * u], [0.04 * u, -1.2 * u]], H('#e6eef6'));                     // collar
   star(g, 0.07 * u, -1.1 * u, 0.075 * u, GOLD, 0, 5, 0.5);                                                  // badge
   // shoulder radio: antenna and a little light that blinks when a call comes in
-  g.fillStyle = '#3a3541'; g.beginPath(); g.roundRect(0.1 * u, -1.28 * u, 0.1 * u, 0.15 * u, 0.025 * u); g.fill();
-  g.strokeStyle = '#3a3541'; g.lineWidth = Math.max(0.8, 0.02 * u); g.beginPath(); g.moveTo(0.17 * u, -1.28 * u); g.lineTo(0.2 * u, -1.55 * u); g.stroke();
-  oval(g, 0.2 * u, -1.56 * u, 0.025 * u, 0.025 * u, ledOn ? (Math.sin(t * 26) > 0 ? '#ff7a6b' : '#ffd0c8') : '#8fbf9a');
+  g.fillStyle = H('#3a3541'); g.beginPath(); g.roundRect(0.1 * u, -1.28 * u, 0.1 * u, 0.15 * u, 0.025 * u); g.fill();
+  g.strokeStyle = H('#3a3541'); g.lineWidth = Math.max(0.8, 0.02 * u); g.beginPath(); g.moveTo(0.17 * u, -1.28 * u); g.lineTo(0.2 * u, -1.55 * u); g.stroke();
+  oval(g, 0.2 * u, -1.56 * u, 0.025 * u, 0.025 * u, ledOn ? (Math.sin(t * 26) > 0 ? H('#ff7a6b') : H('#ffd0c8')) : H('#8fbf9a'));
   // neck + head
   g.fillStyle = SKIN; g.fillRect(-0.04 * u, -1.4 * u, 0.1 * u, 0.1 * u);
   g.save();
   const tilt = gest === 'shrug' ? Math.sin(win(gt, 0, 1) * 1.2) * 0.2 : gest === 'halt' ? -0.06 : panic * 0.1;
   g.translate(0.02 * u, -1.5 * u); g.rotate(tilt); g.translate(-0.02 * u, 1.5 * u);
   oval(g, 0.02 * u, -1.52 * u, 0.2 * u, 0.205 * u, SKIN); g.strokeStyle = alpha(INK, 0.45); g.lineWidth = Math.max(0.8, 0.025 * u); g.stroke();
-  oval(g, 0.12 * u, -1.46 * u, 0.04 * u, 0.025 * u, alpha('#e98d86', 0.55));                               // cheek
+  oval(g, 0.12 * u, -1.46 * u, 0.04 * u, 0.025 * u, alpha(H('#e98d86'), 0.55));                               // cheek
   // eyes
   const ex = 0.09 * u, ey = -1.55 * u;
   if (panic > 0.3) {
@@ -120,17 +120,17 @@ function drawOfficer(g, u, P) {
   }
   // mouth
   const my = -1.43 * u;
-  if (panic > 0.3) oval(g, 0.1 * u, my + 0.02 * u, 0.05 * u, 0.06 * u * (0.85 + 0.15 * Math.sin(t * 30)), '#7b3a3a');
-  else if (talk > 0.05) oval(g, 0.1 * u, my, 0.04 * u, (0.012 + Math.abs(Math.sin(t * 13)) * 0.032) * u, '#7b3a3a');
-  else if (amt > 0.3) oval(g, 0.1 * u, my, 0.035 * u, 0.028 * u, '#7b3a3a');
+  if (panic > 0.3) oval(g, 0.1 * u, my + 0.02 * u, 0.05 * u, 0.06 * u * (0.85 + 0.15 * Math.sin(t * 30)), H('#7b3a3a'));
+  else if (talk > 0.05) oval(g, 0.1 * u, my, 0.04 * u, (0.012 + Math.abs(Math.sin(t * 13)) * 0.032) * u, H('#7b3a3a'));
+  else if (amt > 0.3) oval(g, 0.1 * u, my, 0.035 * u, 0.028 * u, H('#7b3a3a'));
   else { g.strokeStyle = alpha(INK, 0.7); g.lineWidth = Math.max(0.8, 0.02 * u); g.beginPath(); g.moveTo(0.07 * u, my); g.quadraticCurveTo(0.1 * u, my + 0.025 * u, 0.14 * u, my - 0.005 * u); g.stroke(); }
   // sweat drops when it gets close
-  if (panic > 0.3) { const k = (t * 2.4) % 1; oval(g, -0.17 * u - k * 0.05 * u, -1.6 * u + k * 0.25 * u, 0.025 * u, 0.04 * u, alpha('#a9d4ec', 1 - k)); }
+  if (panic > 0.3) { const k = (t * 2.4) % 1; oval(g, -0.17 * u - k * 0.05 * u, -1.6 * u + k * 0.25 * u, 0.025 * u, 0.04 * u, alpha(H('#a9d4ec'), 1 - k)); }
   // police cap: dome, band, visor and a gold badge; it jumps when she is startled
   g.save(); g.translate(0, -hatUp * u); g.rotate(hatUp * 0.25);
   g.fillStyle = NAVY2; g.beginPath(); g.ellipse(0.0, -1.64 * u, 0.235 * u, 0.2 * u, 0, Math.PI, TAU); g.lineTo(0.235 * u, -1.63 * u); g.lineTo(-0.235 * u, -1.63 * u); g.fill();
-  g.fillStyle = '#1f2f52'; g.fillRect(-0.235 * u, -1.67 * u, 0.47 * u, 0.06 * u);
-  oval(g, 0.19 * u, -1.62 * u, 0.2 * u, 0.04 * u, '#1b1a24', -0.05);                                      // the visor
+  g.fillStyle = H('#1f2f52'); g.fillRect(-0.235 * u, -1.67 * u, 0.47 * u, 0.06 * u);
+  oval(g, 0.19 * u, -1.62 * u, 0.2 * u, 0.04 * u, H('#1b1a24'), -0.05);                                      // the visor
   star(g, 0.13 * u, -1.71 * u, 0.05 * u, GOLD, 0, 5, 0.5);
   g.restore();
   g.restore();                                                                                                // head
@@ -140,7 +140,7 @@ function drawOfficer(g, u, P) {
   oval(g, hx, hy, 0.062 * u, 0.062 * u, SKIN);
   if (aim) {   // a compact pistol, drawn small and plain
     g.save(); g.translate(hx, hy); g.rotate(-0.04 - recoil * 0.3);
-    g.fillStyle = '#34303a'; g.beginPath(); g.roundRect(-0.02 * u, -0.05 * u, 0.3 * u, 0.09 * u, 0.02 * u); g.fill();
+    g.fillStyle = H('#34303a'); g.beginPath(); g.roundRect(-0.02 * u, -0.05 * u, 0.3 * u, 0.09 * u, 0.02 * u); g.fill();
     g.fillRect(0.0, 0.0, 0.07 * u, 0.13 * u);
     g.restore();
   }
@@ -153,14 +153,14 @@ function drawOfficer(g, u, P) {
 
 // ------------------------------------------------------------------ the horde
 const ZK = [
-  { tee: '#e0b457', pants: '#7b6a5c', hat: 'tuft', sz: 1.0 },
-  { tee: '#b9a5d6', pants: '#6a7396', hat: 'cone', sz: 1.06 },
-  { tee: '#e98d86', pants: '#6d6a78', hat: 'party', sz: 0.94 },
-  { tee: '#9ec7d9', pants: '#8f7f6a', hat: 'bun', sz: 1.0, slippers: true },
-  { tee: '#a7b88d', pants: '#5f5560', hat: 'bowler', sz: 1.1, tie: true },
-  { tee: '#d9a38c', pants: '#6a7a6a', hat: 'bald', sz: 0.92 },
-  { tee: '#c9c1a4', pants: '#7d6a7a', hat: 'tuft', sz: 1.03 },
-  { tee: '#b8d1a6', pants: '#8a7468', hat: 'bun', sz: 0.97 },
+  { tee: H('#e0b457'), pants: H('#7b6a5c'), hat: 'tuft', sz: 1.0 },
+  { tee: H('#b9a5d6'), pants: H('#6a7396'), hat: 'cone', sz: 1.06 },
+  { tee: H('#e98d86'), pants: H('#6d6a78'), hat: 'party', sz: 0.94 },
+  { tee: H('#9ec7d9'), pants: H('#8f7f6a'), hat: 'bun', sz: 1.0, slippers: true },
+  { tee: H('#a7b88d'), pants: H('#5f5560'), hat: 'bowler', sz: 1.1, tie: true },
+  { tee: H('#d9a38c'), pants: H('#6a7a6a'), hat: 'bald', sz: 0.92 },
+  { tee: H('#c9c1a4'), pants: H('#7d6a7a'), hat: 'tuft', sz: 1.03 },
+  { tee: H('#b8d1a6'), pants: H('#8a7468'), hat: 'bun', sz: 0.97 },
 ];
 function drawZombie(g, u, Z) {
   const { ph = 0, kind = 0, daze = 0, trip = 0, t = 0, hatOff = false } = Z;
@@ -175,9 +175,9 @@ function drawZombie(g, u, Z) {
   for (const far of [true, false]) {
     const a = far ? 0.28 + sh * 0.18 : sh * 0.5, b = far ? a - 0.1 : a - Math.max(0, Math.cos(ph)) * 0.5;
     const q = limb(g, far ? -0.03 * u : 0.03 * u, -0.72 * u, a, 0.38 * u, b, 0.36 * u, 0.15 * u, far ? shadeHex(K.pants) : K.pants);
-    if (K.slippers && !far) { oval(g, q[2] + 0.06 * u, q[3], 0.15 * u, 0.08 * u, '#f0b4c4'); oval(g, q[2] + 0.12 * u, q[3] - 0.1 * u, 0.04 * u, 0.1 * u, '#f0b4c4', -0.2); }
+    if (K.slippers && !far) { oval(g, q[2] + 0.06 * u, q[3], 0.15 * u, 0.08 * u, H('#f0b4c4')); oval(g, q[2] + 0.12 * u, q[3] - 0.1 * u, 0.04 * u, 0.1 * u, H('#f0b4c4'), -0.2); }
     else if (kind === 5 && !far) oval(g, q[2] + 0.04 * u, q[3], 0.1 * u, 0.05 * u, ZSKIN);            // a missing shoe
-    else oval(g, q[2] + 0.05 * u, q[3] - 0.01 * u, 0.12 * u, 0.06 * u, '#5a4a52');
+    else oval(g, q[2] + 0.05 * u, q[3] - 0.01 * u, 0.12 * u, 0.06 * u, H('#5a4a52'));
   }
   g.save(); g.translate(0, -0.72 * u); g.rotate(0.38 + sh * 0.05); g.translate(0, 0.72 * u);
   // far arm reaching forward
@@ -191,7 +191,7 @@ function drawZombie(g, u, Z) {
   g.fillStyle = K.tee; g.beginPath(); g.roundRect(-0.2 * u, -1.25 * u, 0.4 * u, 0.52 * u, 0.08 * u); g.fill();
   g.strokeStyle = alpha(INK, 0.4); g.lineWidth = Math.max(0.8, 0.025 * u); g.stroke();
   g.beginPath(); for (let i = 0; i <= 5; i++) g.lineTo(-0.2 * u + i * 0.08 * u, -0.73 * u + (i % 2 ? 0.1 : 0.02) * u); g.lineTo(0.2 * u, -0.75 * u); g.lineTo(-0.2 * u, -0.75 * u); g.fillStyle = K.tee; g.fill();
-  if (K.tie) poly(g, [[0.05 * u, -1.2 * u], [0.11 * u, -1.2 * u], [0.1 * u, -0.9 * u], [0.075 * u, -0.84 * u], [0.05 * u, -0.9 * u]], '#c1675d');
+  if (K.tie) poly(g, [[0.05 * u, -1.2 * u], [0.11 * u, -1.2 * u], [0.1 * u, -0.9 * u], [0.075 * u, -0.84 * u], [0.05 * u, -0.9 * u]], H('#c1675d'));
   g.fillStyle = alpha('#fff', 0.2); g.fillRect(-0.16 * u, -1.22 * u, 0.06 * u, 0.4 * u);
   // head: a little too big, lolling forward
   g.save(); g.translate(0.1 * u, -1.32 * u); g.rotate(0.28 + Math.sin(ph * 0.5) * 0.06);
@@ -209,30 +209,30 @@ function drawZombie(g, u, Z) {
   g.strokeStyle = alpha(INK, 0.75); g.lineWidth = Math.max(0.9, 0.025 * u);   // a wobbly, toothy grin
   g.beginPath(); g.moveTo(0.0, 0.11 * u); g.quadraticCurveTo(0.07 * u, 0.15 * u, 0.12 * u, 0.1 * u); g.quadraticCurveTo(0.15 * u, 0.12 * u, 0.17 * u, 0.09 * u); g.stroke();
   g.fillStyle = '#fff'; g.fillRect(0.045 * u, 0.115 * u, 0.026 * u, 0.04 * u); g.fillRect(0.1 * u, 0.1 * u, 0.026 * u, 0.04 * u);
-  g.strokeStyle = alpha('#f3e2c5', 0.95); g.lineWidth = Math.max(1, 0.035 * u); g.beginPath(); g.moveTo(-0.06 * u, -0.14 * u); g.lineTo(0.0 * u, -0.07 * u); g.moveTo(0.0 * u, -0.14 * u); g.lineTo(-0.06 * u, -0.07 * u); g.stroke();   // a plaster on the forehead
+  g.strokeStyle = alpha(H('#f3e2c5'), 0.95); g.lineWidth = Math.max(1, 0.035 * u); g.beginPath(); g.moveTo(-0.06 * u, -0.14 * u); g.lineTo(0.0 * u, -0.07 * u); g.moveTo(0.0 * u, -0.14 * u); g.lineTo(-0.06 * u, -0.07 * u); g.stroke();   // a plaster on the forehead
   g.restore();
   reach(false);
   g.restore();
-  if (daze > 0.05) { for (let i = 0; i < 3; i++) { const a = t * 5 + i * 2.1; star(g, Math.cos(a) * 0.3 * u + 0.1 * u, -1.75 * u + Math.sin(a) * 0.07 * u, 0.06 * u, '#ffe27a', a, 4, 0.4); } }
+  if (daze > 0.05) { for (let i = 0; i < 3; i++) { const a = t * 5 + i * 2.1; star(g, Math.cos(a) * 0.3 * u + 0.1 * u, -1.75 * u + Math.sin(a) * 0.07 * u, 0.06 * u, H('#ffe27a'), a, 4, 0.4); } }
   g.restore();
 }
 const shadeHex = (hex) => { const n = parseInt(hex.slice(1), 16); const c = (v) => Math.max(0, Math.round(v * 0.82)).toString(16).padStart(2, '0'); return '#' + c((n >> 16) & 255) + c((n >> 8) & 255) + c(n & 255); };
 function drawZHat(g, u, kind) {
   if (kind === 'cone') {
-    poly(g, [[-0.13 * u, -0.17 * u], [0.12 * u, -0.17 * u], [0.04 * u, -0.5 * u], [-0.05 * u, -0.5 * u]], '#f08a4b');
-    poly(g, [[-0.09 * u, -0.3 * u], [0.095 * u, -0.3 * u], [0.075 * u, -0.38 * u], [-0.07 * u, -0.38 * u]], '#fff5dc');
-    oval(g, -0.01 * u, -0.17 * u, 0.17 * u, 0.03 * u, '#d9753d');
+    poly(g, [[-0.13 * u, -0.17 * u], [0.12 * u, -0.17 * u], [0.04 * u, -0.5 * u], [-0.05 * u, -0.5 * u]], H('#f08a4b'));
+    poly(g, [[-0.09 * u, -0.3 * u], [0.095 * u, -0.3 * u], [0.075 * u, -0.38 * u], [-0.07 * u, -0.38 * u]], H('#fff5dc'));
+    oval(g, -0.01 * u, -0.17 * u, 0.17 * u, 0.03 * u, H('#d9753d'));
   } else if (kind === 'party') {
-    poly(g, [[-0.1 * u, -0.17 * u], [0.12 * u, -0.17 * u], [0.01 * u, -0.5 * u]], '#7ec3d9');
-    poly(g, [[-0.05 * u, -0.32 * u], [0.075 * u, -0.32 * u], [0.065 * u, -0.38 * u], [-0.03 * u, -0.38 * u]], '#fff5dc');
-    oval(g, 0.01 * u, -0.52 * u, 0.05 * u, 0.05 * u, '#f2c75a');
+    poly(g, [[-0.1 * u, -0.17 * u], [0.12 * u, -0.17 * u], [0.01 * u, -0.5 * u]], H('#7ec3d9'));
+    poly(g, [[-0.05 * u, -0.32 * u], [0.075 * u, -0.32 * u], [0.065 * u, -0.38 * u], [-0.03 * u, -0.38 * u]], H('#fff5dc'));
+    oval(g, 0.01 * u, -0.52 * u, 0.05 * u, 0.05 * u, H('#f2c75a'));
   } else if (kind === 'bowler') {
-    oval(g, 0.0, -0.17 * u, 0.25 * u, 0.04 * u, '#3b3340');
-    g.fillStyle = '#4a4050'; g.beginPath(); g.ellipse(0.0, -0.18 * u, 0.15 * u, 0.15 * u, 0, Math.PI, TAU); g.fill();
+    oval(g, 0.0, -0.17 * u, 0.25 * u, 0.04 * u, H('#3b3340'));
+    g.fillStyle = H('#4a4050'); g.beginPath(); g.ellipse(0.0, -0.18 * u, 0.15 * u, 0.15 * u, 0, Math.PI, TAU); g.fill();
   } else if (kind === 'bun') {
-    oval(g, -0.06 * u, -0.3 * u, 0.1 * u, 0.1 * u, '#8a6a7a'); oval(g, -0.04 * u, -0.17 * u, 0.2 * u, 0.06 * u, '#8a6a7a');
+    oval(g, -0.06 * u, -0.3 * u, 0.1 * u, 0.1 * u, H('#8a6a7a')); oval(g, -0.04 * u, -0.17 * u, 0.2 * u, 0.06 * u, H('#8a6a7a'));
   } else if (kind === 'tuft') {
-    g.fillStyle = '#6a5a48'; g.beginPath(); g.moveTo(-0.12 * u, -0.17 * u); g.lineTo(-0.13 * u, -0.34 * u); g.lineTo(-0.04 * u, -0.24 * u); g.lineTo(0.02 * u, -0.4 * u); g.lineTo(0.07 * u, -0.24 * u); g.lineTo(0.16 * u, -0.3 * u); g.lineTo(0.14 * u, -0.15 * u); g.closePath(); g.fill();
+    g.fillStyle = H('#6a5a48'); g.beginPath(); g.moveTo(-0.12 * u, -0.17 * u); g.lineTo(-0.13 * u, -0.34 * u); g.lineTo(-0.04 * u, -0.24 * u); g.lineTo(0.02 * u, -0.4 * u); g.lineTo(0.07 * u, -0.24 * u); g.lineTo(0.16 * u, -0.3 * u); g.lineTo(0.14 * u, -0.15 * u); g.closePath(); g.fill();
   }
 }
 
@@ -319,19 +319,19 @@ export function renderLastPatrol(g, flow, hover, layer, K) {
       const d = a - T.shots[s];
       if (d > 0 && d < 0.09) {
         const mx = ox - 0.9 * u, my = oy - 1.05 * u + recoil * 0.1 * u;
-        star(g, mx, my, u * (0.34 - d * 1.5), '#fff2b8', d * 20, 7, 0.45);
-        star(g, mx, my, u * (0.18 - d * 0.8), '#ffffff', 0, 6, 0.5);
+        star(g, mx, my, u * (0.34 - d * 1.5), H('#fff2b8'), d * 20, 7, 0.45);
+        star(g, mx, my, u * (0.18 - d * 0.8), H('#ffffff'), 0, 6, 0.5);
         if (spent('shot' + s)) { sfx('pop'); }
         const zt = zs.find((z) => z.i === s);
-        if (zt) { g.strokeStyle = alpha('#fff6c8', 1 - d * 9); g.lineWidth = Math.max(1.4, u * 0.05); g.beginPath(); g.moveTo(mx - u * 0.3, my); g.lineTo(lerp(mx - u * 0.3, zt.x + u * 0.3, clamp(d * 14)), lerp(my, zt.y - u * 1.1, clamp(d * 14))); g.stroke(); }
+        if (zt) { g.strokeStyle = alpha(H('#fff6c8'), 1 - d * 9); g.lineWidth = Math.max(1.4, u * 0.05); g.beginPath(); g.moveTo(mx - u * 0.3, my); g.lineTo(lerp(mx - u * 0.3, zt.x + u * 0.3, clamp(d * 14)), lerp(my, zt.y - u * 1.1, clamp(d * 14))); g.stroke(); }
       }
       const h = T.shots[s] + 0.12, e = a - h;
       if (e > 0 && e < 0.55) {   // the comic hit: a starburst and a little word
         const zt = zs.find((z) => z.i === s);
         if (zt) {
           const k = e / 0.55;
-          star(g, zt.x + u * 0.25, zt.y - u * 1.3, u * (0.3 + k * 0.5), alpha('#ffe27a', 1 - k), e * 3, 9, 0.5);
-          comicWord(g, ['POP!', 'BOP!', 'POOF!'][s], zt.x + u * 0.3, zt.y - u * (1.9 + k * 0.4), u * 0.5, '#fff6d8', 1 - k * k, -0.15 + s * 0.15);
+          star(g, zt.x + u * 0.25, zt.y - u * 1.3, u * (0.3 + k * 0.5), alpha(H('#ffe27a'), 1 - k), e * 3, 9, 0.5);
+          comicWord(g, ['POP!', 'BOP!', 'POOF!'][s], zt.x + u * 0.3, zt.y - u * (1.9 + k * 0.4), u * 0.5, H('#fff6d8'), 1 - k * k, -0.15 + s * 0.15);
           if (s === 2) { const f = clamp(e / 0.55); g.save(); g.translate(zt.x + u * 0.1 + f * u * 0.6, zt.y - u * (1.5 + Math.sin(f * Math.PI) * 1.6)); g.rotate(f * 9); drawZHat(g, u * 0.8, 'party'); g.restore(); }
         }
       }
@@ -339,15 +339,15 @@ export function renderLastPatrol(g, flow, hover, layer, K) {
     // the dust of her skid
     if (a > T.enter && a < T.skid + 0.4) {
       const k = win(a, T.enter, T.skid + 0.4);
-      for (let i = 0; i < 6; i++) { const px = ox - u * (0.4 + i * 0.28) * (0.4 + k), py = oy - u * (0.05 + i * 0.07) * (0.5 + k); oval(g, px, py, u * (0.12 + i * 0.03) * (1 + k), u * 0.08 * (1 + k), alpha('#f4e8d2', 0.6 * (1 - k))); }
+      for (let i = 0; i < 6; i++) { const px = ox - u * (0.4 + i * 0.28) * (0.4 + k), py = oy - u * (0.05 + i * 0.07) * (0.5 + k); oval(g, px, py, u * (0.12 + i * 0.03) * (1 + k), u * 0.08 * (1 + k), alpha(H('#f4e8d2'), 0.6 * (1 - k))); }
     }
     // the radio: crackle, a waveform and Dispatch's message
-    if (a > T.radio && a < T.radio + 0.7) comicWord(g, 'KZZT!', ox + u * 0.7, oy - u * 2.15, u * 0.4, '#d9f0d0', 1 - win(a, T.radio + 0.3, T.radio + 0.7), 0.1);
+    if (a > T.radio && a < T.radio + 0.7) comicWord(g, 'KZZT!', ox + u * 0.7, oy - u * 2.15, u * 0.4, H('#d9f0d0'), 1 - win(a, T.radio + 0.3, T.radio + 0.7), 0.1);
     if (a > T.radio && spent('radio')) sfx('cameo');
     const mA = Math.min(win(a, T.radioMsg[0], T.radioMsg[0] + 0.3), 1 - win(a, T.radioMsg[1] - 0.3, T.radioMsg[1]));
     if (mA > 0.03) radioBubble(g, ox + u * 1.1, oy - u * 2.7, tr('eg.lastPatrol.radio'), mA, a);
     // the double-take
-    if (a > T.double && a < T.run) { const k = win(a, T.double, T.double + 0.4); comicWord(g, '!!', ox + u * 0.1, oy - u * (2.5 + 0.2 * Math.sin(a * 20)), u * 0.7 * (0.6 + 0.4 * k), '#ffd36a', 1 - win(a, T.scream[1] - 0.5, T.scream[1]), 0.08); }
+    if (a > T.double && a < T.run) { const k = win(a, T.double, T.double + 0.4); comicWord(g, '!!', ox + u * 0.1, oy - u * (2.5 + 0.2 * Math.sin(a * 20)), u * 0.7 * (0.6 + 0.4 * k), H('#ffd36a'), 1 - win(a, T.scream[1] - 0.5, T.scream[1]), 0.08); }
     return null;
   }
 
@@ -390,7 +390,7 @@ function radioBubble(g, x, y, text, a, t) {
   g.strokeStyle = 'rgba(70, 120, 90, 0.9)'; g.lineWidth = 1.2; g.beginPath();
   for (let i = 0; i <= 8; i++) { const yy = ly + h / 2 + Math.sin(t * 22 + i * 1.7) * (i % 2 ? 4 : 2) * (0.6 + 0.4 * Math.sin(t * 5)); i ? g.lineTo(lx + 8 + i * 2, yy) : g.moveTo(lx + 8, yy); }
   g.stroke();
-  g.fillStyle = '#35503f'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillStyle = H('#35503f'); g.textAlign = 'left'; g.textBaseline = 'middle';
   lines.forEach((l, i) => g.fillText(l, lx + 28, ly + 12 + i * 14));
   g.restore();
 }

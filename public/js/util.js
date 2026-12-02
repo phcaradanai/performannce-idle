@@ -54,6 +54,21 @@ export function mixHex(c1, c2, t) {
   const h = (v) => Math.round(v).toString(16).padStart(2, '0');
   return '#' + h(lerp(A[0], B[0], t)) + h(lerp(A[1], B[1], t)) + h(lerp(A[2], B[2], t));
 }
+// Art Bible, "one light": art drawn from fixed hex values (visitors, mobs, companions, eggs) borrows the active palette's
+// key light and shadow hue, keeping its own value structure, so it never looks pasted onto the world.
+const harmCache = new Map();
+let harmGen = -1;
+export function H(c, t = 0.11) {
+  if (harmGen !== themeGen) { harmCache.clear(); harmGen = themeGen; }
+  const k = c + t;
+  let v = harmCache.get(k);
+  if (v === undefined) {
+    const [r, g, b] = hexToRgb(c), lum = clamp((0.3 * r + 0.55 * g + 0.15 * b) / 255 * 1.1, 0, 1);
+    v = mixHex(c, mixHex(theme.shadeCol, theme.key, lum), t * (theme.chroma || 1));
+    harmCache.set(k, v);
+  }
+  return v;
+}
 // ---------- OKLab: colour relationships are judged where the eye does ----------
 const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const unlin = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
