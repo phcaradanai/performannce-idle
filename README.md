@@ -336,11 +336,16 @@ Residents notice each other (`public/js/social.js`): idle townsfolk turn toward 
 over to see, grazing animals lift their heads when someone walks by, neighbours who meet stop to chat, the pasture notices
 a pet, and a visitor's keepsake glows when they come back. It only nudges facing, pauses and bubbles that already exist.
 
-**A quiet interface.** The HUD is two slim pills and five small buttons that rest at reduced opacity; notices are compact
-and gather in the foreground corner (never over the skyline); at most three thought bubbles show at once, newest first
-and nudged apart (the visitor's is kept). **H** (or the eye button) switches on *Scenic view*: the HUD fades away until the
-pointer visits the eye at the top edge, only urgent notices appear, and one bubble at a time floats. It is a display
-preference kept in the browser (`public/js/scenic.js`), never in the save.
+**A quiet interface, in three display modes.** **H** (or the eye button) cycles them: *Quiet* (the default) keeps only a
+resource strip at the top left and a small icon cluster at the top right; the realm line appears only while the core is hurt
+or something is being built, and the smite button only while there is something to smite. Offers ("look closer at this
+visitor") and rare sightings are tiny badges on the right edge that unfold when visited, never boxes over the scenery;
+notices are compact and rest in the lower-right corner; a running expedition is a small pill (pulse and time left) on the
+lower-left edge that opens the split view when clicked; and only one thought bubble shows at a time, ambient chatter
+waiting a long pause between lines while replies to the player and visitors are always heard. *Scenic* fades the interface
+away until the pointer visits the top edge and keeps only urgent notices and a faint star. *Full* is the management view:
+the realm line, fuller notices, and every offer with its explanation. It is a display preference kept in the browser
+(`public/js/scenic.js`, key `cd-ui`), never in the save.
 
 ## Long-term play
 

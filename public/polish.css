@@ -84,14 +84,11 @@ body.v #toasts { left: 50%; top: auto; bottom: calc(54px + var(--pane-b, 0px)); 
 #wonderRibbon:hover { background: #654f62; }
 body:not(.v) #wonderRibbon { max-width: 24%; }
 body:not(.v) #wonderRibbon[data-lane="ground"] { left: auto; right: 9px; bottom: auto; top: 52px; }
-body:not(.v) #stage:has(#wonderRibbon:not([hidden])) #toasts { max-width: min(46%, 420px); }
 body.v #wonderRibbon { top: 108px; bottom: auto; left: 50%; transform: translateX(-50%); }
 body.v #wonderRibbon[data-lane="sky"] { top: auto; bottom: calc(48px + var(--pane-b, 0px)); }
 @container (max-width: 465px) {
   body:not(.v) #wonderRibbon { max-width: 45%; }
   body:not(.v) #wonderRibbon[data-lane="ground"] { top: 62px; }
-  body:not(.v) #stage:has(#wonderRibbon:not([hidden])) #toasts { left: auto; right: 9px; transform: none; }
-  body:not(.v) #stage:has(#wonderRibbon[data-lane="ground"]:not([hidden])) #toasts { left: 9px; right: auto; }
 }
 #wonderRibbon.rare {
   border-color: #f3cd83; background: #59404d;
@@ -452,14 +449,11 @@ body.v #focusBar { left: 50%; top: auto; bottom: calc(12px + var(--pane-b, 0px))
 #focusBar button:hover { background: rgba(255,255,255,0.95); }
 #focusBar button.on { background: var(--on); border-color: var(--on-rim); font-weight: 600; }
 #focusBar button.fb-close { background: color-mix(in srgb, var(--p-sage) 22%, #fff); border-color: color-mix(in srgb, var(--p-sage) 60%, var(--p-ink)); font-weight: 600; }
-body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts,
-body:not(.v) #stage:has(#focusChip:not([hidden])) #toasts { left: auto; right: calc(12px + var(--pane-r, 0px)); transform: none; top: auto; bottom: 56px; max-height: 28%; z-index: 25; }
+body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts { left: auto; right: calc(12px + var(--pane-r, 0px)); transform: none; top: auto; bottom: 56px; max-height: 28%; z-index: 25; }
 @media (max-height: 240px) {
-  body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts,
-  body:not(.v) #stage:has(#focusChip:not([hidden])) #toasts { bottom: 8px; }
+  body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts { bottom: 8px; }
 }
 body.v #stage:has(#focusBar:not([hidden])) #toasts { top: 112px; bottom: auto; max-height: 24%; z-index: 25; }
-body.v #stage:has(#focusChip:not([hidden])) #toasts { bottom: calc(64px + var(--pane-b, 0px)); max-height: 24%; z-index: 25; }
 #focusBar .fb-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--p-gold); margin-left: 5px; vertical-align: middle; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 html[lang="th"] #focusBar button, html[lang="th"] #focusBar .fb-desc { line-height: 1.38; }
 /* many places: the pills scroll in one tidy row instead of wrapping into a tall block (works at ~300px too) */
@@ -658,8 +652,90 @@ body.scenic #hud:has(:focus-visible) .pill, body.scenic #hud:has(:focus-visible)
 body.scenic #hud:hover .pill, body.scenic #hud:hover .ibtn { opacity: 1; }
 body.scenic #hud #smiteChip.away { opacity: 0; }
 body.scenic .toast:not(.danger):not(.elite) { display: none; }
-body.scenic #wonderRibbon { display: none; }
-body.scenic #focusChip { opacity: .85; }
 /* notices rest in the quiet foreground corner instead of over the sky and the skyline */
 body:not(.v) #toasts { top: auto; bottom: 10px; left: auto; right: calc(10px + var(--pane-r, 0px)); transform: none; align-items: flex-end; max-height: 40%; max-width: min(46%, 340px); }
 body.v #toasts { align-items: center; }
+
+/* ---------- the edge rail: offers and sightings are small badges on the right edge, never boxes over the view ---------- */
+#rail {
+  position: absolute; z-index: 22; top: 36px; right: calc(8px + var(--pane-r, 0px));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  max-width: calc(100% - var(--pane-r, 0px) - 16px); pointer-events: none;
+}
+#rail > :not([hidden]) { pointer-events: auto; }
+#rail #focusChip, #rail #wonderRibbon {
+  position: static; transform: none; inset: auto; max-width: 100%; min-height: 24px; box-sizing: border-box;
+  border: 1px solid var(--rim); border-radius: 999px; background: var(--glass); color: var(--ink);
+  box-shadow: 0 1px 5px rgba(70, 55, 79, 0.12); animation: railIn .45s cubic-bezier(.2, .8, .2, 1) both;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: background .2s, box-shadow .2s;
+}
+#rail #focusChip[hidden], #rail #wonderRibbon[hidden] { display: none; }
+@keyframes railIn { from { opacity: 0; transform: translateX(6px); } }
+@keyframes railPing { 0% { transform: scale(.55); opacity: .85; } 100% { transform: scale(1.9); opacity: 0; } }
+/* a look-closer offer: a gold star that pings softly, and unfolds into its words when visited */
+#rail #focusChip { display: flex; align-items: center; padding: 0; gap: 0; overflow: hidden; }
+#rail #focusChip .fc-go {
+  display: flex; align-items: center; min-width: 0; height: 22px; padding: 0; border: 0; background: none; border-radius: 999px;
+  color: inherit; font: inherit; font-size: 11px; cursor: pointer;
+}
+#rail #focusChip .fc-star { position: relative; flex: none; width: 22px; text-align: center; line-height: 22px; font-size: 12px; animation: none; }
+#rail #focusChip .fc-star::after {
+  content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1.5px solid var(--p-gold); opacity: 0;
+  animation: railPing 1.7s ease-out 3;
+}
+#rail #focusChip .fc-txt, #rail #focusChip .fc-look, #rail #focusChip .fc-no { display: none; }
+#rail #focusChip .fc-txt b { display: block; max-width: 190px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rail #focusChip .fc-txt small { display: none; }
+#rail #focusChip .fc-look { font-style: normal; font-weight: 600; margin: 0 8px 0 7px; color: var(--ink2); }
+#rail #focusChip .fc-no { flex: none; width: 20px; height: 22px; padding: 0; margin-right: 2px; border: 0; background: none; opacity: .6; font-size: 13px; }
+#rail #focusChip:hover, #rail #focusChip:focus-within { background: var(--glass-strong, rgba(251, 244, 232, 0.94)); box-shadow: 0 1px 8px rgba(70, 55, 79, 0.18); }
+#rail #focusChip:hover .fc-txt, #rail #focusChip:focus-within .fc-txt { display: block; padding-left: 1px; }
+#rail #focusChip:hover .fc-look, #rail #focusChip:focus-within .fc-look,
+#rail #focusChip:hover .fc-no, #rail #focusChip:focus-within .fc-no { display: block; }
+/* a sighting: a single line with its name; the lane and what it was open only on a visit (or in the full view) */
+#rail #wonderRibbon { display: flex; align-items: center; gap: 5px; padding: 1px 10px 1px 6px; font-size: 11px; line-height: 1.3; text-align: left; width: max-content; }
+#rail #wonderRibbon .wonder-copy { min-width: 0; }
+#rail #wonderRibbon strong { display: block; max-width: 180px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rail #wonderRibbon small { display: none; color: var(--ink2); font-size: 10px; }
+#rail #wonderRibbon #wonderSymbol { color: var(--p-gold); font-size: 12px; }
+#rail #wonderRibbon.rare { border-color: color-mix(in srgb, var(--p-gold) 75%, var(--p-ink)); box-shadow: 0 0 9px rgba(233, 183, 108, 0.45), 0 1px 5px rgba(70, 55, 79, 0.12); }
+#rail #wonderRibbon:hover { background: var(--glass-strong, rgba(251, 244, 232, 0.94)); }
+#rail #wonderRibbon:not(.rare) { padding: 1px 6px; }
+#rail #wonderRibbon:not(.rare) strong { display: none; }
+#rail #wonderRibbon:not(.rare):hover { padding: 1px 10px 1px 6px; }
+#rail #wonderRibbon:not(.rare):hover strong { display: block; }
+#rail #wonderRibbon:hover small:not([hidden]) { display: block; }
+@media (prefers-reduced-motion: reduce) { #rail #focusChip, #rail #wonderRibbon, #rail #focusChip .fc-star::after { animation: none; } }
+html[lang="th"] #rail #focusChip .fc-go, html[lang="th"] #rail #wonderRibbon { line-height: 1.4; }
+
+/* ---------- display modes ---------- */
+/* quiet (the default): the realm line only appears when the core is hurt or a build is under way */
+body:not(.ui-full) #realmPill:not(:has(.meter:not([hidden]))) { display: none; }
+body:not(.ui-full) #realmPill #rankChip, body:not(.ui-full) #realmPill .sep, body:not(.ui-full) #realmPill #waveChip { display: none; }
+body:not(.ui-full) #hud #smiteChip.away { display: none; }   /* the smite button only takes room while there is something to smite */
+@container (min-width: 300px) {   /* the quiet strip and the icons share one row in a tall dock, when they fit */
+  body.v:not(.ui-full) #hud { flex-direction: row; align-items: center; gap: 4px; }
+  body.v:not(.ui-full) #hud .grp { align-self: center; margin-left: auto; }
+}
+@container (max-width: 340px) {   /* a narrow dock keeps the strip and the icons on one line, even with the smite button out */
+  #hud .ibtn { width: 24px; height: 24px; }
+  #hud .grp { gap: 3px; }
+}
+body:not(.ui-full) .toast:not(.win) small { display: none; }
+body:not(.ui-full):not(.v) #toasts { max-width: min(46%, 250px); }
+body:not(.ui-full) .toast { font-size: 11px; padding: 2px 9px; opacity: .93; }
+body:not(.ui-full) .toast.moment, body:not(.ui-full) .toast.elite { font-size: 11.5px; }
+/* scenic: the rail keeps only a faint star; sightings and small notices are left to the picture itself */
+body.scenic #rail #wonderRibbon { display: none; }
+body.scenic #rail #focusChip { opacity: .5; transition: opacity .4s; }
+body.scenic #rail #focusChip:hover, body.scenic #rail #focusChip:focus-within { opacity: 1; }
+/* full: management view, every explanation shown */
+body.ui-full #rail #focusChip .fc-txt, body.ui-full #rail #focusChip .fc-look, body.ui-full #rail #focusChip .fc-no { display: block; }
+body.ui-full #rail #focusChip .fc-txt small { display: block; }
+body.ui-full #rail #focusChip .fc-txt { padding-left: 1px; line-height: 1.25; }
+body.ui-full #rail #wonderRibbon small:not([hidden]) { display: block; }
+body.ui-full #rail #wonderRibbon:not(.rare) strong { display: block; }
+body.ui-full #rail #wonderRibbon:not(.rare) { padding: 1px 10px 1px 6px; }
+@container (max-width: 465px) { body.ui-full:not(.v) #rail { top: 64px; } }
+#scenicBtn[data-mode="full"] svg { stroke-width: 1.7; }
+#scenicBtn[data-mode="scenic"] { color: var(--p-gold); }

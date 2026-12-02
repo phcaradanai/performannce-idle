@@ -73,7 +73,7 @@ function seeEvent(key, toastTitleKey, toastSubKey, offer = false) {
   }
   const pool = tl(key);
   const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');
-  if (pool.length && folk.length) say(pick(folk), pick(pool));
+  if (pool.length && folk.length) say(pick(folk), pick(pool), 3.2, true);
 }
 
 // ------------------------------------------------------------------ Scheduler

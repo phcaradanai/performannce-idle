@@ -1697,13 +1697,13 @@ function drawTexts(ctx) {
     ctx.beginPath(); ctx.arc(q[0] + ctx.measureText(tx.text).width / 2 + fs * 0.45, q[1] - fs * 0.33, fs * 0.28, 0, TAU); ctx.fill();
   }
 }
-// Thought bubbles are a murmur, not a crowd: only the newest few are shown (one in scenic view), a bubble that would sit
+// Thought bubbles are a murmur, not a crowd: only one is shown at a time (two in the full view), a bubble that would sit
 // on another is nudged up out of the way or skipped, and they are drawn soft so the scenery stays readable beneath.
 function drawBubbles(ctx) {
-  const fs = Math.round(clamp(cam.ks * 0.56, 9.5, 12.5));
+  const fs = Math.round(clamp(cam.ks * 0.52, 9.5, 11.5));
   ctx.font = `600 ${fs}px "Segoe UI", "Leelawadee UI", system-ui, sans-serif`;
   ctx.textAlign = 'center';
-  const cap = scenic.on ? 1 : cam.W < 330 ? 2 : 3;
+  const cap = scenic.mode === 'full' && cam.W >= 330 ? 2 : 1;   // one at a time, so the view is never papered with speech
   const seen = live.bubbles.filter((b) => b.who.visible !== false && onScreenX(b.who.x)).sort((a, b) => (b.pri || 0) - (a.pri || 0) || a.t - b.t).slice(0, cap);
   const placed = [];
   for (const b of seen) {
@@ -1711,8 +1711,8 @@ function drawBubbles(ctx) {
     const raw = P(v.x, v.z, (v.h || 1) * 1.9);
     const q = sceneToScreen(raw[0], raw[1]);
     const u = b.t / b.life;
-    const a = Math.min(1, b.t * 4, (1 - u) * 4) * 0.92;
-    const maxW = Math.min(190, cam.W - 24);
+    const a = Math.min(1, b.t * 3, (1 - u) * 3) * 0.86;
+    const maxW = Math.min(150, cam.W - 24);
     if (maxW < 24) continue;
     const lines = Gs.wrap(ctx, b.text, maxW);
     if (!lines.length) continue;

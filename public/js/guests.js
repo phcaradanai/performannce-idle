@@ -731,7 +731,7 @@ function start(e) {
   if (keepShown(e.k)) setTimeout(() => { if (V.cur === v) pingKeepsake(KEEPS[e.k], { dur: 3.4, kind: 'locate', burstNow: false }); }, 1400);
   const folk = live.villagers.filter((p) => p.visible && p.role === 'townsfolk');
   const lines = tl('gv.' + e.k);
-  if (folk.length && lines.length) setTimeout(() => say(pick(folk), pick(lines)), 2500);
+  if (folk.length && lines.length) setTimeout(() => say(pick(folk), pick(lines), 3.2, true), 2500);
 }
 // the market road must be clear of the caravan
 const roadFree = () => !lifeDebug.M.caravan;
@@ -1262,7 +1262,7 @@ export function updateGlass(dt, spectacle = false) {
       const q = P(v.x, v.z, 1), d = Math.hypot(q[0] - G.ptr.x, q[1] - G.ptr.y);
       if (d < 140) { v.facing = G.ptr.x > q[0] ? 1 : -1; if (d < best) { best = d; near = v; } }
     }
-    if (near && now - G.ptr.since > 3500 && now > G.noticeAt) { G.noticeAt = now + 12 * 60000; say(near, pick(tl('gl.notice'))); }
+    if (near && now - G.ptr.since > 3500 && now > G.noticeAt) { G.noticeAt = now + 12 * 60000; say(near, pick(tl('gl.notice')), 3.2, true); }
   }
 }
 

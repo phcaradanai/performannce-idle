@@ -5,6 +5,7 @@ import { wavePool, MOB_BASE, packDef, recordKill } from './rifts.js';
 import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
 import { t as tr, tl } from './i18n.js';
+import { scenic } from './scenic.js';
 import './evolution-text.js';
 import { note, culprit, KIND_RES } from './insight.js';
 import { cam, onScreenX, topShoreZ } from './cam.js';
@@ -577,9 +578,19 @@ export function toast(text, kind = 'info', sub = '', action = null) {
   live.toasts.push({ text, kind, sub, action: fn, t: 0, life: kind === 'elite' ? 6 : fn ? 4.8 : kind === 'info' || kind === 'moment' ? 2.8 : 3.2 });
   if (live.toasts.length > 4) live.toasts.shift();
 }
-export function say(v, text, life = 3.6) {
-  live.bubbles = live.bubbles.filter((b) => b.who !== v);
-  live.bubbles.push({ who: v, text, t: 0, life });
+// Speech is rare. Ambient chatter waits for the last bubble to finish and for a pause (longer in the quiet and scenic views);
+// a reply to the player, a visitor or a happening passes `force` and is always heard.
+let lastSayAt = 0;
+export function say(v, text, life = 3.6, force = false) {
+  const now = performance.now();
+  if (!force) {
+    const gap = scenic.mode === 'full' ? 6000 : scenic.mode === 'scenic' ? 24000 : 14000;
+    if (now - lastSayAt < gap || live.bubbles.some((b) => b.t < b.life)) return;
+    life = Math.min(life, 3.2);
+  }
+  lastSayAt = now;
+  live.bubbles = force ? live.bubbles.filter((b) => b.who !== v) : [];
+  live.bubbles.push({ who: v, text, t: 0, life, pri: force ? 1 : 0 });
   if (live.bubbles.length > 8) live.bubbles.splice(0, live.bubbles.length - 8);   // old murmurs are not worth keeping
 }
 export function burst(x, z, y, n, type, col) {

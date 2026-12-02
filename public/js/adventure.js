@@ -9,6 +9,7 @@ import { ridge, drawBiomeProps, drawRoadside } from './adv-scenery.js';
 import { drawPaneClouds } from './sky.js';
 import { directCamera, project, acting, drawBars } from './adv-cine.js';
 import { atm } from './atmos.js';
+import { scenic } from './scenic.js';
 import { equipped } from './cosmetics.js';
 import { drawCompanion } from './living.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU, H as harm } from './util.js';
@@ -133,8 +134,9 @@ export function collectAdventure({ hit }) {
     return;
   }
 
-  if (document.body.classList.contains('idle')) return;
-  const w = Math.min(164, W - 16), h = 24, x = top ? Math.max(8, W - w - 8) : W - w - 10, y = top ? H - h - 34 : H - h - 8;
+  if (document.body.classList.contains('idle') || scenic.on) return;
+  // collapsed: a tiny pill on the lower-left edge (the notices keep the right), just a pulse and the time left; its tooltip says the rest
+  const w = Math.min(54, W - 16), h = 20, x = 8, y = top ? H - h - 34 : H - h - 8;
   ADV.rect = { x, y, w, h, badge: true };
   hit(x, y, x + w, y + h, 'adventure', 'open', tr('adv.watch'));
 }
@@ -148,11 +150,11 @@ export function drawAdventure(ctx, t) {
   const R = ADV.rect, e = S.exp;
   if (!R || !e || !R.badge) return;
   ctx.textAlign = 'left';
-  ctx.fillStyle = alpha(PAL.cream, 0.95); ctx.beginPath(); ctx.roundRect(R.x, R.y, R.w, R.h, R.h / 2); ctx.fill();
-  ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.arc(R.x + 12, R.y + R.h / 2, 4 + Math.sin(t * 2) * 0.6, 0, TAU); ctx.fill();
-  ctx.fillStyle = PAL.ink; ctx.font = '600 11px "Segoe UI", "Leelawadee UI", sans-serif'; ctx.textBaseline = 'middle';
-  ctx.fillText(tr('adv.badge', { t: mmss(e) }), R.x + 22, R.y + R.h / 2 + 0.5, R.w - 30);
+  ctx.fillStyle = alpha(PAL.cream, 0.78); ctx.beginPath(); ctx.roundRect(R.x, R.y, R.w, R.h, R.h / 2); ctx.fill();
+  ctx.strokeStyle = alpha(PAL.ink, 0.14); ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.arc(R.x + 10, R.y + R.h / 2, 3.2 + Math.sin(t * 2) * 0.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(PAL.ink, 0.85); ctx.font = '600 10px "Segoe UI", "Leelawadee UI", sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText(mmss(e), R.x + 18, R.y + R.h / 2 + 0.5, R.w - 22);
   ctx.textBaseline = 'alphabetic';
 }
 

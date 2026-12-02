@@ -271,7 +271,7 @@ export function openFor(x, y, h) {
   if (k === 'statue') { openCard(x, y, `<h3>${h.label}</h3>${sub(tr('kd.' + KEEPS[ref]))}`); return; }
   if (k === 'villager' || k === 'guard') {
     const v = ref;
-    say(v, chatterFor(v));
+    say(v, chatterFor(v), 3.6, true);
     if (v.job) {
       // a working citizen: their trade, the app they stand for and a way to open their file
       const g = roster.byKey.get(v.job.key), live_ = g && !g.sim && roster.live;
@@ -1285,8 +1285,11 @@ function syncFocusChip(on) {
   const sg = currentSuggestion();
   chip.hidden = !sg || on;      // while looking closely the offer lives inside the bar instead
   if (chip.hidden) return;
-  chip.innerHTML = `<span class="fc-star">✦</span><span class="fc-txt"><b>${esc(sg.label)}</b>${sg.sub ? `<small>${esc(sg.sub)}</small>` : ''}</span>
-    <button data-fc="go" title="${esc(tr('focus.look.tip'))}">${tr('focus.look')}</button><button data-fc="no" class="fc-no" aria-label="${esc(tr('focus.later'))}" title="${esc(tr('focus.later'))}">×</button>`;
+  // a small star at the edge; the offer and its Look button unfold only when the pointer or keyboard visits it
+  const key = sg.label + '|' + (sg.sub || '');
+  if (chip.dataset.key === key) return;
+  chip.dataset.key = key;
+  chip.innerHTML = `<button data-fc="go" class="fc-go" title="${esc(sg.label + (sg.sub ? ' · ' + sg.sub : '') + ' · ' + tr('focus.look.tip'))}" aria-label="${esc(sg.label)}"><span class="fc-star">✦</span><span class="fc-txt"><b>${esc(sg.label)}</b>${sg.sub ? `<small>${esc(sg.sub)}</small>` : ''}</span><em class="fc-look">${tr('focus.look')}</em></button><button data-fc="no" class="fc-no" aria-label="${esc(tr('focus.later'))}" title="${esc(tr('focus.later'))}">×</button>`;
   if (!chip._bound) {
     chip._bound = true;
     chip.addEventListener('pointerdown', (e) => e.stopPropagation());

@@ -24,7 +24,7 @@ import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, s
 import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wonders.js';
 import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
-import { toggleScenic, setScenic } from './scenic.js';
+import { cycleMode, setMode, setScenic } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
 import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
 import './focus-places.js';
@@ -338,7 +338,7 @@ document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target
 $('almanacBtn').onclick = () => UI.toggleAlmanac();
 $('focusBtn').onclick = () => UI.toggleFocusUI();
 $('arrangeBtn').onclick = () => UI.toggleArrangeUI();
-$('scenicBtn').onclick = () => toggleScenic();
+$('scenicBtn').onclick = () => cycleMode();
 $('wonderRibbon').onclick = UI.showToday;
 // the Lens: hover its button to peek, click to pin
 $('lensBtn').onclick = () => UI.toggleLensUI();
@@ -375,7 +375,7 @@ addEventListener('keydown', (ev) => {
     UI.syncFocusUI();
     return;
   }
-  if (ev.key === 'h' || ev.key === 'H') toggleScenic();
+  if (ev.key === 'h' || ev.key === 'H') cycleMode();
   if (ev.key === 'f' || ev.key === 'F') UI.toggleFocusUI();
   if (ev.key === 't' || ev.key === 'T') UI.toggleTourUI();
   if ((ev.key === 'n' || ev.key === 'N') && currentSuggestion()) { acceptSuggestion(); UI.syncFocusUI(); }
@@ -572,7 +572,7 @@ window.CD = {
   W, tele, cam, setEdge, UI, app, life: lifeDebug,
   rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },
   guests: guestDebug, wonders: wonderDebug, works: worksDebug,
-  celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug, follow: followDebug, scenic: setScenic,
+  celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug, follow: followDebug, scenic: setScenic, uiMode: setMode,
   revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
   pin(x) { cam.camX = x; },
 };

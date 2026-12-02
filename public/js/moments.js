@@ -28,7 +28,7 @@ function see(k, toastKey, onlyFirst = false, action = null) {
   // someone in the village notices
   const lines = tl(k);
   const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');
-  if (lines.length > 1 && folk.length) say(pick(folk), pick(lines));
+  if (lines.length > 1 && folk.length) say(pick(folk), pick(lines), 3.2, true);
 }
 const fade = (u, a = 0.12) => Math.min(1, u / a, (1 - u) / a);
 
