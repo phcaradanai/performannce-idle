@@ -5,23 +5,26 @@
 // None of it touches the economy; it only adds to the Almanac's Sightings.
 import { cam, P, Pc, onScreenX } from './cam.js';
 import { atm } from './atmos.js';
-import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B, siteAt, coreZ } from './world.js';
+import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, projSpot, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry, themeGen } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
+import { suggestFocus, focusWorldTarget } from './focus.js';
 
 export const MOMENT_KEYS = ['balloon', 'caravan', 'lanterns', 'rainbow', 'star', 'deer', 'whale', 'starryNight', 'parrots', 'pirateFleet', 'aurora', 'sandstorm'];
 // rare visitors, each tied to a season or an hour; the Observatory makes them likelier
 export const CREATURE_KEYS = ['stag', 'foxes', 'tortoise', 'spirit', 'owl', 'dragon'];
 const M = { next: 45, balloon: null, caravan: null, lanterns: null, rainbow: 0, whale: null, deer: null, stars: [], starT: 15, wasRain: 0, lanternDay: -1,
   stag: null, foxes: null, tortoise: null, spirit: null, owl: null, dragon: null, cnext: 70, festC: -1 };
+export const currentCaravan = () => M.caravan;
+export const activeRareCreature = () => { const k = CREATURE_KEYS.find((c) => M[c]); return k ? { key: k, data: M[k] } : null; };
 
-function see(k, toastKey, onlyFirst = false) {
+function see(k, toastKey, onlyFirst = false, action = null) {
   const first = !S.seen[k];
   S.seen[k] = (S.seen[k] || 0) + 1;
   if (k !== 'star' || first) note('seen', k, CREATURE_KEYS.includes(k) ? 'cr' : 'm');
-  if (toastKey && (first || !onlyFirst)) toast(tr(toastKey), 'moment');
+  if (toastKey && (first || !onlyFirst)) toast(tr(toastKey), 'moment', '', action);
   // someone in the village notices
   const lines = tl(k);
   const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');
@@ -542,12 +545,16 @@ export function updateLife(dt) {
     if (k && !M[k]) {
       const dur = { stag: 80, foxes: 70, tortoise: 260, spirit: 90, owl: 120, dragon: 150 }[k];
       M[k] = { u: 0, dur, x: rand(76, 84), z: 4.4, face: Math.random() < 0.5 ? 1 : -1, graze: 1, moving: false };
-      see(k, 'cr.' + k + '.m', true);
+      const yOff = k === 'dragon' || k === 'spirit' || k === 'owl' ? 2.4 : 0.9;
+      const rareTarget = { id: 'cr:' + k, anchor: () => [M[k]?.x ?? 80, M[k]?.z ?? 4.4, yOff], zoom: 2.05, half: [3.2, 2.2], rise: 2.5, alive: () => !!M[k], ring: true };
+      see(k, 'cr.' + k + '.m', true, () => { if (M[k]) focusWorldTarget({ ...rareTarget, label: tr('cr.' + k), desc: tr('cr.' + k + '.m') }); });
+      suggestFocus({ ...rareTarget, label: tr('focus.sg.rare', { name: tr('cr.' + k) }), sub: tr('focus.sg.rare.sub'), ttl: 26, pri: 2 });
     } else if (!k) M.cnext = 60;
   }
-  // a festival brings the merchants by day and lanterns by night
-  if (festActive()) {
-    if (M.festC !== S.fest.start && daylight() > 0.6 && !M.caravan) { M.festC = S.fest.start; M.force = 'caravan'; }
+  // a festival or celebration brings the merchants by day and lanterns by night
+  const festKey = S.fest && S.t < S.fest.until ? S.fest.start : S.celeb?.active && S.t < S.celeb.active.until ? S.celeb.active.until : null;
+  if (festActive() && festKey != null) {
+    if (M.festC !== festKey && daylight() > 0.6 && !M.caravan) { M.festC = festKey; M.force = 'caravan'; }
     else if (isNight() && M.lanternDay !== Math.floor(S.t / S.dayLen) && !M.lanterns) M.force = 'lanterns';
   }
   const day = daylight(), night = isNight();
@@ -583,7 +590,9 @@ export function updateLife(dt) {
     const foes = live.enemies.some((e) => e.hp > 0);
     if (c.state === 'in') {
       c.x -= dt * 1.6;
-      if (c.x <= 30.5) {
+      const mkt = PROJECTS.find((p) => p.k === 'market');
+      const stopX = projLvl('market') > 0 && mkt ? clamp(projSpot(mkt).x + 2.0, 14, 58) : 30.5;
+      if (c.x <= stopX) {
         c.state = 'stop'; c.wait = foes ? 2 : 28;
         const market = projLvl('market');
         if (market) {
@@ -620,10 +629,13 @@ export function updateLife(dt) {
   if (k === 'star') { M.starT = 0; }
   if (k === 'balloon') { M.balloon = { u: 0 }; see('balloon', 'm.balloon', true); }
   else if (k === 'whale') { M.whale = { u: 0 }; see('whale', 'm.whale', true); }
-  else if (k === 'deer') { M.deer = { x: rand(77, 85), z: 4.6, face: Math.random() < 0.5 ? 1 : -1, u: 0, graze: 1, moving: false }; see('deer', 'm.deer', true); }
+  else if (k === 'deer') {
+    M.deer = { x: rand(77, 85), z: 4.6, face: Math.random() < 0.5 ? 1 : -1, u: 0, graze: 1, moving: false };
+    see('deer', 'm.deer', true, () => { if (M.deer) focusWorldTarget({ id: 'seen:deer', label: tr('focus.sg.deer'), desc: tr('focus.sg.deer.sub'), anchor: () => [M.deer?.x ?? 80, M.deer?.z ?? 4.6, 0.9], zoom: 2, subject: 1.5, half: [3, 2], rise: 2, alive: () => !!M.deer }); });
+  }
   else if (k === 'caravan') {
     M.caravan = { x: 74, dir: -1, state: 'in', wait: 0, merchant: { cloth: 'teal', cloth2: 'cream', skin: PAL.skin2, hair: '#3e3040', hat: 'cap', capc: 'mustard', facing: -1, phase: 0, seed: 5, moving: false, h: 1, role: 'merchant' } };
-    see('caravan', 'm.caravan', true);
+    see('caravan', 'm.caravan', true, () => { if (M.caravan) focusWorldTarget({ id: 'seen:caravan', label: tr('focus.sg.caravan'), desc: tr('focus.sg.caravan.sub'), anchor: () => [M.caravan?.x ?? 30, roadZ(M.caravan?.x ?? 30), 0.9], zoom: 2, subject: 2, half: [3, 2], rise: 2, alive: () => !!M.caravan }); });
   } else if (k === 'lanterns') {
     M.lanternDay = Math.floor(S.t / S.dayLen);
     const homes = S.houses.filter((h) => h.lvl > 0);

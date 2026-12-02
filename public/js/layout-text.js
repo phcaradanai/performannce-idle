@@ -34,6 +34,7 @@ addText({
   'lay.err.overlap': 'Too close to another structure',
   'lay.err.mine_rail': 'Mine rail needs clear ground',
   'lay.err.granary_silos': 'Silos need room beside granary',
+  'lay.err.barn_trough': 'Water trough needs clear ground beside barn',
 
   'prop.oakTree': 'Oak Tree',
   'prop.blossomTree': 'Blossom Tree',
@@ -81,6 +82,7 @@ addText({
   'lay.err.overlap': 'ชิดสิ่งปลูกสร้างอื่นเกินไป',
   'lay.err.mine_rail': 'รางเหมืองแร่ต้องการพื้นที่ว่าง',
   'lay.err.granary_silos': 'ไซโลข้างยุ้งฉางต้องการพื้นที่ว่าง',
+  'lay.err.barn_trough': 'รางน้ำสัตว์ข้างโรงนาต้องการพื้นที่ว่าง',
 
   'prop.oakTree': 'ต้นโอ๊ก',
   'prop.blossomTree': 'ต้นซากุระ',

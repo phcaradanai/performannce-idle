@@ -2,12 +2,14 @@
 // townsfolk turn toward a visitor, a child runs over to see, grazing animals lift their heads when someone walks by,
 // neighbours who meet stop to chat, and the pasture notices a pet. Nothing here is saved and nothing changes the economy;
 // it only nudges facing, pauses and a few bubbles that already exist, a few times a second.
-import { live, say, chatterFor, pathTo } from './world.js';
+import { S, live, say, chatterFor, pathTo, roadZ } from './world.js';
 import { currentGuest } from './guests.js';
+import { biscuit, currentCaravan } from './moments.js';
+import { activeCelebration, celebFocusX } from './celebrations.js';
 import { ensureFarm, ALERT } from './pasture.js';
 import { clamp, rand } from './util.js';
 
-const SG = { acc: 0, chatAt: 12, pend: [], guest: null, drawn: new WeakSet(), watched: new WeakMap(), cool: new WeakMap() };
+const SG = { acc: 0, chatAt: 12, gatherAt: 6, catCool: 0, pend: [], guest: null, drawn: new WeakSet(), watched: new WeakMap(), cool: new WeakMap() };
 
 // someone who is just living their day (the working crew and the farmers keep to their trade)
 const free = (v) => v.visible !== false && !v.dead && !v.job && v.role === 'townsfolk' && !(v.emerge > 0);
@@ -56,6 +58,61 @@ function animals(g, now) {
   for (const p of petted) for (const v of live.villagers) if (free(v) && v.state === 'idle' && Math.hypot(v.x - p.x, v.z - p.z) < 5.5) { faceX(v, p.x); v.wait = Math.max(v.wait, 2); }
 }
 
+function noticeBiscuit(now) {
+  if (!biscuit || (S.weather?.rain || 0) > 0.55) return;
+  for (const v of live.villagers) {
+    if (!free(v) || v.state !== 'idle') continue;
+    const d = Math.hypot(v.x - biscuit.x, (v.z - biscuit.z) * 0.8);
+    if (d < 2.2) {
+      faceX(v, biscuit.x);
+      v.wait = Math.max(v.wait, 2.4);
+      if (biscuit.state !== 'walk') {
+        biscuit.face = v.x >= biscuit.x ? 1 : -1;
+        if (biscuit.state === 'nap' && v.child) { biscuit.state = 'sit'; biscuit.t = Math.max(biscuit.t || 0, 5); }
+      }
+      if (now - SG.catCool > 24000) {
+        SG.catCool = now;
+        live.texts.push({ text: '♥', x: biscuit.x, z: biscuit.z, y: 0.75, kind: 'gold', t: 0, life: 1.0 });
+      }
+      return;
+    }
+  }
+}
+
+function noticeGuards(g, c) {
+  if (live.enemies.some((e) => e.hp > 0)) return;
+  const target = c || g;
+  if (!target) return;
+  for (const v of live.villagers) {
+    if (v.visible === false || v.dead || v.role !== 'guard' || v.moving) continue;
+    const tz = target.z ?? roadZ(target.x);
+    if (Math.hypot(v.x - target.x, (tz - v.z) * 0.6) < 6.5) faceX(v, target.x);
+  }
+}
+
+function gatherings(now, c) {
+  const cel = activeCelebration();
+  if (!cel && c?.state !== 'stop') return;
+  const fx = cel ? celebFocusX() : c.x;
+  const fz = cel ? clamp(roadZ(fx) - 0.9, -2.2, 1.8) : clamp(roadZ(fx) + (Math.random() < 0.5 ? -1.1 : 1.1), -2.4, 2.4);
+  const idle = live.villagers.filter((v) => free(v) && v.state === 'idle' && v.visible);
+  let invited = 0;
+  for (const v of idle) {
+    const d = Math.hypot(v.x - fx, v.z - fz);
+    if (d < 5.2) {
+      faceX(v, fx);
+      if (cel && now - (SG.cool.get(v) || 0) > 26000 && Math.random() < 0.35) {
+        SG.cool.set(v, now);
+        live.texts.push({ text: '♪', x: v.x, z: v.z, y: 1.5, kind: 'gold', t: 0, life: 1.1 });
+      }
+    } else if (d < 16 && invited < 2 && Math.random() < 0.45) {
+      invited++;
+      pathTo(v, fx + rand(-2.4, 2.4), clamp(fz + rand(-0.8, 0.8), -2.5, 2.5));
+      v.state = 'walk';
+    }
+  }
+}
+
 function chat() {
   const idle = live.villagers.filter((v) => free(v) && v.state === 'idle' && v.visible);
   for (let i = 0; i < idle.length; i++) for (let j = i + 1; j < idle.length; j++) {
@@ -73,14 +130,18 @@ export function updateSocial(dt) {
   SG.acc += dt;
   if (SG.acc < 0.3) return;
   const step = SG.acc; SG.acc = 0;
-  const now = performance.now(), g = currentGuest();
+  const now = performance.now(), g = currentGuest(), c = currentCaravan();
   if (g) visitor(g, step); else SG.guest = null;
   animals(g, now);
+  noticeBiscuit(now);
+  noticeGuards(g, c);
   for (let i = SG.pend.length - 1; i >= 0; i--) {
     const p = SG.pend[i];
     p.t -= step;
     if (p.t <= 0) { SG.pend.splice(i, 1); if (free(p.v)) say(p.v, chatterFor(p.v)); }
   }
+  SG.gatherAt -= step;
+  if (SG.gatherAt <= 0) { SG.gatherAt = rand(8, 14); gatherings(now, c); }
   SG.chatAt -= step;
   if (SG.chatAt <= 0) { SG.chatAt = rand(16, 32); if (!g) chat(); }
 }

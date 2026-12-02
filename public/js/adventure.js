@@ -572,9 +572,10 @@ function scenePane(ctx, t, e, R, M) {
   keyGrade(ctx, R.x, R.y, R.w, R.h);
   if (!paintScene(ctx, R.x, R.y, R.w, R.h)) drawPaperOverlay(ctx, R.x + R.w, R.y + R.h, 0.11);
 
-  // Subtle chapter transition breath
-  if (cm.stageBlend > 0.02) {
-    ctx.fillStyle = alpha(PAL.parchment, cm.stageBlend * 0.16);
+  // Subtle chapter & camera angle transition breath
+  const viewBlend = Math.max(cm.stageBlend || 0, (cm.cutBlend || 0) * 0.72);
+  if (viewBlend > 0.02) {
+    ctx.fillStyle = alpha(PAL.parchment, viewBlend * 0.18);
     ctx.fillRect(x, y, W, H - capH);
   }
 
@@ -591,11 +592,13 @@ function scenePane(ctx, t, e, R, M) {
     A2.impactStar(ctx, q[0], q[1], zs * 0.5 * pop, PAL.coral, 0.2, 0.2);
     ctx.font = `900 ${Math.round(clamp(zs * 0.62, 12, 26))}px "Segoe UI", "Leelawadee UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3b2e45'; ctx.fillText('!', q[0], q[1] + 1); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
-  if (e.bubble) drawSpeechBubble(ctx, e.bubble, zHeroes, Zp(npcX, npcY)[0], zb[1], zs, x, y, W, capH, H);
+  const hasChoice = kind === 'choice' && e.choice?.picked == null;
+  const cardOut = cm.tS <= (M.narrow ? 2.0 : 2.5) && M.H >= 150 && !(M.narrow && e.bubble);
+  if (e.bubble) drawSpeechBubble(ctx, e.bubble, zHeroes, Zp(npcX, npcY)[0], zb[1], zs, x, y, W, capH, H, inCombat, hasChoice, cardOut, M.narrow);
   if (inCombat) drawCombatBar(ctx, M, e, kind);
-  if (kind === 'choice' && e.choice?.picked == null) drawChoicePills(ctx, M, e, st);
+  if (hasChoice) drawChoicePills(ctx, M, e, st);
   if (cm.tS > 3.8 || kind === 'travel' || kind === 'choice') A2.drawCutIn(ctx, e, M, AState, ADV_OUTFITS, HERO_DEFS, t);
-  drawChapterCard(ctx, M, e, cur, cm.tS, inCombat);
+  if (cardOut) drawChapterCard(ctx, M, e, cur, cm.tS, inCombat);
 
   drawCaptionStrip(ctx, M, e, cur);
   drawTopControls(ctx, M, AState, e);
@@ -626,7 +629,7 @@ function drawPanelFrame(ctx, M, e, kind, t) {
 
 // "Chapter 3 · Guardian": a ribbon that slides in when a new beat of the story begins.
 function drawChapterCard(ctx, M, e, cur, tS, inCombat) {
-  const life = 3.6;
+  const life = M.narrow ? 2.0 : 2.5;
   if (tS > life || M.H < 150) return;
   const slide = ease(tS / 0.45) * (tS > life - 0.5 ? ease((life - tS) / 0.5) : 1);
   if (slide <= 0.01) return;
@@ -638,8 +641,8 @@ function drawChapterCard(ctx, M, e, cur, tS, inCombat) {
   const w1 = ctx.measureText(name).width;
   ctx.font = '700 9px "Segoe UI", "Leelawadee UI", sans-serif';
   const w2 = ctx.measureText(small.toUpperCase()).width + 2;
-  const cw = Math.min(M.W - 20, Math.max(w1, w2) + 26), ch = M.narrow ? 24 : 34;
-  const x = M.x + 8 - (1 - slide) * (cw + 16), y = M.y + (inCombat ? 62 : 36) + (M.narrow ? 0 : 2);
+  const cw = Math.min(M.W - 20, Math.max(w1, w2) + 26), ch = M.narrow ? 22 : 34;
+  const x = M.x + 8 - (1 - slide) * (cw + 16), y = M.y + (M.narrow ? (inCombat ? 60 : 30) : (inCombat ? 64 : 36)) + (M.narrow ? 0 : 2);
   ctx.translate(x, y); ctx.rotate(-0.02);
   ctx.fillStyle = 'rgba(59,46,69,0.25)'; ctx.beginPath(); ctx.moveTo(3, 4); ctx.lineTo(cw + 3, 4); ctx.lineTo(cw - 7 + 3, ch / 2 + 4); ctx.lineTo(cw + 3, ch + 4); ctx.lineTo(3, ch + 4); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#fbf0d2'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(cw, 0); ctx.lineTo(cw - 7, ch / 2); ctx.lineTo(cw, ch); ctx.lineTo(0, ch); ctx.closePath(); ctx.fill();
@@ -1173,23 +1176,28 @@ function resolveBubbleText(bub) {
   return bub.text || '';
 }
 
-function drawSpeechBubble(ctx, bub, heroesPos, npcX, gy, s, x, y, W, capH, H) {
+function drawSpeechBubble(ctx, bub, heroesPos, npcX, gy, s, x, y, W, capH, H, inCombat = false, hasChoice = false, cardOut = false, narrow = false) {
   const txt = resolveBubbleText(bub);
   if (!txt) return;
   const a = Math.min(1, bub.t * 5, (bub.life - bub.t) * 3);
   if (a <= 0.02) return;
   const thought = bub.pool === 'adv.campBanter';
-  const fs = W < 230 ? 10 : 11;
+  const fs = W < 230 ? 9.5 : 11;
   ctx.font = `600 ${fs}px "Segoe UI", "Leelawadee UI", sans-serif`;
-  const maxW = Math.min(W - 22, 230);
-  const lines = wrapLines(ctx, txt, maxW - 16).slice(0, 3);
+  const maxW = Math.min(W - 18, 230);
+  const maxLines = (narrow || W < 240) && (hasChoice || inCombat) ? 2 : 3;
+  const lines = wrapLines(ctx, txt, maxW - 16).slice(0, maxLines);
   if (!lines.length) return;
-  const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 18;
-  const bh = lines.length * (fs + 3) + 10;
+  const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
+  const bh = lines.length * (fs + 3) + 9;
   const anchor = heroesPos[clamp(bub.who || 0, 0, 2)] || { x: x + W * 0.4, y: gy };
   const bx = clamp(anchor.x, x + bw / 2 + 8, x + W - bw / 2 - 8);
-  const by = clamp(anchor.y - s * 1.95 - bh, y + 34, y + H - capH - bh - 34);
-  const tipX = clamp(anchor.x + s * 0.1, bx - bw / 2 + 10, bx + bw / 2 - 10), tipY = Math.min(anchor.y - s * 1.6, by + bh + 22);
+  const choiceH = hasChoice ? (narrow || W < 290 ? 58 : 34) : 10;
+  const topPad = inCombat ? (narrow ? 60 : 66) : (cardOut ? 76 : 34);
+  const botPad = capH + choiceH + 10;
+  const minBy = y + topPad, maxBy = Math.max(minBy, y + H - bh - botPad);
+  const by = clamp(anchor.y - s * 1.95 - bh, minBy, maxBy);
+  const tipX = clamp(anchor.x + s * 0.1, bx - bw / 2 + 10, bx + bw / 2 - 10), tipY = Math.min(anchor.y - s * 1.55, by + bh + 18);
 
   ctx.save();
   ctx.globalAlpha = a;
@@ -1220,23 +1228,37 @@ function drawCombatBar(ctx, M, e, kind) {
   const hp = isBoss ? e.boss.hp : e.boss.foesHp;
   const max = isBoss ? e.boss.maxHp : e.boss.foesMax;
   const ratio = clamp(hp / Math.max(1, max), 0, 1);
-  const bw = Math.min(M.W - 24, 214);
-  const bx = M.x + (M.W - bw) / 2, by = M.y + 32;
+  const tele = isBoss && e.boss.telegraph > 0 && !e.boss.defeated;
+  const bw = Math.min(M.W - 20, 214);
+  const bx = M.x + (M.W - bw) / 2, by = M.y + (M.narrow ? 28 : 32);
+  const bh = M.narrow ? 27 : 30;
   const label = isBoss ? tr('adv.boss.' + e.boss.id) : tr('adv.stageKind.skirmish');
   ctx.save(); ctx.lineJoin = 'round';
   // a banner plate: name on top, the foe's health below, and the party's health as a thin green line under it
-  ctx.fillStyle = 'rgba(59,46,69,0.22)'; ctx.beginPath(); ctx.roundRect(bx + 2, by + 3, bw, 30, 8); ctx.fill();
-  ctx.fillStyle = '#fbf0d2'; ctx.beginPath(); ctx.roundRect(bx, by, bw, 30, 8); ctx.fill();
-  ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(59,46,69,0.85)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(59,46,69,0.22)'; ctx.beginPath(); ctx.roundRect(bx + 2, by + 3, bw, bh, 8); ctx.fill();
+  ctx.fillStyle = tele ? '#fff0e6' : '#fbf0d2'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 8); ctx.fill();
+  ctx.lineWidth = tele ? 2.1 : 1.8; ctx.strokeStyle = tele ? PAL.coral : 'rgba(59,46,69,0.85)'; ctx.stroke();
+  let tagW = 0;
+  if (tele) {
+    const tag = tr('adv.telegraph');
+    ctx.font = '700 9px "Segoe UI", "Leelawadee UI", sans-serif';
+    tagW = Math.min(bw * 0.42, ctx.measureText(tag).width + 10);
+    ctx.fillStyle = PAL.coral;
+    ctx.beginPath(); ctx.roundRect(bx + bw - tagW - 7, by + 2.5, tagW, 11, 5); ctx.fill();
+    ctx.fillStyle = '#fffaf0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(tag, bx + bw - tagW / 2 - 7, by + 8.5, tagW - 4);
+    ctx.textAlign = 'left';
+  }
   ctx.fillStyle = PAL.ink; ctx.font = '800 italic 10px Georgia, "Leelawadee UI", serif';
-  ctx.textBaseline = 'top'; ctx.fillText(label, bx + 9, by + 3, bw - 18);
-  ctx.fillStyle = 'rgba(59,46,69,0.2)'; ctx.beginPath(); ctx.roundRect(bx + 8, by + 15, bw - 16, 6, 3); ctx.fill();
+  ctx.textBaseline = 'top'; ctx.fillText(label, bx + 9, by + 3, bw - 18 - (tagW ? tagW + 6 : 0));
+  ctx.fillStyle = 'rgba(59,46,69,0.2)'; ctx.beginPath(); ctx.roundRect(bx + 8, by + 14.5, bw - 16, 5.5, 3); ctx.fill();
   const g = ctx.createLinearGradient(bx, 0, bx + bw, 0); g.addColorStop(0, isBoss ? '#e07a64' : '#d78d72'); g.addColorStop(1, isBoss ? '#f0a070' : '#e8b080');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(bx + 8, by + 15, Math.max(4, (bw - 16) * ratio), 6, 3); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(bx + 10, by + 16, Math.max(0, (bw - 16) * ratio - 4), 1.5);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(bx + 8, by + 14.5, Math.max(4, (bw - 16) * ratio), 5.5, 3); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(bx + 10, by + 15.5, Math.max(0, (bw - 16) * ratio - 4), 1.5);
   const pr = clamp(e.hp / Math.max(1, e.maxHp), 0, 1);
-  ctx.fillStyle = 'rgba(59,46,69,0.16)'; ctx.beginPath(); ctx.roundRect(bx + 8, by + 24, bw - 16, 3, 1.5); ctx.fill();
-  ctx.fillStyle = pr > 0.35 ? '#6fc4a3' : '#e07a64'; ctx.beginPath(); ctx.roundRect(bx + 8, by + 24, Math.max(3, (bw - 16) * pr), 3, 1.5); ctx.fill();
+  const py = by + (M.narrow ? 21.5 : 24);
+  ctx.fillStyle = 'rgba(59,46,69,0.16)'; ctx.beginPath(); ctx.roundRect(bx + 8, py, bw - 16, 3, 1.5); ctx.fill();
+  ctx.fillStyle = pr > 0.35 ? '#6fc4a3' : '#e07a64'; ctx.beginPath(); ctx.roundRect(bx + 8, py, Math.max(3, (bw - 16) * pr), 3, 1.5); ctx.fill();
   ctx.restore();
   ctx.textBaseline = 'alphabetic';
 }

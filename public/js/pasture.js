@@ -131,7 +131,9 @@ export function buyFarmUpgrade(id) {
   W.pay(up.cost);
   f.upgrades[id] = 1;
   W.refreshBonus?.();
-  W.burst(22, -4.4, 1, 10, 'dust');
+  const bp = W.siteAt('barn') || { x: 19.4, z: -4.8 };
+  const tp = id === 'trough' ? troughSpot(bp) : bp;
+  W.burst(tp.x, tp.z, 1, 10, 'dust');
   W.sfx('build');
   return true;
 }
@@ -141,14 +143,20 @@ export function adoptAnimal(kind) {
   const sp = speciesDef(kind);
   if (f.animals.length >= barnSlots(f.barn) || !W.canAfford(sp.cost)) return false;
   W.pay(sp.cost);
+  const bp = W.siteAt('barn') || { x: 19.4, z: -4.8 };
+  const rz = W.roadZ ? W.roadZ(bp.x) : 0;
+  const ax = clamp(bp.x + rand(-2.4, 2.4), 9.8, 41.5);
+  const az = bp.z >= rz
+    ? clamp(bp.z + rand(-1.0, 0.9), rz + 1.4, 4.8)
+    : clamp(bp.z + rand(-0.6, 1.3), -5.0, Math.min(-2.3, rz - 1.4));
   const a = {
     id: nextAnimalId++,
     kind: sp.id,
     nameIdx: Math.floor(Math.random() * PET_NAMES.length),
     coat: Math.floor(Math.random() * sp.coats.length),
     acc: 'none',
-    x: rand(16, 26), z: rand(-4.6, -2.5),
-    tx: 20, tz: -3.4, state: 'walk', wait: 1, face: Math.random() < 0.5 ? 1 : -1, phase: rand(0, 6), happy: 2.2,
+    x: ax, z: az,
+    tx: clamp(ax + rand(-1.4, 1.4), 9.8, 41.5), tz: az, state: 'walk', wait: 1, face: Math.random() < 0.5 ? 1 : -1, phase: rand(0, 6), happy: 2.2,
   };
   f.animals.push(a);
   W.refreshBonus?.();
@@ -203,6 +211,21 @@ function troughSpot(barnPos = W?.siteAt('barn') || { x: 19.4, z: -4.8 }) {
 }
 
 // ------------------------------------------------------------------ simulation
+export function recenterPasture() {
+  if (!W) return;
+  const f = ensureFarm();
+  const bp = W.siteAt('barn') || { x: 19.4, z: -4.8 };
+  const rz = W.roadZ ? W.roadZ(bp.x) : 0;
+  for (const a of f.animals) {
+    if (a.state === 'sleep') continue;
+    a.tx = clamp(bp.x + rand(-3.0, 3.0), 9.5, 42.0);
+    a.tz = bp.z >= rz
+      ? clamp(bp.z + rand(-1.0, 0.9), rz + 1.4, 4.9)
+      : clamp(bp.z + rand(-0.8, 1.2), -5.1, Math.min(-2.2, rz - 1.35));
+    a.state = 'walk';
+  }
+}
+
 export function updatePasture(dt) {
   if (!W) return;
   const f = ensureFarm();
@@ -239,7 +262,11 @@ export function updatePasture(dt) {
       if (a.wait <= 0) {
         a.state = 'walk';
         if ((night || rainy) && f.barn > 0 && Math.random() < 0.7) {
-          a.tx = barnPos.x + rand(-1.8, 1.8); a.tz = clamp(barnPos.z + rand(0.6, 1.4), -5.1, -2.3);
+          const rz = W.roadZ ? W.roadZ(barnPos.x) : 0;
+          a.tx = clamp(barnPos.x + rand(-1.8, 1.8), 9.5, 42.0);
+          a.tz = barnPos.z >= rz
+            ? clamp(barnPos.z + rand(-1.2, 0.6), rz + 1.35, 4.9)
+            : clamp(barnPos.z + rand(0.5, 1.4), -5.1, Math.min(-2.3, rz - 1.35));
         } else if (f.upgrades.trough && Math.random() < 0.25) {
           a.tx = troughPos.x + rand(-1.2, 1.2); a.tz = clamp(troughPos.z + rand(-0.4, 0.7), -5.1, 4.9);
         } else if (movedBarn && Math.random() < 0.72) {

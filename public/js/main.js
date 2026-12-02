@@ -7,7 +7,7 @@ import { renderFrame, hitTest, hover, invalidateStatic } from './render.js';
 import { clearSprites } from './art.js';
 import * as UI from './ui.js';
 import { sfx } from './audio.js';
-import { updateLife, lifeDebug } from './moments.js';
+import { updateLife, lifeDebug, currentCaravan } from './moments.js';
 import './realms-text.js';
 import './living-text.js';
 import { updateWorks, setWorksHook, worksDebug, themeOpen } from './works.js';
@@ -278,7 +278,8 @@ cv.addEventListener('pointermove', (ev) => {
   const [x, y] = localXY(ev);
   hover.x = x; hover.y = y;
   if (arrangeDrag) {
-    moveDrag(x, y);
+    const [sx, sy] = screenToScene(x, y);
+    moveDrag(sx, sy);
     cv.className = 'pointer';
     return;
   }
@@ -391,6 +392,8 @@ bindFocusWorld({
   S: W.S, live: W.live, GATE_X: W.GATE_X, CORE_X: W.CORE_X, coreZ: W.coreZ,
   toast: W.toast, burst: W.burst, roadZ: W.roadZ, ensureFarm: pastureDebug.ensureFarm, animalName,
   earn: W.earn, winter: () => W.season() === 3,
+  siteAt: W.siteAt, projSpot: W.projSpot, projDef: W.projDef, projLvl: W.projLvl,
+  currentGuest, currentCaravan,
 });
 bindFollowWorld({ S: W.S });
 // notable moments offer a gentle "look here" chip; the camera never moves unless the player says yes

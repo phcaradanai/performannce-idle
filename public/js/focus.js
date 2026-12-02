@@ -32,7 +32,10 @@ export const FOCUS_SPOTS = [
     id: 'pasture',
     labelKey: 'focus.pasture',
     descKey: 'focus.pasture.d',
-    anchor: () => [20.5, -3.9, 0.45],
+    anchor: () => {
+      const b = W?.siteAt?.('barn');
+      return b ? [b.x + 0.6, b.z + 0.7, 0.45] : [20.5, -3.9, 0.45];
+    },
     zoom: { side: 2.15, top: 1.85, showcase: 2.05 }, half: [6.2, 2.4], rise: 1.6,
     ecosystem: 'meadowLife',
   },
@@ -40,7 +43,10 @@ export const FOCUS_SPOTS = [
     id: 'plaza',
     labelKey: 'focus.plaza',
     descKey: 'focus.plaza.d',
-    anchor: () => [22.8, -1.2, 0.85],
+    anchor: () => {
+      const w = W?.siteAt?.('well');
+      return w ? [w.x + 1.2, w.z + 0.45, 0.85] : [22.8, -1.2, 0.85];
+    },
     zoom: { side: 2.1, top: 1.85, showcase: 2.0 }, half: [4.6, 2.6], rise: 2.4,
     ecosystem: 'plazaLife',
   },
@@ -48,7 +54,11 @@ export const FOCUS_SPOTS = [
     id: 'market',
     labelKey: 'focus.market',
     descKey: 'focus.market.d',
-    anchor: () => [28.5, 1.4, 0.8],
+    anchor: () => {
+      const m = W?.projDef?.('market');
+      const s = m && W?.projSpot ? W.projSpot(m) : null;
+      return s ? [s.x, s.z + 0.2, 0.8] : [28.5, 1.4, 0.8];
+    },
     zoom: { side: 2.1, top: 1.85, showcase: 2.0 }, half: [5.2, 2.6], rise: 2.4,
     ecosystem: 'marketLife',
   },
@@ -449,17 +459,30 @@ registerEcosystem('pondLife', {
   },
 });
 
+const plazaCenter = () => {
+  const w = W?.siteAt?.('well');
+  return w ? { x: w.x + 1.8, z: w.z + 0.65 } : { x: 21.0, z: -1.1 };
+};
+const marketCenter = () => {
+  const m = W?.projDef?.('market');
+  const s = m && W?.projSpot ? W.projSpot(m) : null;
+  return s ? { x: s.x, z: s.z } : { x: 28.5, z: 1.3 };
+};
+
 registerEcosystem('meadowLife', {
   drawAir(ctx, t, night, mix) {
-    if (mix < 0.12 || !onScreenX(21, 10)) return;
+    const bp = W?.siteAt?.('barn') || { x: 19.4, z: -4.8 };
+    const cx = bp.x, cz = bp.z + 1.2;
+    if (mix < 0.12 || !onScreenX(cx, 12)) return;
     const s = cam.ks;
     const boost = F.butterBurst > 0 ? 1 + F.butterBurst * 0.9 : 1;
     ctx.save();
     ctx.globalAlpha = clamp(mix);
     for (let i = 0; i < BUTTERFLIES.length; i++) {
       const b = BUTTERFLIES[i];
-      const bx = b.bx + Math.sin(t * b.sp + b.ph) * 1.4;
-      const bz = b.bz + Math.cos(t * b.sp * 1.3 + b.ph) * 0.6;
+      const offX = b.bx - 21.2, offZ = b.bz + 3.5;
+      const bx = cx + offX + Math.sin(t * b.sp + b.ph) * 1.4;
+      const bz = cz + offZ + Math.cos(t * b.sp * 1.3 + b.ph) * 0.6;
       const by = 0.85 + Math.sin(t * 2.2 * boost + b.ph) * 0.25 + (F.butterBurst > 0 ? F.butterBurst * 0.45 : 0);
       const q = Pc(bx, bz, by);
       const flap = Math.abs(Math.sin(t * 10 * boost + b.ph));
@@ -516,13 +539,14 @@ registerEcosystem('meadowLife', {
 
 registerEcosystem('plazaLife', {
   drawAir(ctx, t, night, mix) {
-    if (mix < 0.15 || !onScreenX(22.8, 8)) return;
+    const pc = plazaCenter();
+    if (mix < 0.15 || !onScreenX(pc.x, 8)) return;
     const s = cam.ks;
     ctx.save();
     ctx.globalAlpha = clamp(mix);
     for (let i = 0; i < 3; i++) {
-      const px = 21.0 + i * 1.65 + Math.sin(t * 0.45 + i * 2) * 0.5;
-      const pz = -1.1 + Math.cos(t * 0.35 + i * 1.7) * 0.35;
+      const px = pc.x + i * 1.65 + Math.sin(t * 0.45 + i * 2) * 0.5;
+      const pz = pc.z + Math.cos(t * 0.35 + i * 1.7) * 0.35;
       const peck = Math.max(0, Math.sin(t * 3.8 + i * 2.1)) * 0.08 * s;
       const q = Pc(px, pz, 0);
       ctx.fillStyle = PAL.cream;
@@ -535,13 +559,14 @@ registerEcosystem('plazaLife', {
 
 registerEcosystem('marketLife', {
   drawAir(ctx, t, night, mix) {
-    if (mix < 0.2 || !onScreenX(28.5, 8)) return;
+    const mc = marketCenter();
+    if (mix < 0.2 || !onScreenX(mc.x, 8)) return;
     ctx.save();
     ctx.globalAlpha = clamp(mix * 0.7);
     for (let i = 0; i < 8; i++) {
       const u = (t * 0.18 + i * 0.13) % 1;
-      const mx = 26.2 + (i % 4) * 1.45 + Math.sin(t * 1.3 + i) * 0.3;
-      const q = Pc(mx, 1.3, 0.8 + u * 2.0);
+      const mx = mc.x - 2.3 + (i % 4) * 1.45 + Math.sin(t * 1.3 + i) * 0.3;
+      const q = Pc(mx, mc.z, 0.8 + u * 2.0);
       ctx.fillStyle = alpha(i % 2 ? PAL.gold : PAL.peach, 1 - u);
       ctx.beginPath(); ctx.arc(q[0], q[1], 1.6, 0, TAU); ctx.fill();
     }
@@ -671,8 +696,9 @@ export function interactFocus(hit) {
   }
   if (hit.ref === 'pasture:butterfly') {
     discover('meadow.butterfly', [18.6, -3.8, 1.0]);
+    const bp = W?.siteAt?.('barn') || { x: 19.4, z: -4.8 };
     F.butterBurst = 1.3;
-    W?.burst?.(18.6, -3.8, 1.0, 9, 'spark', PAL.gold);
+    W?.burst?.(bp.x - 1.2, bp.z + 1.0, 1.0, 9, 'spark', PAL.gold);
     W?.toast?.(tr('focus.pasture.flutter'), 'moment');
     sfx('coin');
     return true;
@@ -731,6 +757,19 @@ export function suggestFocus(sg) {
   changed();
 }
 export const currentSuggestion = () => SUG.cur;
+export function spotActivity(spotId) {
+  if (!W?.S) return false;
+  if (SUG.cur?.spot === spotId) return true;
+  if (spotId === 'plaza' && W.S.celeb?.active && W.S.t < W.S.celeb.active.until) return true;
+  if (spotId === 'market' && W.currentCaravan?.()) return true;
+  if (spotId === 'gate' && ((W.live?.enemies?.some((e) => e.hp > 0)) || (W.S.adv?.justReturned > 0))) return true;
+  const g = W.currentGuest?.();
+  if (g) {
+    const sp = getFocusSpot(spotId);
+    if (sp && Math.abs(sp.anchor()[0] - g.x) < 7) return true;
+  }
+  return false;
+}
 export function dismissSuggestion() { if (SUG.cur) { SUG.cur = null; changed(); } }
 export function acceptSuggestion() {
   const sg = SUG.cur;
@@ -740,6 +779,7 @@ export function acceptSuggestion() {
   if (spot && !(spot.when && !spot.when())) setFocusSpot(sg.spot);
   else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, label: sg.label, desc: sg.sub || '', zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject });
   else { changed(); return false; }
+  sg.onAccept?.();
   return true;
 }
 

@@ -1,6 +1,7 @@
 // Personal kingdom layout: rearrange buildings, towers, landmarks, farmstead & decorations,
 // customize road curvature, undo edits, avoid collisions, and preview placement cleanly across all docking views.
 import { cam, P, Pc, onScreenX, topShoreZ, screenToWorld } from './cam.js';
+import { screenToScene } from './focus.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
@@ -143,14 +144,14 @@ function obstacleList(excludeKey) {
   W.S.houses.forEach((h, i) => {
     const k = `house:${i}`;
     if (k === excludeKey) return;
-    const p = layoutPos(k, h.x, h.z);
+    const p = W.houseSpot ? W.houseSpot(h) : layoutPos(k, h.x, h.z);
     const rr = smallSelf ? 1.55 : (h.lvl > 0 ? 2.3 : 1.9);
     list.push({ key: k, x: p.x, z: p.z, r: rr, rx: 1.35, rz: 0.42, label: tr(h.lvl ? 'lbl.cottage' : 'lbl.plot') });
   });
   W.S.towers.forEach((tw, i) => {
     const k = `tower:${i}`;
     if (k === excludeKey) return;
-    const p = layoutPos(k, tw.x, tw.z);
+    const p = W.towerSpot ? W.towerSpot(tw) : layoutPos(k, tw.x, tw.z);
     const rr = smallSelf ? 1.35 : (tw.type ? 2.0 : 1.75);
     list.push({ key: k, x: p.x, z: p.z, r: rr, rx: 1.1, rz: 0.36, label: tr(tw.type ? 'lbl.' + tw.type : 'lbl.towerPlot') });
   });
@@ -166,6 +167,11 @@ function obstacleList(excludeKey) {
       const top = cam.view === 'top';
       list.push({ key: `${k}:silos`, x: s.x + (top ? 2.2 : 2.75), z: s.z + (top ? 0.2 : 0.3), r: smallSelf ? 1.25 : 1.75, rx: 1.1, rz: top ? 0.85 : 0.35, label: tr('lbl.granary') });
     }
+    if (sk === 'barn' && W.S.farm?.upgrades?.trough) {
+      const tx = clamp(s.x + (s.x > 39.5 ? -3.4 : 4.2), 9.0, 43.0);
+      const tz = clamp(s.z, -5.2, 5.2);
+      list.push({ key: `${k}:trough`, x: tx, z: tz, r: smallSelf ? 0.9 : 1.25, rx: 0.7, rz: 0.28, label: tr('lbl.barn') });
+    }
     if (sk === 'mine') {
       const sp = W.siteAt('stonepile');
       if (sp) list.push({ key: `${k}:stones`, x: sp.x, z: sp.z, r: smallSelf ? 1.05 : 1.45, rx: 0.9, rz: 0.3, label: tr('lbl.stones') });
@@ -177,7 +183,7 @@ function obstacleList(excludeKey) {
     if (k === excludeKey || (!W.S.proj?.[pk] && !building)) continue;
     const pj = W.projDef?.(pk);
     if (!pj) continue;
-    const p = layoutPos(k, pj.x, pj.z);
+    const p = W.projSpot ? W.projSpot(pj) : layoutPos(k, pj.x, pj.z);
     list.push({ key: k, x: p.x, z: p.z, r: smallSelf ? 1.5 : 2.15, rx: 1.25, rz: 0.38, label: tr('proj.' + pk) });
   }
   if (keepProvider) {
@@ -207,8 +213,8 @@ function snapCoords(key, rawX, rawZ) {
   let snapGuideZ = null;
   if (!key.startsWith('prop:') && !key.startsWith('keep:')) {
     const peers = [];
-    if (key.startsWith('house:')) W.S?.houses?.forEach((h, i) => { if (`house:${i}` !== key) peers.push(layoutPos(`house:${i}`, h.x, h.z)); });
-    else if (key.startsWith('tower:')) W.S?.towers?.forEach((t, i) => { if (`tower:${i}` !== key) peers.push(layoutPos(`tower:${i}`, t.x, t.z)); });
+    if (key.startsWith('house:')) W.S?.houses?.forEach((h, i) => { if (`house:${i}` !== key) peers.push(W.houseSpot ? W.houseSpot(h) : layoutPos(`house:${i}`, h.x, h.z)); });
+    else if (key.startsWith('tower:')) W.S?.towers?.forEach((t, i) => { if (`tower:${i}` !== key) peers.push(W.towerSpot ? W.towerSpot(t) : layoutPos(`tower:${i}`, t.x, t.z)); });
     else if (key.startsWith('site:')) Object.keys(SITE_DEFAULTS).forEach((sk) => { if (`site:${sk}` !== key && (sk !== 'barn' || W.S?.farm?.barn > 0)) { const s = W.siteAt?.(sk); if (s) peers.push(s); } });
     let bestDz = 0.28;
     for (const p of peers) {
@@ -265,22 +271,40 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
   }
   if (overlaps.length) reasons.push('overlap');
 
-  // 7. Compound footprints: granary silos & mine linked stonepile
+  // 7. Compound footprints: granary silos, barn trough & mine linked stonepile
   if (key === 'site:granary') {
     const top = cam.view === 'top';
-    const sx = x + (top ? 2.2 : 2.75), sz = z + (top ? 0.2 : 0.3), maxRx = x + (top ? 2.5 : 3.85);
-    const siloBad = maxRx > gateX - 2.0
-      || ((top || loc !== 'vale') && (z + (top ? 1.05 : 0.3)) > topShoreZ(maxRx) - 1.2)
-      || Math.abs(sz - roadOffset(sx)) < 1.35
-      || obs.some((o) => Math.hypot(sx - o.x, (sz - o.z) * 1.15) < Math.min(o.r, 1.6));
+    let siloBad = false;
+    for (let i = 0; i < 4 && !siloBad; i++) {
+      const sx = top ? x + 2.2 : x + 1.95 + i * 0.62;
+      const sz = top ? z - 0.65 + i * 0.56 : z + 0.3;
+      if (sx > gateX - 2.0
+        || ((top || loc !== 'vale') && sz > topShoreZ(sx) - 1.2)
+        || (((sx - 5.2) / 3.2) ** 2 + ((sz + 4.6) / 1.45) ** 2 < 1)
+        || Math.abs(sz - roadOffset(sx)) < 1.3
+        || obs.some((o) => Math.hypot(sx - o.x, (sz - o.z) * 1.15) < Math.min(o.r, 1.45))) {
+        siloBad = true;
+      }
+    }
     if (siloBad) reasons.push('granary_silos');
+  } else if (key === 'site:barn' && W?.S?.farm?.upgrades?.trough) {
+    const top = cam.view === 'top';
+    const tx = clamp(x + (x > 39.5 ? -3.4 : 4.2), 9.0, 43.0);
+    const tz = clamp(z, -5.2, 5.2);
+    const troughBad = ((top || loc !== 'vale') && tz > topShoreZ(tx) - 1.2)
+      || (((tx - 5.2) / 3.2) ** 2 + ((tz + 4.6) / 1.45) ** 2 < 1)
+      || Math.abs(tz - roadOffset(tx)) < 1.25
+      || obs.some((o) => Math.hypot(tx - o.x, (tz - o.z) * 1.15) < Math.min(o.r, 1.25));
+    if (troughBad) reasons.push('barn_trough');
   } else if (key === 'site:mine') {
+    const top = cam.view === 'top';
     const dx = x < 14 ? 3.2 : -3.0;
     let spx = clamp(x + dx, 8.2, gateX - 2.0);
-    const spz = z >= rz ? Math.max(rz + 1.45, z - (cam.view === 'top' ? 0.7 : 2.2)) : Math.min(rz - 1.45, z + (cam.view === 'top' ? 0.7 : 1.8));
+    const spz = z >= rz ? Math.max(rz + 1.45, z - (top ? 0.7 : 2.2)) : Math.min(rz - 1.45, z + (top ? 0.7 : 1.8));
     if (((spx - 5.2) / 3.4) ** 2 + ((spz + 4.6) / 1.6) ** 2 < 1) spx = clamp(x + 3.2, 8.2, gateX - 2.0);
     const defMine = Math.abs(x - 44) < 0.25 && Math.abs(z - 5.6) < 0.25;
-    const mineBad = obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
+    const mineBad = ((top || loc !== 'vale') && spz > topShoreZ(spx) - 1.25)
+      || obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
     if (mineBad) reasons.push('mine_rail');
   }
 
@@ -378,13 +402,13 @@ export function beginDrag(h, sx, sy) {
     cx = h.ref.x; cz = h.ref.z;
   } else if (key.startsWith('house:')) {
     const hObj = W.S.houses[+key.split(':')[1]];
-    const p = layoutPos(key, hObj.x, hObj.z); cx = p.x; cz = p.z;
+    const p = W.houseSpot ? W.houseSpot(hObj) : layoutPos(key, hObj.x, hObj.z); cx = p.x; cz = p.z;
   } else if (key.startsWith('tower:')) {
     const tw = W.S.towers[+key.split(':')[1]];
-    const p = layoutPos(key, tw.x, tw.z); cx = p.x; cz = p.z;
+    const p = W.towerSpot ? W.towerSpot(tw) : layoutPos(key, tw.x, tw.z); cx = p.x; cz = p.z;
   } else if (key.startsWith('proj:')) {
     const pj = W.projDef(key.split(':')[1]);
-    const p = layoutPos(key, pj.x, pj.z); cx = p.x; cz = p.z;
+    const p = W.projSpot ? W.projSpot(pj) : layoutPos(key, pj.x, pj.z); cx = p.x; cz = p.z;
   } else if (key.startsWith('site:')) {
     const site = W.siteAt(key.split(':')[1]);
     if (site) { cx = site.x; cz = site.z; }
@@ -444,6 +468,7 @@ export function endDrag() {
   }
   const fp = d.eval.fp || entityFootprint(d.key);
   placeConfirm = { x: d.curX, z: d.curZ, rx: fp.rx, rz: fp.rz, offX: fp.offX || 0, t: 0, dur: 0.95, label: d.label };
+  if (d.key === 'site:barn') W?.recenterPasture?.();
   W?.burst?.(d.curX, d.curZ, 0.5, 8, 'spark', PAL.gold);
   W?.note?.('layout', 'rearrange');
   W?.sfx?.('build');
@@ -640,7 +665,8 @@ export function drawArrangeOverlay(ctx, t, hover) {
   const hoverKey = hover?.item ? movableKeyForHit(hover.item) : null;
 
   // Allowed-zone subtle wash + gate border cue while dragging or placing
-  const activeEv = dragging ? dragging.eval : (tool.startsWith('place:') && hover && hover.x >= 0 ? evaluatePlacement('prop:' + tool.slice(6), ...screenToWorld(hover.x, hover.y), { snap: true }) : null);
+  const hovSc = hover && hover.x >= 0 ? screenToScene(hover.x, hover.y) : [-1, -1];
+  const activeEv = dragging ? dragging.eval : (tool.startsWith('place:') && hover && hover.x >= 0 ? evaluatePlacement('prop:' + tool.slice(6), ...screenToWorld(hovSc[0], hovSc[1]), { snap: true }) : null);
   if (activeEv) {
     const gateX = W.GATE_X ?? 46.5;
     if (activeEv.zone === 'village') {
@@ -734,15 +760,46 @@ export function drawArrangeOverlay(ctx, t, hover) {
     ctx.strokeStyle = ok ? PAL.sage : PAL.coral;
     ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * fp.rx, cam.ks * fp.rz, 0, 0, TAU); ctx.fill(); ctx.stroke();
-    // Linked stonepile highlight when dragging the mine
+    // Linked compound footprints when dragging structures with dependencies
     if (dragging.key === 'site:mine') {
       const stp = W.siteAt('stonepile');
       if (stp) {
         const qp = Pc(stp.x, stp.z, 0);
-        ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.85);
-        ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.72);
+        ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(qp[0], qp[1]); ctx.stroke();
         ctx.beginPath(); ctx.ellipse(qp[0], qp[1], cam.ks * 1.0, cam.ks * 0.34, 0, 0, TAU); ctx.stroke();
       }
+    } else if (dragging.key === 'site:granary') {
+      const top = cam.view === 'top', linkCol = alpha(ok ? PAL.sage : PAL.coral, 0.82);
+      ctx.strokeStyle = linkCol; ctx.lineWidth = 1.3; ctx.setLineDash([3, 3]);
+      const midP = Pc(activeEv.x + (top ? 2.2 : 2.88), activeEv.z + (top ? 0.2 : 0.3), 0);
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(midP[0], midP[1]); ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const sx = top ? activeEv.x + 2.2 : activeEv.x + 1.95 + i * 0.62;
+        const sz = top ? activeEv.z - 0.65 + i * 0.56 : activeEv.z + 0.3;
+        const sq = Pc(sx, sz, 0);
+        ctx.beginPath(); ctx.ellipse(sq[0], sq[1], Math.max(4, cam.ks * 0.34), Math.max(2, cam.ks * 0.14), 0, 0, TAU); ctx.stroke();
+      }
+    } else if (dragging.key === 'site:barn') {
+      ctx.strokeStyle = alpha(ok ? PAL.sage : PAL.coral, 0.45);
+      ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * 3.1, cam.ks * 1.15, 0, 0, TAU); ctx.stroke();
+      if (W.S.farm?.upgrades?.trough) {
+        const tx = clamp(activeEv.x + (activeEv.x > 39.5 ? -3.4 : 4.2), 9.0, 43.0);
+        const tz = clamp(activeEv.z, -5.2, 5.2);
+        const tp = Pc(tx, tz, 0);
+        ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.85);
+        ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(tp[0], tp[1]); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(tp[0], tp[1], cam.ks * 0.72, cam.ks * 0.28, 0, 0, TAU); ctx.stroke();
+      }
+    } else if (dragging.key === 'proj:market') {
+      const stopX = clamp(activeEv.x + 2.0, 14, 58), mp = Pc(stopX, roadOffset(stopX), 0);
+      ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.78);
+      ctx.lineWidth = 1.3; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(mp[0], mp[1]); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(mp[0], mp[1], cam.ks * 0.9, cam.ks * 0.3, 0, 0, TAU); ctx.stroke();
     }
     // Highlight overlapping obstacles in coral
     for (const o of activeEv.overlaps) {

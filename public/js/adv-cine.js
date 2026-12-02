@@ -17,7 +17,7 @@ import { atm } from './atmos.js';
 
 const ease = (u) => (u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u));
 const HH = [1.0, 0.94, 0.84];
-const D = { stamp: -1, out: null, pose: null, exp: -1, size: '', key: '', clock: 0, hold: null, cineSeen: null, cineAt: -9, back: false, viewMode: 'side', defeatAt: -1, qaClock: null };
+const D = { stamp: -1, out: null, pose: null, exp: -1, size: '', key: '', clock: 0, hold: null, cineSeen: null, cineAt: -9, back: false, viewMode: 'side', defeatAt: -1, qaClock: null, cutT: 0 };
 const NUM = ['ax', 'ay', 'px', 'py', 'k', 'rot', 'sy', 'bars', 'lo', 'hi'];
 
 // the speaker, if a hero is mid-sentence
@@ -83,7 +83,8 @@ function targetPose(M, L, e, cur) {
     else set({ ax: P + s * 0.45, ay: dy - s * 0.25, px: 0.42, py: 0.78, k: 1.24 + 0.05 * u, sy: 1.08, rot: -0.018 + 0.01 * sc.u, name: 'low', rate: 0.9 });
     if (T.name === 'track' || T.name === 'low') { fit(T, M, PL, PH); need(PL, PH); }
   } else if (kind === 'choice') {
-    if (sp >= 0) { set({ ax: hx(sp) + s * 0.15, ay: head(sp) + s * 0.35, px: 0.44, py: 0.56, k: kClose * 0.9, name: 'closeUp', rate: 1.7 }); one(sp); }
+    const picked = e.choice?.picked != null;
+    if (sp >= 0) { set({ ax: hx(sp) + s * 0.15, ay: head(sp) + s * 0.35, px: 0.44, py: picked ? 0.56 : 0.48, k: kClose * (picked ? 0.9 : 0.80), name: 'closeUp', rate: 1.7 }); one(sp); }
     else if (tS < 3.5) { set({ ax: mid(P, N), ay: dy - s * 1.05, k: 1.08 + 0.05 * ease(tS / 3.5), name: 'twoShot' }); fit(T, M, PL, NH); need(PL, NH); }
     else if (tS % 14 < 6.5) { set({ ax: N + s * 0.1, ay: (L.npcY ?? gy) - s * 0.95, px: 0.66, py: 0.55, k: clamp(kClose * 0.68, 1.15, 1.6), ots: 0, viewMode: 'ots', name: 'ots', rate: 1.2 }); need(NL, NH); }
     else { set({ ax: mid(P, N), ay: dy - s * 1.05, k: 1.12 + 0.04 * ease((tS % 14 - 6.5) / 7.5), name: 'twoShot' }); fit(T, M, PL, NH); need(PL, NH); }
@@ -160,13 +161,19 @@ export function directCamera(M, L, e, cur) {
   if (D.stamp === atm.t && D.out && D.size === size && D.qaClock == null) return D.out;
   // the stage clock runs on real time and restarts with every new beat of the story
   const key = e.seed + ':' + cur.idx;
-  if (D.key !== key) { D.key = key; D.clock = 0; D.hold = null; D.defeatAt = -1; D.cineSeen = e.cine || null; D.cineAt = -9; D.viewMode = 'side'; D.back = false; }
-  else D.clock += Math.min(0.25, atm.dt);
+  if (D.key !== key) { D.key = key; D.clock = 0; D.hold = null; D.defeatAt = -1; D.cineSeen = e.cine || null; D.cineAt = -9; D.viewMode = 'side'; D.back = false; D.cutT = 0; }
+  else {
+    const dt = Math.min(0.25, atm.dt);
+    D.clock += dt;
+    if (D.cutT > 0) D.cutT = Math.max(0, D.cutT - dt);
+  }
   if (D.qaClock != null) D.clock = D.qaClock;
   const T = targetPose(M, L, e, cur);
   const tS = D.clock;
-  const cut = !D.pose || D.exp !== e.seed || D.size !== size || T.viewMode !== D.viewMode;
+  const modeCut = !!D.pose && T.viewMode !== D.viewMode;
+  const cut = !D.pose || D.exp !== e.seed || D.size !== size || modeCut;
   if (cut) {
+    if (modeCut) D.cutT = 0.34;
     D.pose = { ...T };
     D.viewMode = T.viewMode;
     D.back = T.back;
@@ -194,7 +201,8 @@ export function directCamera(M, L, e, cur) {
   const cx = clamp(p.ax, x - tol + (Cx - x) / k, x + W + tol - (x + W - Cx) / k);
   const cy = clamp(p.ay, y - tol + (Cy - y) / ky, y + H + tol - (y + H - Cy) / ky);
   const stageBlend = Math.max(0, 1 - tS / 0.42);
-  D.out = { k, sy: p.sy, rot: p.rot, cx, cy, Cx, Cy, bars: p.bars, ots: p.ots, back: p.back, viewMode: D.viewMode, name: p.name, tS, stageBlend };
+  const cutBlend = D.cutT > 0 ? clamp(D.cutT / 0.34) : 0;
+  D.out = { k, sy: p.sy, rot: p.rot, cx, cy, Cx, Cy, bars: p.bars, ots: p.ots, back: p.back, viewMode: D.viewMode, name: p.name, tS, stageBlend, cutBlend };
   // the lower bound can exceed the upper one at k ≈ 1: centre the framing then
   if (x - tol + (Cx - x) / k > x + W + tol - (x + W - Cx) / k) D.out.cx = p.ax;
   return D.out;

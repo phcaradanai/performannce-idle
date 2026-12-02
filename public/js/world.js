@@ -15,7 +15,7 @@ import {
   journeyDuration, renownBonusPct, DESTS, DEST_ORDER, routeOpen,
 } from './adventure-rpg.js';
 import { bindCelebWorld, ensureCeleb, celebEffect, celebFocusX } from './celebrations.js';
-import { bindPastureWorld, ensureFarm, feedScatter, farmHarmony } from './pasture.js';
+import { bindPastureWorld, ensureFarm, feedScatter, farmHarmony, recenterPasture } from './pasture.js';
 import { bindLayoutWorld, ensureLayout, roadOffset, layoutPos } from './layout.js';
 import { bindSpecWorld } from './spectacles.js';
 
@@ -572,8 +572,9 @@ export function setSfx(fn) { sfx = fn; }
 export function floatText(text, x, z, y, kind) {
   live.texts.push({ text, x, z, y, kind, t: 0, life: 1.6 });
 }
-export function toast(text, kind = 'info', sub = '') {
-  live.toasts.push({ text, kind, sub, t: 0, life: kind === 'elite' ? 6 : 3.4 });
+export function toast(text, kind = 'info', sub = '', action = null) {
+  const fn = typeof action === 'function' ? action : action?.onClick || null;
+  live.toasts.push({ text, kind, sub, action: fn, t: 0, life: kind === 'elite' ? 6 : fn ? 4.8 : 3.4 });
   if (live.toasts.length > 4) live.toasts.shift();
 }
 export function say(v, text, life = 3.6) {
@@ -1500,7 +1501,7 @@ function bindSubsystems() {
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   const shared = {
     S, SITES, GATE_X, CORE_X, coreZ, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
-    siteAt, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter,
+    siteAt, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter, recenterPasture,
     saveNow: () => pushToServer(save()),
     seen: (id, kind = 'spec') => {
       const k = `${kind}:${id}`;

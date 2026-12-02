@@ -11,6 +11,7 @@ import { PAL, H, alpha, shade, tint, clamp, lerp, rand, pick, TAU, mulberry } fr
 import { drawGlow } from './art.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
+import { suggestFocus, focusWorldTarget } from './focus.js';
 import './sky-events-text.js';
 
 const ROTATION = ['red', 'blue', 'red', 'mixed', 'blue', 'mixed'];
@@ -51,12 +52,24 @@ const SAND_GRAINS = Array.from({ length: 42 }, (_, i) => ({
   ph: i * 1.4,
 }));
 
-function seeEvent(key, toastTitleKey, toastSubKey) {
+function skyAnchor(key) {
+  if (key === 'pirateFleet') return { x: 52, z: 6.2, y: 1.5, zoom: 1.55, half: [9, 3], rise: 4 };
+  return { x: 34, z: 0, y: 3.4, zoom: 1.45, half: [10, 3.5], rise: 5 };
+}
+
+function seeEvent(key, toastTitleKey, toastSubKey, offer = false) {
   const first = !S.seen[key];
   S.seen[key] = (S.seen[key] || 0) + 1;
   note('seen', key, 'm');
+  const a = skyAnchor(key);
+  const title = toastTitleKey ? tr(toastTitleKey) : key;
+  const sub = toastSubKey ? tr(toastSubKey) : tr('focus.sg.sky.sub');
+  const jump = () => focusWorldTarget({ id: 'sky:' + key, label: title, desc: sub, anchor: () => [a.x, a.z, a.y], zoom: a.zoom, half: a.half, rise: a.rise });
   if (first && toastTitleKey) {
-    toast(tr(toastTitleKey), 'moment', toastSubKey ? tr(toastSubKey) : '');
+    toast(title, 'moment', toastSubKey ? tr(toastSubKey) : '', jump);
+  }
+  if (offer || first) {
+    suggestFocus({ id: 'sky:' + key, label: tr('focus.sg.sky', { name: title }), sub, anchor: () => [a.x, a.z, a.y], zoom: a.zoom, half: a.half, rise: a.rise, ttl: 20, pri: 1 });
   }
   const pool = tl(key);
   const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');
@@ -195,12 +208,12 @@ function spawnPirateFleet() {
     { lead: false, uOff: -0.205, k: 0.92, masts: 2, bobPh: 4.1, z: 6.0 },
   ];
   pf.fleet = { dir: pf.dir, t: 0, dur: 64, u: 0, ships, flashes: [], cannonCd: 3.5 };
-  seeEvent('pirateFleet', 'ev.pirateFleet', 'ev.pirateFleet.sub');
+  seeEvent('pirateFleet', 'ev.pirateFleet', 'ev.pirateFleet.sub', true);
 }
 
 function startAurora() {
   E.aurora = { active: true, t: 0, dur: rand(68, 92), fade: 0.05, next: 120 };
-  seeEvent('aurora', 'ev.aurora', 'ev.aurora.sub');
+  seeEvent('aurora', 'ev.aurora', 'ev.aurora.sub', true);
 }
 
 function startSandstorm() {

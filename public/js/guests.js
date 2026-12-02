@@ -5,7 +5,6 @@
 //  * a few moments break the glass: a villager peeks out at you, a window-washer cleans
 //    the screen, a paper plane brings a letter, a tourist takes your picture
 // Nothing here touches the economy and nothing depends on what the computer is doing.
-import { suggestFocus } from './focus.js';
 import { cam, P, Pc, onScreenX, foregroundY, topShoreZ } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
@@ -14,7 +13,7 @@ import { t as tr, tl, nameOf, lang } from './i18n.js';
 import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 import { layoutPos, registerKeepProvider } from './layout.js';
-import { sceneToScreen } from './focus.js';
+import { suggestFocus, focusWorldTarget, sceneToScreen } from './focus.js';
 
 // ------------------------------------------------------------------ small drawing helpers
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -721,7 +720,11 @@ function start(e) {
   const r = rec(e.k);
   r.n++; r.seen ||= Date.now();
   V.recent = [e.k, ...V.recent].slice(0, 4);
-  toast(tr('g.' + e.k + '.m'), 'moment');
+  const focusGuest = () => {
+    if (V.cur !== v) return;
+    focusWorldTarget({ id: 'guest:' + e.k, anchor: () => [v.x, v.z, (v.y || 0) + 0.9], label: tr('g.' + e.k), desc: tr('focus.sg.guest.sub'), zoom: 2.25, half: [2.4, 1.8], rise: 2.2, alive: () => V.cur === v, ring: true, subject: 2.3 });
+  };
+  toast(tr('g.' + e.k + '.m'), 'moment', '', focusGuest);
   note('seen', e.k, 'g');
   suggestFocus({ id: 'guest:' + e.k, label: tr('focus.sg.guest'), sub: tr('focus.sg.guest.sub'), anchor: () => [v.x, v.z, (v.y || 0) + 0.9], zoom: 2.25, half: [2.4, 1.8], rise: 2.2, alive: () => V.cur === v, ttl: 20, ring: true, subject: 2.3 });
   // a returning visitor is recognised by the keepsake they left: it glows softly as they arrive
@@ -768,8 +771,14 @@ export function greet(k) {
     r.met = Date.now();
     const kid = KEEPS[k];
     lastUnlockedKeep = kid;
+    const goKeep = () => {
+      if (S.keepOff?.[kid]) S.keepOff[kid] = false;
+      focusWorldTarget({ id: 'keep:' + kid, anchor: () => { const sp = keepsakeSpot(kid); return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7]; }, label: tr('k.' + kid), desc: tr('kd.' + kid), zoom: 2.15 });
+      pingKeepsake(kid, { dur: 6.5, kind: 'locate', burstNow: true });
+    };
     pingKeepsake(kid, { dur: 7.0, kind: 'new', burstNow: true });
-    toast(tr('t.keep', { who: tr('g.' + k), k: tr('k.' + kid) }), 'win', tr('kd.' + kid));
+    toast(tr('t.keep', { who: tr('g.' + k), k: tr('k.' + kid) }), 'win', tr('kd.' + kid), goKeep);
+    suggestFocus({ id: 'keep:' + kid, label: tr('focus.sg.keep', { k: tr('k.' + kid) }), sub: tr('focus.sg.keep.sub', { who: tr('g.' + k) }), anchor: () => { const sp = keepsakeSpot(kid); return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7]; }, zoom: 2.15, half: [2.2, 1.5], rise: 1.8, ttl: 26, pri: 2, onAccept: () => pingKeepsake(kid, { dur: 6.5, kind: 'locate', burstNow: true }) });
   }
   if (V.cur && V.cur.k === k) {
     V.cur.st.greeted = 1;

@@ -12,6 +12,12 @@ import { t as tr } from './i18n.js';
 import './focus-places-text.js';
 
 const POND = { x: 5.2, z: -4.6 };
+const barnAt = () => siteAt('barn') || { x: 19.4, z: -4.8 };
+const wellAt = () => siteAt('well') || { x: 19.2, z: -1.75 };
+const marketAt = () => {
+  const m = PROJECTS.find((p) => p.k === 'market');
+  return m ? projSpot(m) : { x: 27.4, z: 1.9 };
+};
 const dawn = (d) => (d > 0.16 && d < 0.3) || (d > 0.72 && d < 0.86);
 const nightish = (e) => e.night > 0.45;
 const dayish = (e) => e.night < 0.35;
@@ -72,7 +78,7 @@ registerCritters('pond', [
 
 registerCritters('pasture', [
   { id: 'meadow.hare', size: 1.1, when: (e) => dawn(e.day) && !e.top,
-    pos: (t, e, st) => [24.6 - (st.react > 0 ? (1 - st.react) * 1.2 : 0), -2.7, 0],
+    pos: (t, e, st) => { const b = barnAt(); return [b.x + 5.2 - (st.react > 0 ? (1 - st.react) * 1.2 : 0), clamp(b.z + 2.1, -5.0, 4.8), 0]; },
     draw: (g, u, t, st) => {
       const h = hopOf(st, u, 0.7), twitch = Math.sin(t * 5) > 0.92 ? 0.25 : 0;
       g.translate(0, -h); shadow(g, u, 0.3);
@@ -84,7 +90,7 @@ registerCritters('pasture', [
       eye(g, u * 0.34, -u * 0.38, u * 0.025);
     } },
   { id: 'meadow.owl', size: 1.0, when: nightish,
-    pos: () => [16.4, -2.3, 1.2],
+    pos: () => { const b = barnAt(); return [b.x - 3.0, clamp(b.z + 2.5, -5.0, 4.8), 1.2]; },
     draw: (g, u, t, st, e) => {
       const blink = Math.sin(t * 0.9) > 0.95 ? 0.15 : 1;
       oval(g, 0, u * 0.28, u * 0.06, u * 0.28, PAL.wood2);   // the fence post
@@ -98,17 +104,17 @@ registerCritters('pasture', [
 
 registerCritters('plaza', [
   { id: 'plaza.dove', size: 0.9, hit: 0.8, when: dayish,
-    pos: (t) => [21.0 + Math.sin(t * 0.45) * 0.5, -1.1 + Math.cos(t * 0.35) * 0.35, 0.15],
+    pos: (t) => { const w = wellAt(); return [w.x + 1.8 + Math.sin(t * 0.45) * 0.5, w.z + 0.65 + Math.cos(t * 0.35) * 0.35, 0.15]; },
     draw: (g, u, t, st) => { if (st.react > 0) { g.strokeStyle = alpha(PAL.cream, st.react); g.lineWidth = 1.5; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(-u * 0.2 + i * u * 0.2, -u * 0.3); g.lineTo(-u * 0.2 + i * u * 0.2, -u * (0.5 + (1 - st.react) * 0.6)); g.stroke(); } } } },
   { id: 'plaza.coin', size: 0.8,
-    pos: () => [23.9, -0.35, 0],
+    pos: () => { const w = wellAt(); return [clamp(w.x + 4.7, 8.5, GATE_X - 2.2), clamp(w.z + 1.4, -5.0, 5.0), 0]; },
     draw: (g, u, t, st) => {
       oval(g, 0, -u * 0.04, u * 0.13, u * 0.05, PAL.gold); oval(g, 0, -u * 0.06, u * 0.1, u * 0.035, tint(PAL.gold, 0.35));
       const gl = Math.max(0, Math.sin(t * 2.2));
       if (gl > 0.7) { g.strokeStyle = alpha('#fff', (gl - 0.7) * 3); g.lineWidth = 1; g.beginPath(); g.moveTo(-u * 0.14, -u * 0.1); g.lineTo(u * 0.14, -u * 0.1); g.moveTo(0, -u * 0.22); g.lineTo(0, u * 0.02); g.stroke(); }
     } },
   { id: 'plaza.cat', size: 1.0, when: dayish,
-    pos: () => [20.0, -0.1, 0],
+    pos: () => { const w = wellAt(); return [w.x + 0.8, clamp(w.z + 1.65, -5.0, 5.0), 0]; },
     draw: (g, u, t, st) => {
       const br = Math.sin(t * 1.3) * u * 0.012, fur = mixHex(PAL.peach, PAL.wood, 0.3);
       shadow(g, u, 0.3);
@@ -122,7 +128,7 @@ registerCritters('plaza', [
 
 registerCritters('market', [
   { id: 'market.parrot', size: 1.0, when: dayish,
-    pos: () => [27.0, 1.0, 1.7],
+    pos: () => { const m = marketAt(); return [m.x - 0.4, m.z - 0.9, 1.7]; },
     draw: (g, u, t, st) => {
       const sway = Math.sin(t * 1.6) * 0.06 + (st.react > 0 ? Math.sin(t * 30) * 0.2 : 0);
       g.rotate(sway);
@@ -132,7 +138,7 @@ registerCritters('market', [
       g.strokeStyle = PAL.wood2; g.lineWidth = Math.max(1.2, u * 0.05); g.beginPath(); g.moveTo(-u * 0.2, u * 0.04); g.lineTo(u * 0.2, u * 0.04); g.stroke();
     } },
   { id: 'market.curio', size: 0.9,
-    pos: () => [30.0, 0.5, 0],
+    pos: () => { const m = marketAt(); return [m.x + 2.6, m.z - 1.4, 0]; },
     draw: (g, u, t, st) => {
       shadow(g, u, 0.25);
       g.fillStyle = PAL.wood; g.beginPath(); g.roundRect(-u * 0.16, -u * 0.22, u * 0.32, u * 0.2, u * 0.04); g.fill();
@@ -142,7 +148,7 @@ registerCritters('market', [
       if (open || Math.sin(t * 1.7) > 0.8) glow(g, 0, -u * 0.3, u * 0.35, PAL.gold, 0.45);
     } },
   { id: 'market.mouse', size: 0.8, when: nightish,
-    pos: (t) => [26.8 + Math.sin(t * 0.7) * 0.25, 0.25, 0],
+    pos: (t) => { const m = marketAt(); return [m.x - 0.6 + Math.sin(t * 0.7) * 0.25, m.z - 1.65, 0]; },
     draw: (g, u, t, st) => {
       const nib = Math.sin(t * 9) * u * 0.01;
       shadow(g, u, 0.15);

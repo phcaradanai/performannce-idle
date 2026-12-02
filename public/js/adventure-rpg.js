@@ -1,6 +1,6 @@
 // Living Adventure RPG simulation engine & persistent cross-expedition memory.
 // Cleanly decoupled from render.js / world.js circular imports via bindAdvWorld().
-import { suggestFocus } from './focus.js';
+import { suggestFocus, setFocusSpot } from './focus.js';
 import { clamp, mulberry, PAL, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import './adventure-text.js';
@@ -642,10 +642,11 @@ export function completeJourney(exp) {
     W.earn('gold', goldR, (W.coreX || 18) + 2, 0, 5);
     W.earn(destId === 'wild' || destId === 'ocean' ? 'wood' : 'stone', matR, (W.coreX || 18) + 3, 0, 4);
   }
+  const goGate = () => setFocusSpot('gate');
   if (unlockedRoute && W?.toast) {
-    W.toast(tr('adv.routeUnlocked', { place: tr('dest.' + unlockedRoute) }), 'elite', tr('adv.routeUnlocked.sub'));
+    W.toast(tr('adv.routeUnlocked', { place: tr('dest.' + unlockedRoute) }), 'elite', tr('adv.routeUnlocked.sub'), goGate);
   } else if (firstDisc && W?.toast) {
-    W.toast(tr('adv.cap.discovery', { disc: tr('adv.disc.' + discId) }), 'win', tr('adv.disc.' + discId + '.d'));
+    W.toast(tr('adv.cap.discovery', { disc: tr('adv.disc.' + discId) }), 'win', tr('adv.disc.' + discId + '.d'), goGate);
   }
   W?.refreshBonus?.();
   return { discId, firstDisc, unlockedRoute };

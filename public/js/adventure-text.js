@@ -77,6 +77,7 @@ addText({
   'adv.stageKind.camp': 'Campfire',
   'adv.stageKind.boss': 'Guardian',
   'adv.stageKind.discovery': 'Discovery',
+  'adv.telegraph': 'Brace!',
 
   // Journal UI
   'adv.tabAtlas': 'Destination Atlas',
@@ -105,7 +106,7 @@ addText({
   'adv.cap.camp': 'Resting by a warm watercolor fire; sharing stories & stew.',
   'adv.cap.skirmish': 'Wild foes block the path! {hero} leads the countercharge!',
   'adv.cap.wonder': 'Welcomed by friendly locals & peaceful spirits!',
-  'adv.cap.boss': 'Boss Battle: {boss} bars the sanctum!',
+  'adv.cap.boss': '{boss} bars the sanctum!',
   'adv.cap.discovery': 'Eureka! Discovered {disc}!',
   'adv.cap.victory': '{boss} bows in defeat — treasure & tales secured!',
 
@@ -331,6 +332,7 @@ addText({
   'adv.stageKind.camp': 'ตั้งแคมป์',
   'adv.stageKind.boss': 'บอสผู้เฝ้าดินแดน',
   'adv.stageKind.discovery': 'ค้นพบ!',
+  'adv.telegraph': 'เตรียมรับมือ!',
 
   'adv.tabAtlas': 'แผนที่จุดหมาย',
   'adv.tabParty': 'สมาชิกและแต่งตัว',
@@ -354,14 +356,14 @@ addText({
   'adv.cap.travel.desert': 'เดินตามกองคาราวานเครื่องเทศข้าม{place}…',
   'adv.cap.travel.forbidden': 'ก้าวข้ามซุ้มประตูโคมแดงเข้าสู่{place}…',
   'adv.cap.travel.sunken': 'เดินข้ามสะพานแสงดาวลอยฟ้าแห่ง{place}…',
-  'adv.cap.camp': 'พักผิงไฟสีน้ำอุ่นๆ ล้อมวงกินสตูว์และแลกเปลี่ยนเรื่องเล่า',
-  'adv.cap.skirmish': 'เจอตัวป่วนดักหน้า! {hero} นำทีมเปิดฉากโต้กลับทันที!',
-  'adv.cap.wonder': 'ชาวเมืองและภูตท้องถิ่นออกมาต้อนรับอย่างอบอุ่นใจ!',
-  'adv.cap.boss': 'ศึกใหญ่! {boss} ออกมาขวางหน้าประตูวิหาร!',
+  'adv.cap.camp': 'ตั้งแคมป์ผิงไฟอุ่นๆ ล้อมวงซดสตูว์ร้อนและเล่าเรื่องสู่กันฟัง',
+  'adv.cap.skirmish': 'เจอเจ้าตัวป่วนดักทาง! {hero} นำทีมเปิดฉากตั้งรับทันที!',
+  'adv.cap.wonder': 'ชาวเมืองและภูตเจ้าถิ่นออกมาต้อนรับอย่างอบอุ่นเป็นกันเอง!',
+  'adv.cap.boss': 'ศึกตัดสิน! {boss} ออกมาขวางหน้าประตูวิหาร!',
   'adv.cap.discovery': 'เย้! คณะของเราค้นพบ{disc}แล้ว!',
-  'adv.cap.victory': '{boss} ยอมจำนนแต่โดยดี — เก็บสมบัติพร้อมเรื่องเล่ากลับบ้าน!',
+  'adv.cap.victory': '{boss} ยอมวางอาวุธแต่โดยดี — เก็บสมบัติพร้อมเรื่องเล่ากลับอาณาจักร!',
 
-  'adv.ev.merchant.q': 'พ่อค้าพเนจรแบรมยื่นข้อเสนอ: โคมไฟอุ่นใจ หรือม้วนแผนที่เก่าคร่ำคร่า?',
+  'adv.ev.merchant.q': 'พ่อค้าพเนจรแบรมยื่นข้อเสนอ: โคมไฟกลิ่นเครื่องเทศหอมอุ่น หรือม้วนแผนที่เก่าคร่ำคร่า?',
   'adv.ev.merchant.a': 'ซื้อโคมไฟเครื่องเทศ',
   'adv.ev.merchant.b': 'แลกม้วนแผนที่เก่า',
   'adv.ev.merchant.oa': 'แสงอุ่นทำให้ทีมฮึกเหิม แถมส่องเจอทางลัดด้วย!',

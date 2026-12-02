@@ -50,10 +50,10 @@ body.quiet.idle #hud:focus-within button, body.quiet.idle.panel-open #hud button
   #hud .res span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #hud .ic { width: 8px; height: 8px; }
 }
-#toasts { z-index: 2; top: 46px; max-width: min(80%, 420px); max-height: 44%; overflow: hidden; transition: bottom .3s ease; }
-body.v #toasts { top: auto; bottom: calc(54px + var(--pane-b, 0px)); max-height: 28%; max-width: calc(100% - 16px); }
+#toasts { z-index: 2; left: calc((100% - var(--pane-r, 0px)) / 2); top: 46px; max-width: min(80%, calc(100% - var(--pane-r, 0px) - 20px), 420px); max-height: calc(100% - 56px); overflow: hidden; transition: bottom .3s ease, left .3s ease; }
+body.v #toasts { left: 50%; top: auto; bottom: calc(54px + var(--pane-b, 0px)); max-height: 28%; max-width: calc(100% - 16px); }
 @container (max-width: 465px) {
-  body:not(.v) #toasts { top: auto; bottom: 8px; max-height: 37%; }
+  body:not(.v) #toasts { top: auto; bottom: 8px; max-height: 44%; }
 }
 .toast {
   animation: toast-in .55s cubic-bezier(.2, .8, .2, 1) backwards;
@@ -378,8 +378,8 @@ body.wc .hr-dlg .box { background-image: radial-gradient(circle at 14% 10%, rgba
 
 /* ---------- arrange mode floating bar ---------- */
 #arrangeBar {
-  position: absolute; left: 50%; top: 42px; transform: translateX(-50%);
-  z-index: 24; width: max-content; max-width: calc(100% - 20px);
+  position: absolute; left: calc((100% - var(--pane-r, 0px)) / 2); top: 42px; transform: translateX(-50%);
+  z-index: 24; width: max-content; max-width: calc(100% - var(--pane-r, 0px) - 20px);
   display: flex; flex-direction: column; align-items: stretch; gap: 5px;
   padding: 6px 10px; border-radius: 13px;
   background: var(--glass-strong, rgba(251, 244, 232, 0.94));
@@ -387,7 +387,20 @@ body.wc .hr-dlg .box { background-image: radial-gradient(circle at 14% 10%, rgba
   border: 1px solid var(--rim); box-shadow: var(--soft);
   color: var(--ink); font-size: 11px;
 }
-body.v #arrangeBar { top: auto; bottom: 54px; max-height: 44vh; overflow-y: auto; }
+body.v #arrangeBar { left: 50%; top: auto; bottom: calc(54px + var(--pane-b, 0px)); max-width: calc(100% - 14px); max-height: 44vh; overflow-y: auto; }
+@container (max-width: 340px) {
+  #arrangeBar { padding: 5px 6px; gap: 4px; font-size: 10px; }
+  #arrangeBar .ab-sep { display: none; }
+  #arrangeBar button { padding: 2px 6px; font-size: 10px; }
+  #arrangeBar .ab-hint { font-size: 9.5px; }
+}
+@media (max-height: 300px) and (min-width: 600px) {
+  #arrangeBar { top: 38px; padding: 3px 8px; gap: 3px; font-size: 10.5px; }
+  #arrangeBar .ab-row:nth-child(2) { overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; scrollbar-width: none; }
+  #arrangeBar .ab-row:nth-child(2)::-webkit-scrollbar { display: none; }
+  #arrangeBar .ab-row:nth-child(2) .ab-grp { flex-wrap: nowrap; }
+  #arrangeBar .ab-hint { display: none; }
+}
 #arrangeBar[hidden] { display: none; }
 #arrangeBar .ab-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; }
 #arrangeBar .ab-grp { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
@@ -406,8 +419,8 @@ body.v #arrangeBar { top: auto; bottom: 54px; max-height: 44vh; overflow-y: auto
 /* ---------- point-focus inspection bar ---------- */
 #focusBtn.on { background: var(--on); border-color: var(--on-rim); }
 #focusBar {
-  position: absolute; left: 50%; top: 42px; transform: translateX(-50%);
-  z-index: 23; width: max-content; max-width: calc(100% - 20px);
+  position: absolute; left: calc((100% - var(--pane-r, 0px)) / 2); top: 42px; transform: translateX(-50%);
+  z-index: 23; width: max-content; max-width: calc(100% - var(--pane-r, 0px) - 20px);
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 5px 10px; border-radius: 13px;
   background: var(--glass-strong, rgba(251, 244, 232, 0.94));
@@ -415,7 +428,7 @@ body.v #arrangeBar { top: auto; bottom: 54px; max-height: 44vh; overflow-y: auto
   border: 1px solid var(--rim2); box-shadow: var(--soft);
   color: var(--ink); font-size: 11px;
 }
-body.v #focusBar { top: auto; bottom: calc(12px + var(--pane-b, 0px)); max-width: calc(100% - 14px); max-height: 44vh; overflow-y: auto; }
+body.v #focusBar { left: 50%; top: auto; bottom: calc(12px + var(--pane-b, 0px)); max-width: calc(100% - 14px); max-height: 44vh; overflow-y: auto; }
 @container (max-width: 465px) {
   body:not(.v) #focusBar { top: 72px; }
 }
@@ -430,8 +443,15 @@ body.v #focusBar { top: auto; bottom: calc(12px + var(--pane-b, 0px)); max-width
 #focusBar button:hover { background: rgba(255,255,255,0.95); }
 #focusBar button.on { background: var(--on); border-color: var(--on-rim); font-weight: 600; }
 #focusBar button.fb-close { background: color-mix(in srgb, var(--p-sage) 22%, #fff); border-color: color-mix(in srgb, var(--p-sage) 60%, var(--p-ink)); font-weight: 600; }
-body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts { top: auto; bottom: 10px; max-height: 28%; z-index: 25; }
+body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts,
+body:not(.v) #stage:has(#focusChip:not([hidden])) #toasts { left: auto; right: calc(12px + var(--pane-r, 0px)); transform: none; top: auto; bottom: 56px; max-height: 28%; z-index: 25; }
+@media (max-height: 240px) {
+  body:not(.v) #stage:has(#focusBar:not([hidden])) #toasts,
+  body:not(.v) #stage:has(#focusChip:not([hidden])) #toasts { bottom: 8px; }
+}
 body.v #stage:has(#focusBar:not([hidden])) #toasts { top: 112px; bottom: auto; max-height: 24%; z-index: 25; }
+body.v #stage:has(#focusChip:not([hidden])) #toasts { bottom: calc(64px + var(--pane-b, 0px)); max-height: 24%; z-index: 25; }
+#focusBar .fb-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--p-gold); margin-left: 5px; vertical-align: middle; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 html[lang="th"] #focusBar button, html[lang="th"] #focusBar .fb-desc { line-height: 1.38; }
 /* many places: the pills scroll in one tidy row instead of wrapping into a tall block (works at ~300px too) */
 #focusBar .fb-row { flex-wrap: nowrap; max-width: 100%; }
@@ -461,8 +481,8 @@ body.v #focusBar .fb-pills { max-width: calc(100vw - 150px); }
 }
 /* "look here": a quiet offer, never a camera grab */
 #focusChip {
-  position: absolute; left: 50%; top: 42px; transform: translateX(-50%); z-index: 22;
-  display: flex; align-items: center; gap: 7px; max-width: calc(100% - 20px); width: max-content;
+  position: absolute; left: calc((100% - var(--pane-r, 0px)) / 2); top: 42px; transform: translateX(-50%); z-index: 22;
+  display: flex; align-items: center; gap: 7px; max-width: calc(100% - var(--pane-r, 0px) - 20px); width: max-content;
   padding: 4px 6px 4px 10px; border-radius: 999px; font-size: 11px; color: var(--ink);
   background: var(--glass-strong, rgba(251, 244, 232, 0.94)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--rim2); box-shadow: var(--soft); animation: chipIn .45s cubic-bezier(.2,.8,.2,1) both;
@@ -569,4 +589,7 @@ html[lang="th"] .celeb-card, html[lang="th"] .spec-card, html[lang="th"] .farm-c
   background: color-mix(in srgb, var(--p-gold) 28%, #fff); border: 1px solid color-mix(in srgb, var(--p-gold) 70%, var(--p-ink));
   font-weight: 600; color: var(--ink); white-space: nowrap;
 }
+.toast.clickable { pointer-events: auto; cursor: pointer; transition: transform .15s, opacity .35s, box-shadow .15s; }
+.toast.clickable:hover { transform: translateY(-1px); box-shadow: var(--soft); }
+.toast-go { font-style: normal; opacity: .65; margin-left: 6px; font-size: 10.5px; }
 

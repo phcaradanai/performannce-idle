@@ -33,7 +33,7 @@ import {
   isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
 } from './layout.js';
 import { followRef, followNext, canFollow, followedNow, toggleTour, tourOn, holdTour, onTourChange } from './focus-follow.js';
-import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
+import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus, spotActivity } from './focus.js';
 import { cam } from './cam.js';
 import {
   SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
@@ -146,8 +146,25 @@ export function updateHUD() {
     let el = toastEls.get(ts);
     if (!el) {
       el = document.createElement('div');
-      el.className = 'toast ' + ts.kind;
-      el.textContent = ts.text;
+      el.className = 'toast ' + ts.kind + (ts.action ? ' clickable' : '');
+      const span = document.createElement('span');
+      span.textContent = ts.text;
+      el.append(span);
+      if (ts.action) {
+        const go = document.createElement('i');
+        go.className = 'toast-go';
+        go.textContent = '↗';
+        el.append(go);
+        el.title = tr('toast.clickTip');
+        el.addEventListener('pointerdown', (e) => e.stopPropagation());
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeCard();
+          if (isArranging()) { setArranging(false); syncArrangeUI(); }
+          ts.action?.();
+          ts.t = Math.max(ts.t, ts.life - 0.3);
+        });
+      }
       if (ts.sub) { const small = document.createElement('small'); small.textContent = ts.sub; el.append(small); }
       box.appendChild(el);
       toastEls.set(ts, el);
@@ -1311,7 +1328,10 @@ export function syncFocusUI() {
   const custom = activeCustomFocus();
   const list = spotsNow();
   const sp = list.find((s) => s.id === id) || list[0] || FOCUS_SPOTS[0];
-  const pills = list.map((s) => `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}">${esc(spotLabel(s))}</button>`).join('');
+  const pills = list.map((s) => {
+    const live = spotActivity(s.id);
+    return `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}${live ? ' live' : ''}">${esc(spotLabel(s))}${live ? '<i class="fb-dot"></i>' : ''}</button>`;
+  }).join('');
   const customPill = custom ? `<span class="fb-custom">✦ ${esc(custom.label)}</span>` : '';
   const desc = custom ? (typeof custom.desc === 'function' ? custom.desc() : custom.desc) : spotDesc(sp);
   const nTot = custom ? 0 : totalIn(sp.id), nHave = nTot ? foundIn(sp.id) : 0;
