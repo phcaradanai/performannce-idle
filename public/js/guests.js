@@ -710,7 +710,7 @@ export const keepShown = (k) => S.guests[k]?.met && !(S.keepOff || {})[KEEPS[k]]
 const V = { cur: null, next: 150, recent: [], force: null };
 function sayAs(v, text) {
   // the visitor speaks in a little bubble at its own spot (villagers' bubbles need a villager)
-  live.bubbles.push({ who: { x: v.x, z: v.z, h: ((E[v.k].box[1] + 0.3) * (E[v.k].sc || 1) + (v.y || 0)) / 1.9 }, text, t: 0, life: 4.5 });
+  live.bubbles.push({ who: { x: v.x, z: v.z, h: ((E[v.k].box[1] + 0.3) * (E[v.k].sc || 1) + (v.y || 0)) / 1.9 }, text, t: 0, life: 4.5, pri: 1 });
 }
 function start(e) {
   const v = { k: e.k, u: 0, dur: e.dur, x: 0, z: 0, y: 0, face: -1, moving: true, st: { seed: Math.random() * 9 } };

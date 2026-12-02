@@ -29,6 +29,7 @@ import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
+import { scenic } from './scenic.js';
 import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout } from './layout.js';
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
@@ -1696,33 +1697,45 @@ function drawTexts(ctx) {
     ctx.beginPath(); ctx.arc(q[0] + ctx.measureText(tx.text).width / 2 + fs * 0.45, q[1] - fs * 0.33, fs * 0.28, 0, TAU); ctx.fill();
   }
 }
+// Thought bubbles are a murmur, not a crowd: only the newest few are shown (one in scenic view), a bubble that would sit
+// on another is nudged up out of the way or skipped, and they are drawn soft so the scenery stays readable beneath.
 function drawBubbles(ctx) {
-  const fs = Math.round(clamp(cam.ks * 0.62, 10, 14));
+  const fs = Math.round(clamp(cam.ks * 0.56, 9.5, 12.5));
   ctx.font = `600 ${fs}px "Segoe UI", "Leelawadee UI", system-ui, sans-serif`;
   ctx.textAlign = 'center';
-  for (const b of live.bubbles) {
+  const cap = scenic.on ? 1 : cam.W < 330 ? 2 : 3;
+  const seen = live.bubbles.filter((b) => b.who.visible !== false && onScreenX(b.who.x)).sort((a, b) => (b.pri || 0) - (a.pri || 0) || a.t - b.t).slice(0, cap);
+  const placed = [];
+  for (const b of seen) {
     const v = b.who;
-    if (!onScreenX(v.x)) continue;
     const raw = P(v.x, v.z, (v.h || 1) * 1.9);
     const q = sceneToScreen(raw[0], raw[1]);
     const u = b.t / b.life;
-    const a = Math.min(1, b.t * 5, (1 - u) * 5);
-    const maxW = Math.min(220, cam.W - 24);
+    const a = Math.min(1, b.t * 4, (1 - u) * 4) * 0.92;
+    const maxW = Math.min(190, cam.W - 24);
     if (maxW < 24) continue;
     const lines = Gs.wrap(ctx, b.text, maxW);
     if (!lines.length) continue;
-    const row = fs + 5, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 16, h = row * lines.length + 10;
+    const row = fs + 4, w = Math.min(maxW, Math.max(...lines.map(line => ctx.measureText(line).width))) + 14, h = row * lines.length + 8;
     const x = clamp(q[0], w / 2 + 8, cam.W - w / 2 - 8);
-    const floor = cam.H - 9;
-    const y = clamp(q[1] - 4, Math.min(floor, h + (cam.view === 'top' ? 108 : cam.W <= 465 ? 74 : 44)), floor);
+    const floor = cam.H - 9, ceil = Math.min(floor, h + (cam.view === 'top' ? 108 : cam.W <= 465 ? 74 : 44));
+    let y = clamp(q[1] - 4, ceil, floor), ok = true;
+    for (let n = 0; n < 3; n++) {
+      const hit = placed.find((r) => x - w / 2 < r.x1 + 4 && x + w / 2 > r.x0 - 4 && y - h < r.y1 + 3 && y > r.y0 - 3);
+      if (!hit) break;
+      y = hit.y0 - 6;
+      if (y < ceil) { ok = false; break; }
+    }
+    if (!ok) continue;
+    placed.push({ x0: x - w / 2, x1: x + w / 2, y0: y - h, y1: y + 5 });
     const tip = clamp(q[0], x - w / 2 + 8, x + w / 2 - 8);
     ctx.globalAlpha = a;
-    ctx.fillStyle = alpha(PAL.cream, 0.94);
-    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(14, h / 2)); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(tip - 4, y - 1); ctx.lineTo(tip, y + 5); ctx.lineTo(tip + 4, y - 1); ctx.fill();
-    ctx.strokeStyle = alpha(PAL.ink, 0.18); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(14, h / 2)); ctx.stroke();
-    ctx.fillStyle = PAL.ink;
-    lines.forEach((line, i) => ctx.fillText(line, x, y - h + fs + 4 + i * row, maxW));
+    ctx.fillStyle = alpha(PAL.cream, 0.88);
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(12, h / 2)); ctx.fill();
+    if (y >= q[1] - 6) { ctx.beginPath(); ctx.moveTo(tip - 3.5, y - 1); ctx.lineTo(tip, y + 4.5); ctx.lineTo(tip + 3.5, y - 1); ctx.fill(); }
+    ctx.strokeStyle = alpha(PAL.ink, 0.12); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, Math.min(12, h / 2)); ctx.stroke();
+    ctx.fillStyle = alpha(PAL.ink, 0.92);
+    lines.forEach((line, i) => ctx.fillText(line, x, y - h + fs + 3 + i * row, maxW));
     ctx.globalAlpha = 1;
   }
 }

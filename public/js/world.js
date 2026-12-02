@@ -574,12 +574,13 @@ export function floatText(text, x, z, y, kind) {
 }
 export function toast(text, kind = 'info', sub = '', action = null) {
   const fn = typeof action === 'function' ? action : action?.onClick || null;
-  live.toasts.push({ text, kind, sub, action: fn, t: 0, life: kind === 'elite' ? 6 : fn ? 4.8 : 3.4 });
+  live.toasts.push({ text, kind, sub, action: fn, t: 0, life: kind === 'elite' ? 6 : fn ? 4.8 : kind === 'info' || kind === 'moment' ? 2.8 : 3.2 });
   if (live.toasts.length > 4) live.toasts.shift();
 }
 export function say(v, text, life = 3.6) {
   live.bubbles = live.bubbles.filter((b) => b.who !== v);
   live.bubbles.push({ who: v, text, t: 0, life });
+  if (live.bubbles.length > 8) live.bubbles.splice(0, live.bubbles.length - 8);   // old murmurs are not worth keeping
 }
 export function burst(x, z, y, n, type, col) {
   for (let i = 0; i < n; i++) {

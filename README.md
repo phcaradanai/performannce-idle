@@ -336,6 +336,12 @@ Residents notice each other (`public/js/social.js`): idle townsfolk turn toward 
 over to see, grazing animals lift their heads when someone walks by, neighbours who meet stop to chat, the pasture notices
 a pet, and a visitor's keepsake glows when they come back. It only nudges facing, pauses and bubbles that already exist.
 
+**A quiet interface.** The HUD is two slim pills and five small buttons that rest at reduced opacity; notices are compact
+and gather in the foreground corner (never over the skyline); at most three thought bubbles show at once, newest first
+and nudged apart (the visitor's is kept). **H** (or the eye button) switches on *Scenic view*: the HUD fades away until the
+pointer visits the eye at the top edge, only urgent notices appear, and one bubble at a time floats. It is a display
+preference kept in the browser (`public/js/scenic.js`), never in the save.
+
 ## Long-term play
 
 Resources now build toward goals you can see. Everything runs on fixed clocks (never your PC's
