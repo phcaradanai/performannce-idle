@@ -8,7 +8,7 @@
 import { cam, P, Pc, onScreenX, foregroundY } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
-import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen } from './util.js';
+import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen, theme } from './util.js';
 import { t as tr, tl, nameOf, lang } from './i18n.js';
 import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
@@ -17,7 +17,17 @@ import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
 const circ = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0.1, r), 0, TAU); ctx.fill(); };
 const ell = (ctx, x, y, rx, ry, rot = 0) => { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, TAU); ctx.fill(); };
-function shadow(ctx, x, y, rx, a = 0.18) { ctx.fillStyle = `rgba(70,55,79,${a})`; ell(ctx, x, y, rx, rx * 0.22); }
+function shadow(ctx, x, y, rx, a = 0.18) {
+  ctx.fillStyle = alpha(theme.shadeCol, a * 0.48); ell(ctx, x, y, rx * 1.18, rx * 0.26);
+  ctx.fillStyle = alpha(theme.shadeCol, a * 0.62); ell(ctx, x, y, rx * 0.82, rx * 0.15);
+}
+function material(ctx, color, x, y, r) {
+  const wash = ctx.createRadialGradient(x - r * 0.33, y - r * 0.42, r * 0.06, x, y, r);
+  wash.addColorStop(0, tint(color, 0.55));
+  wash.addColorStop(0.55, color);
+  wash.addColorStop(1, shade(color, 0.28));
+  return wash;
+}
 function line(ctx, pts, col, w) { ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, w); ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
 function wheel(ctx, x, y, r, rot) {
   ctx.fillStyle = PAL.woodDark; circ(ctx, x, y, r);
@@ -145,7 +155,7 @@ function drawSaucer(ctx, x, y, s, t, v) {
 
 // sci-fi: an astronaut who has drifted down a long, long way
 function drawAstronaut(ctx, x, y, s, t, v) {
-  const f = v.face, st = v.st, suit = PAL.cream, trim = PAL.coral;
+  const f = v.face, st = v.st, suit = mixHex(PAL.cream, PAL.stone, 0.39), trim = PAL.coral;
   if (st.flag) drawAstroFlagAt(ctx, x + f * 1.0 * s, y, s * 0.85, t);
   shadow(ctx, x, (v.gy ?? y), s * 0.45);
   if (st.chute > 0) {
@@ -158,20 +168,35 @@ function drawAstronaut(ctx, x, y, s, t, v) {
     ctx.globalAlpha /= st.chute;
   }
   if (st.jet > 0) { const fl = 0.3 + Math.random() * 0.2; ctx.fillStyle = alpha(PAL.emberHot, 0.9); ell(ctx, x - f * 0.25 * s, y - 0.3 * s + fl * s * 0.5, 0.12 * s, fl * s); }
-  // backpack, legs, body
-  ctx.fillStyle = PAL.stone2; rr(ctx, x - f * 0.45 * s - 0.17 * s, y - 1.25 * s, 0.34 * s, 0.6 * s, 0.08 * s);
+  // Quilted joints and a piped shell stay legible against cream clouds.
+  const pack = mixHex(PAL.stone2, PAL.sky, 0.28);
+  ctx.fillStyle = material(ctx, pack, x - f * 0.48 * s, y - 0.99 * s, 0.49 * s);
+  rr(ctx, x - f * 0.45 * s - 0.17 * s, y - 1.25 * s, 0.34 * s, 0.6 * s, 0.08 * s);
   const step = v.moving ? Math.sin(t * 8) * 0.08 * s : 0;
-  ctx.fillStyle = shade(suit, 0.08); rr(ctx, x - 0.25 * s + step, y - 0.55 * s, 0.2 * s, 0.55 * s, 0.08 * s); rr(ctx, x + 0.05 * s - step, y - 0.55 * s, 0.2 * s, 0.55 * s, 0.08 * s);
-  ctx.fillStyle = suit; rr(ctx, x - 0.33 * s, y - 1.25 * s, 0.66 * s, 0.78 * s, 0.22 * s);
-  ctx.fillStyle = trim; ctx.fillRect(x - 0.33 * s, y - 0.9 * s, 0.66 * s, 0.1 * s);
-  // arms: one waves at you when it has landed
+  for (const side of [-1, 1]) {
+    const dx = x + side * (0.15 * s - step);
+    ctx.fillStyle = material(ctx, suit, dx, y - 0.38 * s, 0.38 * s);
+    rr(ctx, dx - 0.105 * s, y - 0.57 * s, 0.21 * s, 0.54 * s, 0.08 * s);
+    ctx.fillStyle = shade(pack, 0.11);
+    rr(ctx, dx - 0.109 * s, y - 0.14 * s, 0.24 * s, 0.14 * s, 0.065 * s);
+  }
+  ctx.fillStyle = material(ctx, suit, x, y - 0.94 * s, 0.6 * s);
+  rr(ctx, x - 0.33 * s, y - 1.25 * s, 0.66 * s, 0.78 * s, 0.22 * s);
+  ctx.fillStyle = trim; rr(ctx, x - 0.294 * s, y - 0.89 * s, 0.588 * s, 0.079 * s, 0.035 * s);
+  ctx.fillStyle = shade(pack, 0.18); rr(ctx, x - 0.14 * s, y - 1.095 * s, 0.27 * s, 0.13 * s, 0.041 * s);
+  ctx.fillStyle = PAL.core; circ(ctx, x + 0.054 * s, y - 1.034 * s, 0.024 * s);
   const wave = st.wave > 0 ? Math.sin(t * 9) * 0.35 : 0;
-  line(ctx, [[x - 0.3 * s, y - 1.12 * s], [x - 0.48 * s, y - 0.7 * s]], suit, s * 0.17);
-  if (st.wave > 0) line(ctx, [[x + 0.3 * s, y - 1.12 * s], [x + (0.55 + wave * 0.3) * s, y - 1.65 * s]], suit, s * 0.17);
-  else line(ctx, [[x + 0.3 * s, y - 1.12 * s], [x + 0.48 * s, y - 0.7 * s]], suit, s * 0.17);
+  const armY = y - (st.wave > 0 ? 1.62 : 0.71) * s;
+  const armX = x + (st.wave > 0 ? 0.55 + wave * 0.3 : 0.48) * s;
+  const sleeves = shade(suit, 0.14);
+  line(ctx, [[x - 0.3 * s, y - 1.12 * s], [x - 0.48 * s, y - 0.7 * s]], sleeves, s * 0.18);
+  line(ctx, [[x + 0.3 * s, y - 1.12 * s], [armX, armY]], sleeves, s * 0.18);
+  ctx.fillStyle = shade(pack, 0.20);
+  circ(ctx, x - 0.48 * s, y - 0.7 * s, 0.086 * s); circ(ctx, armX, armY, 0.086 * s);
   // helmet; turned to face the glass while waving
   const hx = x + (st.wave > 0 ? 0 : f * 0.05 * s), hy = y - 1.55 * s;
-  ctx.fillStyle = suit; circ(ctx, hx, hy, 0.36 * s);
+  ctx.fillStyle = material(ctx, suit, hx - 0.04 * s, hy, 0.41 * s); circ(ctx, hx, hy, 0.36 * s);
+  ctx.fillStyle = shade(pack, 0.24); ell(ctx, hx, hy + 0.025 * s, 0.292 * s, 0.234 * s);
   const g = ctx.createLinearGradient(hx - 0.25 * s, hy - 0.2 * s, hx + 0.25 * s, hy + 0.2 * s);
   g.addColorStop(0, PAL.glassLit); g.addColorStop(1, PAL.goldDark);
   ctx.fillStyle = g; ell(ctx, hx + (st.wave > 0 ? 0 : f * 0.08 * s), hy + 0.02 * s, 0.25 * s, 0.2 * s);
@@ -261,17 +286,37 @@ function drawMimicAt(ctx, x, y, s, t, st) {
 
 // fantasy: a wizard who travels by flying teapot
 function drawTeapot(ctx, x, y, s, t, v) {
-  const f = v.face, glaze = PAL.teal, band = PAL.cream;
-  // steam from the spout, trailing behind as it flies
-  for (let i = 0; i < 4; i++) { const u = (t * 0.7 + i / 4) % 1; ctx.fillStyle = alpha(PAL.cream, 0.7 * (1 - u)); circ(ctx, x + f * (1.35 - u * 1.8) * s, y - (1.2 + u * 0.9) * s, (0.12 + u * 0.25) * s); }
-  A.drawPerson(ctx, x - f * 0.1 * s, y - 1.25 * s, s * 0.8, v.st.p, t);
-  ctx.fillStyle = glaze; ell(ctx, x, y - 0.65 * s, 0.95 * s, 0.68 * s);
-  ctx.fillStyle = band; ctx.fillRect(x - 0.93 * s, y - 0.75 * s, 1.86 * s, 0.16 * s);
-  ctx.fillStyle = PAL.rose; for (const k of [-0.5, 0, 0.5]) circ(ctx, x + k * s, y - 0.67 * s, 0.06 * s);
-  ctx.strokeStyle = glaze; ctx.lineWidth = Math.max(1.5, 0.2 * s); ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(x + f * 0.8 * s, y - 0.55 * s); ctx.quadraticCurveTo(x + f * 1.3 * s, y - 0.6 * s, x + f * 1.4 * s, y - 1.1 * s); ctx.stroke();
-  ctx.lineWidth = Math.max(1.2, 0.13 * s); ctx.beginPath(); ctx.arc(x - f * 0.95 * s, y - 0.68 * s, 0.32 * s, f > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, f > 0 ? Math.PI * 1.5 : Math.PI * 0.5); ctx.stroke();
-  ctx.fillStyle = tint(glaze, 0.2); ell(ctx, x, y - 1.25 * s, 0.45 * s, 0.1 * s);
+  const f = v.face, glaze = PAL.teal;
+  for (let i = 0; i < 4; i++) {
+    const u = (t * 0.52 + i / 4) % 1;
+    A.drawPuff(ctx, x + f * (1.48 - u * 1.65) * s, y - (1.08 + u * 0.84) * s,
+      (0.14 + u * 0.26) * s, (0.10 + u * 0.18) * s, PAL.cream, 0.49 * (1 - u));
+  }
+  ctx.save(); ctx.translate(x, y); ctx.scale(f * s, s);
+  ctx.strokeStyle = material(ctx, glaze, -1.04, -0.80, 0.65);
+  ctx.lineWidth = 0.155;
+  ctx.beginPath(); ctx.ellipse(-0.93, -0.66, 0.33, 0.31, -0.16, 0, TAU); ctx.stroke();
+  ctx.fillStyle = material(ctx, glaze, 1.02, -0.77, 0.63);
+  ctx.beginPath(); ctx.moveTo(0.61, -0.60);
+  ctx.bezierCurveTo(1.02, -0.67, 1.15, -0.64, 1.30, -1.04);
+  ctx.quadraticCurveTo(1.39, -1.13, 1.53, -1.06);
+  ctx.bezierCurveTo(1.44, -0.97, 1.43, -0.42, 0.77, -0.39);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = shade(glaze, 0.43); ell(ctx, 1.43, -1.062, 0.097, 0.036, 0.10);
+  ctx.fillStyle = material(ctx, glaze, -0.10, -0.74, 1.14);
+  ell(ctx, 0, -0.65, 0.95, 0.64);
+  ctx.fillStyle = alpha(PAL.cream, 0.83);
+  ctx.beginPath(); ctx.moveTo(-0.91, -0.75); ctx.quadraticCurveTo(0, -0.59, 0.91, -0.75);
+  ctx.quadraticCurveTo(0.94, -0.71, 0.92, -0.63);
+  ctx.quadraticCurveTo(0, -0.48, -0.92, -0.63); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PAL.rose;
+  for (const k of [-1, 0, 1]) ell(ctx, k * 0.45, -0.61 - 0.025 * k * k, 0.046, 0.032, k * 0.25);
+  ctx.fillStyle = tint(glaze, 0.27); ell(ctx, -0.03, -1.211, 0.48, 0.11);
+  ctx.fillStyle = shade(glaze, 0.43); ell(ctx, -0.03, -1.218, 0.35, 0.067);
+  ctx.restore();
+  A.drawPerson(ctx, x - f * 0.06 * s, y - 1.24 * s, s * 0.8, v.st.p, t);
+  ctx.fillStyle = tint(glaze, 0.30);
+  ctx.beginPath(); ctx.ellipse(x - f * 0.03 * s, y - 1.20 * s, 0.46 * s, 0.095 * s, 0, 0, Math.PI); ctx.fill();
 }
 
 // modern: a courier on a scooter, looking for an address
@@ -291,30 +336,52 @@ function drawScooter(ctx, x, y, s, t, v) {
 
 // fantasy: a little naga in the duck pond, with a duck that likes riding on its head
 const POND = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
+function drawNagaHead(ctx, x, y, waterY, s, body) {
+  const cool = shade(body, 0.29), light = tint(body, 0.50);
+  ctx.save();
+  ctx.strokeStyle = material(ctx, body, x, y + 0.19 * s, 0.63 * s);
+  ctx.lineWidth = s * 0.38; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x + 0.17 * s, waterY - s * 0.09);
+  ctx.quadraticCurveTo(x - 0.09 * s, (waterY + y) * 0.5, x, y + 0.11 * s); ctx.stroke();
+  ctx.fillStyle = material(ctx, mixHex(PAL.rose, body, 0.20), x + 0.17 * s, y - 0.22 * s, 0.35 * s);
+  for (const k of [-1, 0, 1]) ell(ctx, x + (0.21 + 0.046 * (1 - Math.abs(k))) * s,
+    y + (k * 0.124 - 0.06) * s, 0.21 * s, 0.071 * s, -0.53 + k * 0.41);
+  ctx.fillStyle = material(ctx, body, x - 0.15 * s, y - 0.04 * s, 0.48 * s);
+  ell(ctx, x - 0.09 * s, y, 0.37 * s, 0.275 * s, -0.16);
+  ctx.fillStyle = light; ell(ctx, x - 0.294 * s, y + 0.086 * s, 0.198 * s, 0.118 * s, -0.19);
+  ctx.fillStyle = PAL.cream; circ(ctx, x - 0.195 * s, y - 0.066 * s, 0.085 * s);
+  ctx.fillStyle = PAL.ink; circ(ctx, x - 0.222 * s, y - 0.067 * s, 0.043 * s);
+  ctx.fillStyle = cool; circ(ctx, x - 0.404 * s, y + 0.042 * s, 0.028 * s);
+  ctx.restore();
+}
+
+function drawNagaCoil(ctx, x, y, height, s, body) {
+  ctx.fillStyle = material(ctx, body, x - 0.07 * s, y - height * 0.31, 0.49 * s);
+  ctx.beginPath(); ctx.ellipse(x, y, 0.36 * s, height, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = alpha(tint(body, 0.6), 0.55);
+  ell(ctx, x - 0.09 * s, y - height * 0.64, 0.112 * s, height * 0.21, -0.24);
+}
+
 function drawSerpentAt(ctx, t, u, light) {
-  const body = mixHex(PAL.teal, PAL.sage, 0.4), belly = tint(body, 0.4);
+  const body = mixHex(PAL.teal, PAL.sage, 0.4);
   const up = clamp(Math.min(u / 0.12, (1 - u) / 0.1));
   const s = cam.ks * 0.95;
   const ox = Math.sin(t * 0.25) * 1.1;
   for (let i = 3; i >= 0; i--) {
     const x = POND.x + ox + (i - 1.5) * 0.85, q = P(x, POND.z + 0.2, 0);
     const hh = (0.28 + 0.12 * Math.sin(t * 1.6 + i)) * up * s;
-    ctx.strokeStyle = alpha(PAL.cream, 0.55 * up); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.45 * s, 0.12 * s, 0, 0, TAU); ctx.stroke();
-    if (i === 0) continue;
-    ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.32 * s, hh + 0.01, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = belly; ctx.fillRect(q[0] - 0.3 * s, q[1] - 0.05 * s, 0.6 * s, 0.05 * s);
+    ctx.strokeStyle = alpha(PAL.cream, 0.47 * up); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(q[0], q[1] + 0.024 * s, 0.45 * s, 0.12 * s, 0, 0, TAU); ctx.stroke();
+    if (i > 0 && hh > 0.01) drawNagaCoil(ctx, q[0], q[1], hh, s, body);
   }
-  // the head at the front of the line, a frill and a duck
+  if (up <= 0.2) return;
   const hq = P(POND.x + ox - 1.6, POND.z + 0.2, 0), hy = hq[1] - (0.9 * up) * s;
-  if (up > 0.2) {
-    line(ctx, [[hq[0] + 0.15 * s, hq[1]], [hq[0], hy + 0.2 * s]], body, s * 0.36);
-    ctx.fillStyle = body; ell(ctx, hq[0] - 0.12 * s, hy, 0.36 * s, 0.26 * s);
-    ctx.fillStyle = PAL.rose; for (const k of [-1, 0, 1]) ell(ctx, hq[0] + 0.12 * s, hy - 0.22 * s + k * 0.12 * s, 0.16 * s, 0.06 * s, 0.6 + k * 0.3);
-    ctx.fillStyle = PAL.cream; circ(ctx, hq[0] - 0.22 * s, hy - 0.05 * s, 0.08 * s);
-    ctx.fillStyle = PAL.ink; circ(ctx, hq[0] - 0.25 * s, hy - 0.05 * s, 0.04 * s);
-    ctx.fillStyle = PAL.cream; ell(ctx, hq[0] - 0.05 * s, hy - 0.4 * s, 0.22 * s, 0.13 * s); circ(ctx, hq[0] - 0.2 * s, hy - 0.55 * s, 0.1 * s);
-    ctx.fillStyle = PAL.ember; ctx.beginPath(); ctx.moveTo(hq[0] - 0.29 * s, hy - 0.56 * s); ctx.lineTo(hq[0] - 0.42 * s, hy - 0.52 * s); ctx.lineTo(hq[0] - 0.29 * s, hy - 0.5 * s); ctx.fill();
-  }
+  drawNagaHead(ctx, hq[0], hy, hq[1], s, body);
+  ctx.fillStyle = material(ctx, PAL.cream, hq[0] - 0.13 * s, hy - 0.39 * s, 0.23 * s);
+  ell(ctx, hq[0] - 0.05 * s, hy - 0.38 * s, 0.22 * s, 0.12 * s);
+  circ(ctx, hq[0] - 0.20 * s, hy - 0.49 * s, 0.1 * s);
+  ctx.fillStyle = PAL.ember; ell(ctx, hq[0] - 0.30 * s, hy - 0.47 * s, 0.076 * s, 0.035 * s, 0.06);
+  ctx.fillStyle = PAL.ink; circ(ctx, hq[0] - 0.232 * s, hy - 0.506 * s, 0.018 * s);
 }
 
 // retro: a wind-up tin pup that came to meet the cat
@@ -438,37 +505,89 @@ function drawOrigamiCrane(ctx, x, y, s, t, v) {
   p.facing = f; p.moving = v.moving; p.phase = v.x * 2.5;
   A.drawPerson(ctx, x, y, s, p, t);
   for (let i = 0; i < 3; i++) {
-    const a = t * 1.4 + i * (TAU / 3), cx = x + Math.cos(a) * 0.75 * s, cy = y - (1.2 + Math.sin(a) * 0.22) * s;
-    ctx.fillStyle = i === 0 ? PAL.cream : i === 1 ? PAL.blossom : PAL.sky;
-    ctx.beginPath(); ctx.moveTo(cx - 0.16 * s, cy); ctx.lineTo(cx, cy - 0.16 * s); ctx.lineTo(cx + 0.16 * s, cy); ctx.lineTo(cx, cy + 0.08 * s); ctx.closePath(); ctx.fill();
+    const a = t * 1.1 + i * (TAU / 3), wing = Math.sin(t * 6 + i * 2) * 0.061;
+    const color = i === 0 ? PAL.cream : i === 1 ? PAL.blossom : PAL.sky;
+    ctx.save(); ctx.translate(x + Math.cos(a) * 0.76 * s, y - (1.23 + Math.sin(a) * 0.25) * s);
+    ctx.scale((Math.sin(a) < 0 ? 1 : -1) * s, s);
+    ctx.fillStyle = shade(color, 0.24);
+    ctx.beginPath(); ctx.moveTo(-0.19, 0.06); ctx.lineTo(-0.026, -0.029);
+    ctx.lineTo(0.11, 0.02); ctx.lineTo(0.065, 0.096); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = material(ctx, color, 0.02, -0.06, 0.25);
+    ctx.beginPath(); ctx.moveTo(-0.037, 0.024); ctx.lineTo(-0.13, -0.15 - wing);
+    ctx.lineTo(0.054, -0.071); ctx.lineTo(0.125, -0.185 + wing);
+    ctx.lineTo(0.133, 0.019); ctx.lineTo(0.059, 0.074); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = tint(color, 0.55);
+    ctx.beginPath(); ctx.moveTo(0.068, 0.031); ctx.lineTo(0.133, -0.078);
+    ctx.lineTo(0.182, -0.09); ctx.lineTo(0.228, -0.055); ctx.lineTo(0.174, -0.061);
+    ctx.lineTo(0.144, 0.043); ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
 }
+
 function drawDiver(ctx, x, y, s, t, v) {
-  const f = v.face, bob = v.moving ? Math.abs(Math.sin(t * 5)) * 0.04 * s : 0;
+  const f = v.face, step = v.moving ? Math.sin(t * 5) : 0;
   shadow(ctx, x, y, s * 0.55);
-  ctx.fillStyle = PAL.sage; rr(ctx, x - 0.24 * s, y - 0.88 * s + bob, 0.48 * s, 0.56 * s, 0.14 * s);
-  line(ctx, [[x - 0.1 * s, y - 0.32 * s], [x - 0.12 * s, y]], PAL.woodDark, 0.13 * s);
-  line(ctx, [[x + 0.1 * s, y - 0.32 * s], [x + 0.12 * s, y]], PAL.woodDark, 0.13 * s);
-  // copper diving bell helmet
-  const hx = x, hy = y - 1.08 * s + bob;
-  ctx.fillStyle = mixHex(PAL.ember, PAL.gold, 0.45); circ(ctx, hx, hy, 0.26 * s);
-  ctx.fillStyle = PAL.glassLit || PAL.sky; circ(ctx, hx + f * 0.08 * s, hy, 0.13 * s);
+  ctx.save(); ctx.translate(x, y); ctx.scale(f * s, s);
+  const bob = -Math.abs(step) * 0.045;
+  ctx.fillStyle = shade(PAL.wood, 0.25);
+  rr(ctx, -0.35, -0.79 + bob, 0.24, 0.48, 0.105);
+  ctx.fillStyle = PAL.goldDark; rr(ctx, -0.36, -0.66 + bob, 0.24, 0.06, 0.022);
+  for (const side of [-1, 1]) {
+    const dx = side * (0.11 + step * 0.08);
+    ctx.fillStyle = material(ctx, PAL.woodDark, dx, -0.29, 0.38);
+    rr(ctx, dx - 0.065, -0.38, 0.136, 0.34, 0.055);
+    rr(ctx, dx - 0.08, -0.095, 0.195, 0.095, 0.045);
+  }
+  ctx.fillStyle = material(ctx, PAL.sage, -0.03, -0.61 + bob, 0.38);
+  rr(ctx, -0.255, -0.84 + bob, 0.52, 0.55, 0.15);
+  ctx.fillStyle = material(ctx, PAL.sage, 0.19, -0.54 + bob, 0.21);
+  ell(ctx, 0.232, -0.47 + bob, 0.101, 0.19, -0.32 - step * 0.18);
+  ctx.fillStyle = PAL.cream; rr(ctx, 0.015, -0.61 + bob, 0.156, 0.058, 0.023);
+  const copper = mixHex(PAL.ember, PAL.gold, 0.42);
+  ctx.fillStyle = shade(copper, 0.34); rr(ctx, -0.245, -0.902 + bob, 0.495, 0.124, 0.045);
+  ctx.fillStyle = material(ctx, copper, -0.04, -1.076 + bob, 0.32);
+  ell(ctx, 0, -1.064 + bob, 0.281, 0.253);
+  ctx.fillStyle = shade(copper, 0.44); ell(ctx, 0.085, -1.069 + bob, 0.168, 0.155);
+  const glass = mixHex(PAL.sky, PAL.teal, 0.43);
+  ctx.fillStyle = material(ctx, glass, 0.080, -1.073 + bob, 0.15);
+  ell(ctx, 0.093, -1.069 + bob, 0.125, 0.112);
+  ctx.fillStyle = alpha(PAL.cream, 0.64); ell(ctx, 0.063, -1.121 + bob, 0.067, 0.021, -0.38);
+  ctx.fillStyle = tint(copper, 0.48); circ(ctx, -0.181, -1.062 + bob, 0.026);
+  ctx.restore();
   for (let i = 0; i < 2; i++) {
-    const u = (t * 0.5 + i * 0.5) % 1;
-    ctx.strokeStyle = alpha(PAL.cream, 1 - u); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(hx + Math.sin(t * 3 + i) * 0.1 * s, hy - (0.3 + u * 0.7) * s, (0.04 + u * 0.05) * s, 0, TAU); ctx.stroke();
+    const u = (t * 0.41 + i * 0.5) % 1, r = (0.04 + u * 0.05) * s;
+    ctx.strokeStyle = alpha(PAL.sky, 0.72 * (1 - u)); ctx.lineWidth = Math.max(0.85, s * 0.021);
+    ctx.beginPath(); ctx.arc(x + f * 0.2 * s + Math.sin(t * 2.1 + i) * 0.07 * s, y - (1.25 + u * 0.57) * s, r, 0, TAU); ctx.stroke();
   }
 }
+
 function drawDroidCat(ctx, x, y, s, t, v) {
-  const hover = Math.sin(t * 3.5) * 0.08 * s;
-  shadow(ctx, x, y, s * 0.45, 0.14);
-  const cy = y - 0.72 * s + hover;
-  ctx.fillStyle = PAL.mint || PAL.sage; rr(ctx, x - 0.28 * s, cy - 0.28 * s, 0.56 * s, 0.48 * s, 0.18 * s);
-  ctx.beginPath(); ctx.moveTo(x - 0.22 * s, cy - 0.24 * s); ctx.lineTo(x - 0.28 * s, cy - 0.46 * s); ctx.lineTo(x - 0.06 * s, cy - 0.28 * s); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(x + 0.22 * s, cy - 0.24 * s); ctx.lineTo(x + 0.28 * s, cy - 0.46 * s); ctx.lineTo(x + 0.06 * s, cy - 0.28 * s); ctx.fill();
-  ctx.fillStyle = PAL.ink; rr(ctx, x - 0.18 * s, cy - 0.16 * s, 0.36 * s, 0.2 * s, 0.06 * s);
-  ctx.fillStyle = PAL.core; circ(ctx, x - 0.08 * s, cy - 0.06 * s, 0.035 * s); circ(ctx, x + 0.08 * s, cy - 0.06 * s, 0.035 * s);
-  if (v.st.greeted) { ctx.fillStyle = PAL.rose; heartPath(ctx, x, cy - 0.55 * s, 0.12 * s); ctx.fill(); }
+  shadow(ctx, x, y, s * 0.47, 0.14);
+  ctx.save(); ctx.translate(x, y - (0.62 - Math.sin(t * 2.8) * 0.07) * s); ctx.scale(s, s);
+  const shell = PAL.mint || PAL.sage, edge = shade(shell, 0.34);
+  ctx.strokeStyle = edge; ctx.lineWidth = 0.069; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0.22, 0.15); ctx.quadraticCurveTo(0.55, 0.21, 0.49, -0.055); ctx.stroke();
+  ctx.fillStyle = material(ctx, shell, -0.06, -0.26, 0.48);
+  for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(side * 0.26, -0.14);
+    ctx.quadraticCurveTo(side * 0.34, -0.40, side * 0.265, -0.47);
+    ctx.quadraticCurveTo(side * 0.20, -0.49, side * 0.053, -0.263); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = alpha(PAL.rose, 0.52);
+    ell(ctx, side * 0.224, -0.351, 0.043, 0.091, side * 0.29);
+    ctx.fillStyle = material(ctx, shell, -0.06, -0.26, 0.48);
+  }
+  rr(ctx, -0.315, -0.292, 0.63, 0.53, 0.175);
+  ctx.fillStyle = material(ctx, mixHex(PAL.ink, PAL.teal, 0.43), -0.09, -0.09, 0.31);
+  rr(ctx, -0.227, -0.174, 0.454, 0.252, 0.099);
+  ctx.fillStyle = alpha(PAL.cream, 0.31); ell(ctx, -0.12, -0.126, 0.086, 0.022, -0.22);
+  ctx.fillStyle = PAL.core;
+  const blink = Math.sin(t * 1.39) > 0.987 ? 0.011 : 0.040;
+  ell(ctx, -0.091, -0.046, 0.032, blink); ell(ctx, 0.091, -0.046, 0.032, blink);
+  ctx.fillStyle = edge; rr(ctx, -0.16, 0.17, 0.32, 0.104, 0.049);
+  ctx.fillStyle = PAL.sky; rr(ctx, -0.078, 0.211, 0.156, 0.038, 0.017);
+  ctx.fillStyle = shade(PAL.rose, 0.12); circ(ctx, 0, -0.004, 0.026);
+  if (v.st.greeted) { ctx.fillStyle = PAL.rose; heartPath(ctx, 0, -0.60, 0.12); ctx.fill(); }
+  ctx.restore();
 }
 
 // walk in from beyond the gate, linger, and walk back out
@@ -912,12 +1031,8 @@ function figure(k, ctx, x, y, s, t) {
 }
 function drawSerpentPortrait(ctx, s, t) {
   const body = mixHex(PAL.teal, PAL.sage, 0.4);
-  for (let i = 1; i < 4; i++) { ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse((i - 1.5) * 0.85 * s, 0, 0.32 * s, 0.35 * s, 0, Math.PI, 0); ctx.fill(); }
-  line(ctx, [[-1.45 * s, 0], [-1.6 * s, -0.7 * s]], body, s * 0.36);
-  ctx.fillStyle = body; ell(ctx, -1.72 * s, -0.9 * s, 0.36 * s, 0.26 * s);
-  ctx.fillStyle = PAL.rose; for (const k of [-1, 0, 1]) ell(ctx, -1.48 * s, -1.12 * s + k * 0.12 * s, 0.16 * s, 0.06 * s, 0.6 + k * 0.3);
-  ctx.fillStyle = PAL.cream; circ(ctx, -1.82 * s, -0.95 * s, 0.08 * s);
-  ctx.fillStyle = PAL.ink; circ(ctx, -1.85 * s, -0.95 * s, 0.04 * s);
+  for (let i = 3; i >= 1; i--) drawNagaCoil(ctx, (i - 1.5) * 0.76 * s, -0.02 * s, (0.49 - i * 0.06) * s, s, body);
+  drawNagaHead(ctx, -1.55 * s, -0.83 * s, 0, s, body);
 }
 // portrait/statue canvas: hU units tall, drawn at 20 px per unit
 const FIG = {

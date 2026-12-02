@@ -256,10 +256,16 @@ function plane(g, t) {
   oval(g, .04, -.28, .125, .12, '#574b5c');
 }
 function fish(g, t) {
-  shape(g, `M-.36 0 Q-.96 ${-.43 + .07 * Math.sin(t * 8)} -.91 .01 L-.93 .32Z`, blue);
-  shape(g, 'M-.54 0 Q.05 -.58 .57 -.05 Q.22 .52 -.54 0Z', paint(g, '#aee5d6', '#6c91ac'));
-  stroke(g, 'M-.37 .03 Q-.1 -.21 .3 -.09', cream, .042);
-  oval(g, .35, -.06, .042, .054, ink);
+  const swish = Math.sin(t * 6) * 0.17;
+  shape(g, 'M-.29 -.09Q-.16 -.45 .12 -.37L.28 -.18Z', paint(g, '#8ac2cb', '#617da6'), '');
+  shape(g, 'M-.1 .12Q.08 .37 .31 .26L.39 .069Z', paint(g, '#9dc6c2', '#67839f'), '');
+  shape(g, `M-.42 0Q-.74 ${-.37 + swish} -.99 ${-.21 + swish}Q-.89 ${-.09 + swish} -.88 ${.045 + swish}Q-.89 ${.19 + swish} -1.03 ${.29 + swish}Q-.7 ${.37 + swish} -.42 .13Z`,
+    paint(g, '#87b9c5', '#536d99'), '');
+  shape(g, 'M-.61 .04Q-.14 -.47 .36 -.22Q.65 -.12 .59 .05Q.46 .34 .04 .27Q-.36 .20 -.61 .04Z', paint(g, '#b9e3d6', '#66829f', -.27, .34), alpha(ink, .61), .047);
+  shape(g, 'M.25 .047Q.076 .006 -.03 .198Q.166 .243 .25 .047Z', paint(g, '#a5ced1', '#6889a8'), '');
+  stroke(g, 'M-.29 -.073Q-.106 -.203 .14 -.177', alpha(cream, .66), .038);
+  stroke(g, 'M.293 -.143Q.225 -.037 .31 .066', alpha('#516c78', .45), .043);
+  oval(g, .43, -.079, .055, .066, ink); oval(g, .45, -.099, .019, .021, cream);
 }
 
 function motorbike(g, t) {
@@ -429,24 +435,33 @@ function broomWitch(g, t) {
   lamp(g, 1.38, .02 + bob, .11, '#ffe49e', .8);
 }
 function paperBoat(g, t) {
-  const tilt = Math.sin(t * 2.5) * .08;
-  g.save(); g.rotate(tilt);
-  shape(g, 'M-1.15 0H1.15L.78 .42H-.78Z', paint(g, '#fff6e2', '#cbbba6'));
-  shape(g, 'M-.55 0L0 -.78L.55 0Z', paint(g, cream, '#dfd2c0'));
-  stroke(g, 'M0 -.78V0', alpha(rose, .5), .045);
+  g.save(); g.rotate(Math.sin(t * 2.5) * .068);
+  shape(g, 'M-1.16 -.063Q0 .071 1.16 -.08L.78 .393Q0 .475 -.84 .382Z', paint(g, '#dfd5c2', '#ae9d8f', -.16, .49), alpha(ink, .55), .044);
+  shape(g, 'M-.65 -.019L-.16 -.76Q-.06 -.881 .04 -.764L.57 -.004Z', paint(g, '#fff4db', '#d1bca6', -.85, .13), '', .035);
+  shape(g, 'M-.125 -.751L.571 -.009L.159 .022Z', paint(g, '#efdfd0', '#b9a8ac', -.72, .14), '', .035);
+  shape(g, 'M-1.157 -.06Q-.46 .14 .0 .213Q.52 .101 1.157 -.078L.78 .393Q0 .52 -.84 .382Z', paint(g, cream, '#ceb9a1', .024, .53), alpha(ink, .50), .044);
+  stroke(g, 'M-1.095 -.015Q-.482 .164 0 .237Q.555 .116 1.094 -.015', alpha(rose, .64), .044);
   g.restore();
 }
+
 function kiteDragon(g, t) {
   for (let i = 9; i >= 0; i--) {
-    const yy = Math.sin(t * 3 - i * .55) * .25;
-    const xx = .85 - i * .26, r = .24 - i * .012;
-    oval(g, xx, yy, r * 1.25, r, i % 2 ? '#e67e72' : '#f2c278', -.15);
+    const phase = t * 2.6 - i * .58;
+    const y = Math.sin(phase) * .22, x = .77 - i * .26, r = .25 - i * .015;
+    g.save(); g.translate(x, y); g.rotate(Math.cos(phase) * .24); g.scale(r, r);
+    shape(g, 'M-1.31 0Q-.24 -1.35 .72 -.86Q1.15 -.63 1.16 0Q1.16 .73 .64 .87Q-.32 1.19 -1.31 0Z',
+      paint(g, i % 2 ? '#efac8a' : '#f5cc85', i % 2 ? '#b75560' : '#c08459', -1, 1), '', .04);
+    g.restore();
   }
-  const hy = Math.sin(t * 3) * .25;
-  shape(g, `M.62 ${hy - .22}Q1.05 ${hy - .5} 1.38 ${hy - .08}Q1.15 ${hy + .35} .62 ${hy + .18}Z`, paint(g, '#f08c7a', '#a8474c'));
-  oval(g, 1.12, hy - .08, .06, .08, ink);
-  oval(g, 1.14, hy - .1, .02, .02, cream);
+  const hy = Math.sin(t * 2.6) * .22;
+  g.save(); g.translate(0, hy);
+  shape(g, 'M.51 -.09Q.43 -.46 .73 -.5L.85 -.58L.96 -.36Q1.25 -.38 1.33 -.04Q1.49 -.06 1.47 .079Q1.37 .234 1.01 .256Q.66 .28 .51 -.09Z', paint(g, '#efaa85', '#ad525e', -.46, .29), alpha(ink, .53), .046);
+  shape(g, 'M.87 -.14Q.77 -.52 1.08 -.5L1.15 -.32Q.98 -.34 .87 -.14Z', paint(g, '#f5c17e', '#c47b5d'), '', .04);
+  oval(g, 1.085, -.101, .062, .069, ink); oval(g, 1.105, -.122, .020, .021, cream);
+  stroke(g, 'M1.124 .106Q1.299 .186 1.41 .089', alpha('#714657', .7), .045);
+  g.restore();
 }
+
 function clockworkOwl(g, t) {
   const flap = Math.sin(t * 7) * .28;
   for (const sgn of [-1, 1]) {

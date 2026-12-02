@@ -84,6 +84,14 @@ Anything painted after the scene grade must pass through `inLight()` or be pre-c
 the world it belongs behind. In the expedition pane, every shot declares what it must keep in frame (party, prop, speaker)
 and the camera (`adv-cine.js`) never crops it, even mid-move.
 
+### Aurora in the far sky
+
+Frostmere's ambient veil and Northern Aurora event, the Atelier veil, and the GPU shimmer use the same painter in
+`aurora.js`. The strongest active source sets the opacity. Separate layers carry a low luminous fold and
+cooler rays that dissolve upward. The atmosphere clock drives their slow drift, and cloud cover and Glow Intensity
+soften the display. The aurora takes the scene grade behind clouds, islands, ridges, and flying visitors.
+Vertical docks look down on the landscape, so the curtains only appear in the side view.
+
 ### The event road is a landform
 
 Cameos, visitors, wonders and Easter eggs travel a natural earthen path along the crown of a foreground cliff ridge
@@ -127,6 +135,7 @@ All images are real screenshots from the running game (`docs/art/`).
 | `cameo-dusk.jpg` | A visitor at dusk: it dims with the scene and its windows glow, outline softened and tinted. |
 | `egg-juniper.jpg` | A rare Easter egg staged on the event road: small readable figures, comic *POOF!*, no glare. |
 | `glass-moth-night.jpg` | Something drawn over the final image still wears the night grade. |
+| `frostmere-aurora.png` | A winter sky in Seaglass Watercolor. The curtains fade into the sky behind the islands, pines and towers. |
 | `storm-sakura.jpg` | Weather as mood: rain, wind-carried petals and a dimmed sky, all in the palette. |
 | `wisteria-spring.jpg` | A cosmetic that belongs: draped lilac canopies share the foliage language of the oaks. |
 | `palette-ember.jpg` | The same kingdom in the Ember palette: a visitor, a fox companion and the villagers all pick up its warm key light and plum shadows. |

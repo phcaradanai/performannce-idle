@@ -2,14 +2,13 @@
 //  1. Painterly Starry Night (Van Gogh-inspired swirling cobalt sky, haloed stars & moonlight corona)
 //  2. Parrot Flocks across all maps (red, blue & occasional mixed 3-color flocks in natural rotation)
 //  3. Coastal Pirate Fleet (4-ship armada, crimson-dark sails, sea haze, wakes & distant cannon flashes)
-//  4. Tundra Aurora Borealis (layered vertical emerald/cyan/violet/rose curtains & arctic snow bounce)
+//  4. Tundra Aurora Borealis (layered vertical emerald/cyan/violet/rose curtains)
 //  5. Desert Sandstorm (warm saffron-ochre haze, rolling dust billows, wind ribbons & drifting grains)
 import { cam, P } from './cam.js';
 import { S, live, toast, say, daylight, isNight } from './world.js';
 import { location } from './rifts.js';
-import { PAL, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, mulberry } from './util.js';
+import { PAL, H, alpha, shade, tint, clamp, lerp, rand, pick, TAU, mulberry } from './util.js';
 import { drawGlow } from './art.js';
-import { isWatercolor } from './watercolor.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
 import './sky-events-text.js';
@@ -212,10 +211,10 @@ function startSandstorm() {
 export const auroraIntensity = () => E.aurora.fade;
 
 // ------------------------------------------------------------------ 1. Van Gogh Night & Tundra Aurora
-export const skyArtWanted = () => E.starryNight.intensity > 0.02 || E.aurora.fade > 0.02;
+export const skyArtWanted = () => E.starryNight.intensity > 0.02;
 export function drawSkyEventNight(ctx, t, night, hy) {
   const W = cam.W, H = cam.H, top = cam.view === 'top';
-  // A) Van Gogh Painterly Starry Night
+  // Van Gogh Painterly Starry Night
   if (E.starryNight.intensity > 0.02 && night > 0.08) {
     const a = E.starryNight.intensity;
     if (top) {
@@ -223,10 +222,6 @@ export function drawSkyEventNight(ctx, t, night, hy) {
     } else {
       drawPainterlySideSky(ctx, W, hy, t, a, night);
     }
-  }
-  // B) Tundra Aurora Borealis
-  if (location() === 'tundra' && E.aurora.fade > 0.02) {
-    drawAuroraDisplay(ctx, W, H, hy, t, E.aurora.fade, top);
   }
 }
 
@@ -349,169 +344,89 @@ function drawPainterlyTopNight(ctx, W, H, t, a) {
   ctx.restore();
 }
 
-function drawAuroraDisplay(ctx, W, H, hy, t, fade, top) {
-  ctx.save();
-  ctx.globalCompositeOperation = 'screen';
-  const colors = ['#5ee5b8', '#68d5f2', '#b08ae8', '#eb93ba'];
-  if (top) {
-    for (let b = 0; b < 4; b++) {
-      const col = colors[b];
-      const base = (cam.mirror ? 0.15 : 0.65) * W;
-      const gr = ctx.createLinearGradient(0, 0, W, H * 0.6);
-      gr.addColorStop(0, alpha(col, 0.24 * fade));
-      gr.addColorStop(1, alpha(col, 0));
-      ctx.fillStyle = gr;
-      ctx.beginPath();
-      ctx.moveTo(base, 0);
-      for (let y = 0; y <= H; y += 26) {
-        const wave = Math.sin(y * 0.012 + t * 0.42 + b * 1.4) * W * 0.14 + Math.cos(y * 0.021 - t * 0.25 + b) * W * 0.06;
-        ctx.lineTo(base + (cam.mirror ? 1 : -1) * (W * 0.12 - wave), y);
-      }
-      ctx.lineTo(cam.mirror ? 0 : W, H);
-      ctx.lineTo(cam.mirror ? 0 : W, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-    return;
-  }
-
-  // Side view: 4 gracefully flowing folded aurora curtains with soft glow (no stiff vertical sticks)
-  if (hy < 20) { ctx.restore(); return; }
-  for (let b = 0; b < 4; b++) {
-    const col = colors[b];
-    const nextCol = colors[(b + 1) % colors.length];
-    const topY = hy * (0.02 + b * 0.05);
-    const botY = hy * (0.64 + b * 0.06);
-    const gr = ctx.createLinearGradient(0, topY, 0, botY);
-    gr.addColorStop(0, alpha('#f0a2c7', 0));
-    gr.addColorStop(0.24, alpha(col, 0.38 * fade));
-    gr.addColorStop(0.68, alpha(nextCol, 0.26 * fade));
-    gr.addColorStop(1, alpha(col, 0));
-
-    ctx.fillStyle = gr;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 20) {
-      const yy = topY + Math.sin(x * 0.0085 + t * 0.34 + b * 1.7) * hy * 0.10 + Math.cos(x * 0.017 - t * 0.2 + b) * hy * 0.045;
-      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
-    }
-    for (let x = W; x >= 0; x -= 20) {
-      const yy = botY + Math.sin(x * 0.01 + t * 0.28 + b * 1.2) * hy * 0.08;
-      ctx.lineTo(x, yy);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // Soft feathered luminous vertical folds following the ribbon fold
-    ctx.strokeStyle = alpha(tint(col, 0.35), 0.14 * fade);
-    ctx.lineWidth = Math.max(4, W * 0.007);
-    ctx.lineCap = 'round';
-    for (let rx = 28 + b * 17; rx < W - 20; rx += 64) {
-      const topR = topY + hy * 0.08 + Math.sin(rx * 0.0085 + t * 0.34 + b * 1.7) * hy * 0.09;
-      const midR = topR + (botY - topY) * (0.48 + 0.18 * Math.sin(rx * 0.025 + t * 0.6));
-      ctx.beginPath(); ctx.moveTo(rx, topR); ctx.quadraticCurveTo(rx + 6, (topR + midR) * 0.5, rx - 3, midR); ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
 // ------------------------------------------------------------------ 2. Rotating Parrot Flocks (All Realms)
 export function drawSkyEventAir(ctx, t) {
   const fl = E.parrot.flock;
   if (!fl) return;
   const top = cam.view === 'top';
-  const W = cam.W, H = cam.H;
+  const W = cam.W, height = cam.H;
   const fadeEnv = Math.min(1, fl.u * 8, (1 - fl.u) * 8);
   const s = clamp(cam.ks * (top ? 0.62 : 0.86), 8, 17);
 
   const headX = fl.dir > 0 ? lerp(-60, W + 120, fl.u) : lerp(W + 60, -120, fl.u);
-  const headY = top ? lerp(H * 0.14, H * 0.84, fl.u) : H * fl.yBand + Math.sin(t * 0.5) * H * 0.03;
+  const headY = top ? lerp(height * 0.14, height * 0.84, fl.u) : height * fl.yBand + Math.sin(t * 0.5) * height * 0.03;
 
   for (const b of fl.birds) {
     const px = headX + b.dx * (s / 9);
     const py = headY + b.dy * (s / 9) + Math.sin(t * 2.1 + b.ph) * 2.5;
     if (top) {
       // Soft ground shadow below high-flying bird
-      ctx.fillStyle = alpha('#3b2e45', 0.12 * fadeEnv);
+      ctx.fillStyle = alpha(H('#3b2e45'), 0.12 * fadeEnv);
       ctx.beginPath(); ctx.ellipse(px + s * 1.1, py + s * 1.3, s * b.size * 0.45, s * b.size * 0.22, 0, 0, TAU); ctx.fill();
     }
     drawParrot(ctx, px, py, s * b.size, b.col, fl.dir, t * b.flapRate + b.ph, fadeEnv, top);
   }
 }
 
+const PARROT_PAINT = {
+  red: ['#d85f58', '#edbd62', '#5681ba'],
+  blue: ['#5a89c3', '#e5c57b', '#58a9a9'],
+  green: ['#61a579', '#e5bb67', '#cf746c'],
+};
 function drawParrot(ctx, x, y, s, colKind, dir, phase, fade, top) {
-  const pal = colKind === 'red'
-    ? { body: '#df554e', wing: '#f2bf57', tip: '#4e83c4', tail: '#d64541' }
-    : colKind === 'blue'
-      ? { body: '#4982c7', wing: '#f2ca63', tip: '#59b9b0', tail: '#376aad' }
-      : { body: '#52a86f', wing: '#f2c356', tip: '#e05b53', tail: '#418c5b' };
-
+  const [body, wing, tip] = PARROT_PAINT[colKind].map((ink) => H(ink));
   const flap = Math.sin(phase);
-  ctx.save();
-  ctx.translate(x, y);
-  if (dir < 0 && !top) ctx.scale(-1, 1);
+  ctx.save(); ctx.translate(x, y);
+  ctx.scale((dir < 0 && !top ? -1 : 1) * s, s);
   if (top) ctx.rotate(dir > 0 ? 0.72 : 2.42);
-  ctx.globalAlpha = fade * (isWatercolor() ? 0.92 : 0.96);
+  ctx.globalAlpha *= fade;
 
-  // Long graceful tail streamer feathers
-  ctx.fillStyle = pal.tail;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.35, 0);
-  ctx.quadraticCurveTo(-s * 1.15, s * 0.14 + flap * s * 0.12, -s * 1.65, -s * 0.05 + flap * s * 0.16);
-  ctx.quadraticCurveTo(-s * 1.05, s * 0.32 + flap * s * 0.08, -s * 0.32, s * 0.2);
-  ctx.closePath();
-  ctx.fill();
+  // Rounded flight feathers and a narrow painted tail sit behind the breast.
+  const tail = Math.sin(phase - 0.65) * 0.12;
+  ctx.fillStyle = shade(body, 0.27);
+  ctx.beginPath(); ctx.moveTo(-0.32, -0.08);
+  ctx.bezierCurveTo(-0.76, -0.09, -1.54, -0.08 + tail, -1.54, 0.10 + tail);
+  ctx.bezierCurveTo(-1.38, 0.21 + tail, -0.63, 0.33, -0.28, 0.21);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = tint(body, 0.29);
+  ctx.beginPath(); ctx.moveTo(-0.40, -0.037);
+  ctx.quadraticCurveTo(-1.25, -0.078 + tail, -1.33, 0.041 + tail);
+  ctx.quadraticCurveTo(-1.16, 0.146 + tail, -0.39, 0.126); ctx.fill();
 
-  // Back wing
-  ctx.fillStyle = shade(pal.wing, 0.1);
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.1, -s * 0.05);
-  ctx.quadraticCurveTo(-s * 0.28, -s * (0.85 + flap * 0.48), -s * 0.85, -s * (0.45 + flap * 0.35));
-  ctx.lineTo(s * 0.18, -s * 0.1);
-  ctx.closePath();
-  ctx.fill();
+  const back = -0.51 - 0.35 * flap;
+  ctx.fillStyle = shade(tip, 0.22);
+  ctx.beginPath(); ctx.moveTo(0.18, -0.07);
+  ctx.quadraticCurveTo(-0.03, back - 0.26, -0.63, back);
+  ctx.quadraticCurveTo(-0.50, back + 0.30, -0.24, 0.11); ctx.closePath(); ctx.fill();
 
-  // Sleek body & head
-  ctx.fillStyle = pal.body;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, s * 0.56, s * 0.26, -0.1, 0, TAU);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(s * 0.48, -s * 0.12, s * 0.23, 0, TAU);
-  ctx.fill();
-
-  // Curved golden beak & pale eye patch
-  ctx.fillStyle = '#f5ecd9';
-  ctx.beginPath(); ctx.arc(s * 0.55, -s * 0.14, s * 0.09, 0, TAU); ctx.fill();
+  const breast = ctx.createLinearGradient(-0.13, -0.35, 0.15, 0.29);
+  breast.addColorStop(0, tint(body, 0.44)); breast.addColorStop(0.57, body); breast.addColorStop(1, shade(body, 0.26));
+  ctx.fillStyle = breast;
+  ctx.beginPath(); ctx.moveTo(-0.64, 0.10);
+  ctx.bezierCurveTo(-0.45, -0.20, -0.07, -0.29, 0.27, -0.23);
+  ctx.bezierCurveTo(0.52, -0.44, 0.80, -0.25, 0.71, -0.049);
+  ctx.bezierCurveTo(0.48, 0.30, -0.13, 0.38, -0.64, 0.10); ctx.fill();
+  ctx.fillStyle = H('#f5e9d5');
+  ctx.beginPath(); ctx.ellipse(0.573, -0.164, 0.103, 0.091, -0.12, 0, TAU); ctx.fill();
   ctx.fillStyle = PAL.ink;
-  ctx.beginPath(); ctx.arc(s * 0.56, -s * 0.15, Math.max(0.8, s * 0.038), 0, TAU); ctx.fill();
-  ctx.fillStyle = '#f0be59';
-  ctx.beginPath();
-  ctx.moveTo(s * 0.67, -s * 0.18);
-  ctx.quadraticCurveTo(s * 0.92, -s * 0.12, s * 0.77, s * 0.04);
-  ctx.lineTo(s * 0.65, -s * 0.03);
-  ctx.closePath();
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(0.593, -0.174, 0.047, 0, TAU); ctx.fill();
+  ctx.fillStyle = H('#dda149');
+  ctx.beginPath(); ctx.moveTo(0.681, -0.183); ctx.quadraticCurveTo(0.945, -0.131, 0.774, 0.063);
+  ctx.quadraticCurveTo(0.773, -0.050, 0.671, -0.052); ctx.closePath(); ctx.fill();
 
-  // Front articulated colorful wing
-  ctx.fillStyle = pal.wing;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.05, -s * 0.02);
-  ctx.quadraticCurveTo(s * 0.05, -s * (0.95 * flap + 0.18), -s * 0.78, -s * (0.58 * flap + 0.05));
-  ctx.quadraticCurveTo(-s * 0.45, -s * 0.04, s * 0.2, s * 0.05);
-  ctx.closePath();
-  ctx.fill();
-
-  // Wingtip accent wash
-  ctx.fillStyle = pal.tip;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.42, -s * (0.48 * flap + 0.08));
-  ctx.lineTo(-s * 0.82, -s * (0.58 * flap + 0.05));
-  ctx.lineTo(-s * 0.55, -s * (0.22 * flap));
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
+  ctx.save();
+  ctx.rotate(flap * 0.63 - 0.17);
+  const feathers = ctx.createLinearGradient(0, -0.36, -0.1, 0.26);
+  feathers.addColorStop(0, tint(wing, 0.51)); feathers.addColorStop(1, shade(wing, 0.10));
+  ctx.fillStyle = feathers;
+  ctx.beginPath(); ctx.moveTo(0.19, 0.072); ctx.bezierCurveTo(0.075, -0.32, -0.49, -0.40, -0.87, -0.18);
+  ctx.quadraticCurveTo(-0.89, -0.05, -0.66, -0.03); ctx.quadraticCurveTo(-0.68, 0.087, -0.40, 0.115);
+  ctx.quadraticCurveTo(-0.16, 0.19, 0.19, 0.072); ctx.fill();
+  ctx.fillStyle = tip;
+  ctx.beginPath(); ctx.moveTo(-0.831, -0.192); ctx.quadraticCurveTo(-0.91, -0.073, -0.65, -0.027);
+  ctx.quadraticCurveTo(-0.66, 0.079, -0.41, 0.108); ctx.quadraticCurveTo(-0.51, -0.025, -0.53, -0.244);
+  ctx.closePath(); ctx.fill();
+  ctx.restore(); ctx.restore();
 }
 
 // ------------------------------------------------------------------ 3. Coastal Pirate Fleet

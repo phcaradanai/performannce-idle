@@ -5,6 +5,7 @@ import { PAL, alpha, mixHex, tint, shade, TAU, H } from './util.js';
 
 const ell = (g, x, y, rx, ry, r = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), r, 0, TAU); g.fill(); };
 const circ = (g, x, y, r) => { g.beginPath(); g.arc(x, y, Math.max(0.1, r), 0, TAU); g.fill(); };
+const RAIDER_SHIRT = new Path2D('M-.193 -.677Q-.184 -.806 .026 -.812Q.206 -.791 .199 -.662L.177 -.458Q.01 -.361 -.186 -.445Z');
 const rim = (g, c = '#3b2e45', w = 1) => { g.strokeStyle = alpha(shade(c, 0.52), 0.72); g.lineWidth = Math.max(0.9, w); g.stroke(); };
 const stroke = (g, col, w, pts) => { g.strokeStyle = col; g.lineWidth = Math.max(1, w); g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
 function eyes(g, x, y, r, gap = 1.6) {
@@ -47,45 +48,104 @@ export const MOBS = {
   },
   // a sea raider: striped shirt, knotted headscarf, a wooden cutlass, sea legs
   raider(g, sz, e, t, C, ph) {
-    const sw = Math.sin(ph * 2) * 0.08 * sz, y = 0;
-    g.fillStyle = C(H('#4b4a63')); g.fillRect(-0.13 * sz + sw, y - 0.38 * sz, 0.1 * sz, 0.38 * sz); g.fillRect(0.03 * sz - sw, y - 0.38 * sz, 0.1 * sz, 0.38 * sz);
-    g.fillStyle = C(H('#f3ece0')); g.beginPath(); g.roundRect(-0.18 * sz, y - 0.78 * sz, 0.36 * sz, 0.42 * sz, 0.08 * sz); g.fill();
-    g.fillStyle = C(H('#5f8fb0')); for (let i = 0; i < 3; i++) g.fillRect(-0.18 * sz, y - (0.72 - i * 0.12) * sz, 0.36 * sz, 0.05 * sz);
-    g.fillStyle = C(H('#8c5a3e')); g.fillRect(-0.18 * sz, y - 0.42 * sz, 0.36 * sz, 0.06 * sz);
-    g.fillStyle = C(H('#d9a582')); g.beginPath(); g.arc(0.03 * sz, y - 0.9 * sz, 0.14 * sz, 0, TAU); g.fill();
-    g.fillStyle = C(H('#c9584f')); g.beginPath(); g.ellipse(0.0, y - 0.98 * sz, 0.16 * sz, 0.08 * sz, 0, Math.PI, 0); g.fill();
-    stroke(g, C(H('#c9584f')), 0.05 * sz, [[-0.14 * sz, y - 0.97 * sz], [-0.26 * sz, y - 0.9 * sz + Math.sin(t * 6) * 0.03 * sz]]);
-    g.fillStyle = C(H('#3b2e45')); circ(g, 0.1 * sz, y - 0.91 * sz, 0.025 * sz); g.fillRect(0.0, y - 0.95 * sz, 0.14 * sz, 0.015 * sz + 0.5);
-    const swing = Math.sin(ph * 1.3) * 0.4;
-    g.save(); g.translate(0.18 * sz, y - 0.6 * sz); g.rotate(-0.6 + swing);
-    g.fillStyle = C(H('#d8cdb8')); g.fillRect(0, -0.03 * sz, 0.42 * sz, 0.06 * sz); g.fillStyle = C(H('#e2c27a')); g.fillRect(-0.03 * sz, -0.07 * sz, 0.05 * sz, 0.14 * sz);
-    g.restore();
+    const stride = Math.sin(ph * 2) * 0.08;
+    const denim = C(H('#596488')), cream = C(H('#eee7d6')), blue = C(H('#6897b5'));
+    const skin = C(H('#d9a582')), scarf = C(H('#c95856')), shoe = C(H('#695047'));
+    g.save(); g.scale(sz, sz);
+    for (const side of [-1, 1]) {
+      const x = side * (0.085 - stride);
+      g.fillStyle = shaded(g, denim, x, -0.22, 0.24);
+      g.beginPath(); g.roundRect(x - 0.061, -0.43, 0.126, 0.40, 0.043); g.fill();
+      g.fillStyle = shoe; ell(g, x + 0.023, -0.047, 0.094, 0.048, -0.10);
+    }
+    g.fillStyle = shaded(g, cream, -0.028, -0.62, 0.27); g.fill(RAIDER_SHIRT);
+    g.save(); g.clip(RAIDER_SHIRT);
+    g.strokeStyle = alpha(blue, 0.85); g.lineWidth = 0.044;
+    g.beginPath();
+    for (const y of [-0.721, -0.607, -0.49]) { g.moveTo(-0.21, y); g.quadraticCurveTo(-0.031, y + 0.054, 0.21, y); }
+    g.stroke(); g.restore();
+    g.fillStyle = shoe; ell(g, -0.003, -0.441, 0.177, 0.044, -0.03);
+    g.fillStyle = C(H('#d5ad60')); ell(g, 0.074, -0.439, 0.037, 0.028, -0.10);
+    g.fillStyle = shaded(g, skin, 0.03, -0.893, 0.20); ell(g, 0.052, -0.887, 0.161, 0.155, -0.14);
+    g.fillStyle = shaded(g, scarf, -0.02, -0.981, 0.22);
+    ell(g, 0.037, -1.001, 0.174, 0.072, -0.05);
+    ell(g, -0.154, -0.963, 0.066, 0.046, -0.22);
+    ell(g, -0.209, -0.927, 0.098, 0.034, 0.14 + Math.sin(t * 6) * 0.24);
+    g.fillStyle = shade(denim, 0.51); circ(g, 0.124, -0.911, 0.024);
+    g.fillStyle = alpha(scarf, 0.68); ell(g, 0.121, -0.854, 0.041, 0.020, -0.15);
+    g.save(); g.translate(0.145, -0.645); g.rotate(-0.61 + Math.sin(ph * 1.3) * 0.29);
+    g.fillStyle = shaded(g, shoe, 0.18, -0.022, 0.31);
+    g.beginPath(); g.moveTo(0.015, -0.037); g.quadraticCurveTo(0.25, -0.073, 0.453, -0.16);
+    g.quadraticCurveTo(0.411, -0.042, 0.322, 0.005); g.lineTo(0.014, 0.027); g.fill();
+    g.fillStyle = C(H('#d6b877')); ell(g, 0.055, -0.006, 0.024, 0.088, 0.09);
+    g.fillStyle = skin; ell(g, 0.011, 0.004, 0.051, 0.051);
+    g.restore(); g.restore();
   },
   // ------------------------------------------------------------ the dune (desert)
   mummy(g, sz, e, t, C, ph) {
-    const sw = Math.sin(ph * 1.6) * 0.06 * sz, y = 0, c = C(H('#efe4cc')), band = C(H('#cdbb99'));
-    g.fillStyle = c; g.fillRect(-0.12 * sz + sw, y - 0.4 * sz, 0.11 * sz, 0.4 * sz); g.fillRect(0.02 * sz - sw, y - 0.4 * sz, 0.11 * sz, 0.4 * sz);
-    g.beginPath(); g.roundRect(-0.19 * sz, y - 0.86 * sz, 0.38 * sz, 0.5 * sz, 0.12 * sz); g.fill(); rim(g, band, 0.025 * sz);
-    g.beginPath(); g.arc(0.02 * sz, y - 0.98 * sz, 0.16 * sz, 0, TAU); g.fill(); rim(g, band, 0.025 * sz);
-    g.strokeStyle = band; g.lineWidth = Math.max(1, 0.025 * sz);
-    for (let i = 0; i < 6; i++) { const yy = y - (0.42 + i * 0.1) * sz; g.beginPath(); g.moveTo(-0.19 * sz, yy + 0.03 * sz); g.lineTo(0.19 * sz, yy - 0.02 * sz); g.stroke(); }
-    for (let i = 0; i < 3; i++) { const yy = y - (0.9 + i * 0.07) * sz; g.beginPath(); g.moveTo(-0.13 * sz, yy); g.lineTo(0.17 * sz, yy - 0.03 * sz); g.stroke(); }
-    // arms out in front, a loose wrapping trailing behind
-    stroke(g, c, 0.1 * sz, [[0.12 * sz, y - 0.74 * sz], [0.42 * sz, y - 0.72 * sz + Math.sin(ph) * 0.03 * sz]]);
-    stroke(g, band, 0.04 * sz, [[-0.18 * sz, y - 0.6 * sz], [-0.38 * sz, y - 0.5 * sz + Math.sin(t * 5) * 0.05 * sz], [-0.5 * sz, y - 0.56 * sz]]);
-    g.fillStyle = C(H('#3b2e45')); g.fillRect(0.0, y - 1.02 * sz, 0.17 * sz, 0.05 * sz);
-    g.fillStyle = C(H('#9be0d0')); circ(g, 0.06 * sz, y - 1.0 * sz, 0.022 * sz); circ(g, 0.13 * sz, y - 1.0 * sz, 0.022 * sz);
+    const step = Math.sin(ph * 1.6) * 0.055;
+    const cloth = C(H('#e9d9b8')), thread = C(H('#b39d80'));
+    g.save(); g.scale(sz, sz); g.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      const x = side * (0.094 + step);
+      g.fillStyle = shaded(g, cloth, x, -0.24, 0.29);
+      g.beginPath(); g.roundRect(x - 0.067, -0.41, 0.143, 0.42, [0.09, 0.09, 0.057, 0.055]); g.fill();
+      g.fillStyle = alpha(thread, 0.58); ell(g, x + 0.007, -0.137, 0.061, 0.022, -0.2);
+    }
+    g.strokeStyle = thread; g.lineWidth = 0.038;
+    g.beginPath(); g.moveTo(-0.12, -0.61);
+    g.quadraticCurveTo(-0.27, -0.40 + Math.sin(t * 4) * 0.045, -0.50, -0.56); g.stroke();
+    g.fillStyle = shaded(g, cloth, -0.05, -0.54, 0.31);
+    ell(g, -0.014, -0.565, 0.204, 0.279, -0.14);
+    g.strokeStyle = alpha(thread, 0.72); g.lineWidth = 0.021;
+    g.beginPath(); g.moveTo(-0.184, -0.651); g.quadraticCurveTo(-0.02, -0.59, 0.161, -0.67);
+    g.moveTo(-0.207, -0.569); g.quadraticCurveTo(-0.034, -0.475, 0.161, -0.51);
+    g.moveTo(-0.202, -0.454); g.quadraticCurveTo(-0.064, -0.409, 0.138, -0.451); g.stroke();
+    g.fillStyle = shaded(g, cloth, 0.01, -0.892, 0.22); ell(g, 0.009, -0.902, 0.169, 0.18, 0.10);
+    g.fillStyle = shade(thread, 0.39); ell(g, 0.067, -0.929, 0.111, 0.054, -0.15);
+    g.fillStyle = C(H('#a0cdbb')); circ(g, 0.058, -0.937, 0.025); circ(g, 0.133, -0.946, 0.023);
+    g.strokeStyle = alpha(thread, 0.63); g.lineWidth = 0.023;
+    g.beginPath(); g.moveTo(-0.12, -0.994); g.quadraticCurveTo(0.003, -1.004, 0.122, -1.024);
+    g.moveTo(-0.122, -0.856); g.quadraticCurveTo(-0.005, -0.825, 0.149, -0.87); g.stroke();
+    g.fillStyle = shaded(g, cloth, 0.22, -0.62, 0.29);
+    ell(g, 0.245, -0.655 + step * 0.63, 0.177, 0.054, 0.12 + step);
+    g.restore();
   },
   // ------------------------------------------------------------ the frost: a shaggy, friendly-looking yeti cub (it still bites the gate)
   yeti(g, sz, e, t, C, ph) {
-    const sw = Math.sin(ph * 1.5) * 0.06 * sz, y = 0, c = C(H('#f4f6fa'));
-    g.fillStyle = C(H('#b9c6d6')); g.fillRect(-0.18 * sz + sw, y - 0.3 * sz, 0.14 * sz, 0.3 * sz); g.fillRect(0.04 * sz - sw, y - 0.3 * sz, 0.14 * sz, 0.3 * sz);
-    g.fillStyle = shaded(g, c, 0, y - 0.62 * sz, 0.42 * sz); ell(g, 0, y - 0.62 * sz, 0.36 * sz, 0.4 * sz); rim(g, H('#7a8ea8'), 0.03 * sz);
-    g.fillStyle = c; for (let i = 0; i < 7; i++) { const a = Math.PI * (0.1 + i * 0.13); circ(g, Math.cos(a) * 0.34 * sz, y - 0.62 * sz - Math.sin(a) * 0.38 * sz, 0.08 * sz); }
-    g.fillStyle = C(H('#a9b8d8')); ell(g, 0.12 * sz, y - 0.78 * sz, 0.17 * sz, 0.14 * sz);
-    eyes(g, 0.06 * sz, y - 0.82 * sz, 0.04 * sz, 2.2);
-    g.fillStyle = C(H('#ffffff')); g.beginPath(); g.moveTo(0.1 * sz, y - 0.72 * sz); g.lineTo(0.13 * sz, y - 0.67 * sz); g.lineTo(0.16 * sz, y - 0.72 * sz); g.fill();
-    stroke(g, c, 0.13 * sz, [[0.25 * sz, y - 0.62 * sz], [0.38 * sz, y - 0.38 * sz + Math.sin(ph) * 0.04 * sz]]);
+    const step = Math.sin(ph * 1.5) * 0.07;
+    const fur = C(H('#eaf0f6')), deep = C(H('#9baec8')), face = C(H('#9eaccb'));
+    g.save(); g.scale(sz, sz);
+    g.fillStyle = deep;
+    ell(g, -0.23 + step, -0.10, 0.16, 0.10, 0.12);
+    ell(g, 0.19 - step, -0.09, 0.17, 0.09, -0.1);
+    g.fillStyle = shaded(g, deep, -0.30, -0.47, 0.24);
+    ell(g, -0.35, -0.40, 0.14, 0.25, 0.32);
+    g.fillStyle = shaded(g, fur, -0.02, -0.60, 0.49);
+    g.beginPath();
+    g.moveTo(-0.39, -0.51);
+    g.bezierCurveTo(-0.44, -0.86, -0.29, -0.98, -0.16, -0.98);
+    g.quadraticCurveTo(-0.16, -1.09, -0.02, -1.02);
+    g.quadraticCurveTo(0.09, -1.16, 0.13, -1.01);
+    g.bezierCurveTo(0.36, -1.02, 0.52, -0.74, 0.42, -0.47);
+    g.quadraticCurveTo(0.44, -0.34, 0.31, -0.28);
+    g.quadraticCurveTo(0.31, -0.17, 0.15, -0.21);
+    g.quadraticCurveTo(0.03, -0.12, -0.06, -0.21);
+    g.quadraticCurveTo(-0.24, -0.15, -0.27, -0.26);
+    g.quadraticCurveTo(-0.41, -0.24, -0.39, -0.51);
+    g.fill();
+    g.fillStyle = shaded(g, fur, 0.30, -0.44, 0.26);
+    ell(g, 0.37, -0.34 + step * 0.4, 0.15, 0.24, -0.37);
+    g.fillStyle = alpha(tint(fur, 0.45), 0.58);
+    ell(g, -0.13, -0.52, 0.19, 0.21, 0.22);
+    g.fillStyle = shaded(g, face, 0.10, -0.76, 0.24);
+    ell(g, 0.15, -0.76, 0.23, 0.17, -0.08);
+    g.fillStyle = C(H('#c9a4b6')); ell(g, 0.04, -0.72, 0.052, 0.023, 0.1);
+    eyes(g, 0.09, -0.80, 0.042, 2.2);
+    g.fillStyle = C(H('#67728f')); ell(g, 0.22, -0.704, 0.060, 0.025);
+    g.fillStyle = tint(fur, 0.6);
+    g.beginPath(); g.moveTo(0.225, -0.71); g.quadraticCurveTo(0.24, -0.63, 0.26, -0.711); g.fill();
+    g.restore();
   },
   beetle(g, sz, e, t, C, ph) {
     const c = C(H('#6f8f8a')), y = -0.3 * sz;
@@ -120,32 +180,85 @@ export const MOBS = {
   },
   // ------------------------------------------------------------ the frost (tundra)
   snowling(g, sz, e, t, C, ph) {
-    const hop = Math.max(0, Math.sin(ph * 2)) * 0.15 * sz, y = -0.36 * sz - hop;
-    g.fillStyle = shaded(g, C(H('#f6f8fb')), 0, y, 0.38 * sz); circ(g, 0, y, 0.36 * sz); rim(g, H('#7c94b0'), 0.028 * sz);
-    g.fillStyle = shaded(g, C(H('#f6f8fb')), 0.05 * sz, y - 0.42 * sz, 0.24 * sz); circ(g, 0.05 * sz, y - 0.4 * sz, 0.22 * sz); rim(g, H('#7c94b0'), 0.025 * sz);
-    g.fillStyle = C(H('#e8946f')); g.beginPath(); g.moveTo(0.22 * sz, y - 0.4 * sz); g.lineTo(0.4 * sz, y - 0.37 * sz); g.lineTo(0.22 * sz, y - 0.34 * sz); g.fill();
-    g.fillStyle = C(H('#9fc3df')); for (const k of [-0.1, 0.05]) circ(g, k * sz + 0.05 * sz, y - 0.02 * sz, 0.035 * sz);
-    stroke(g, C(H('#c77b84')), 0.08 * sz, [[-0.16 * sz, y - 0.22 * sz], [0.22 * sz, y - 0.2 * sz]]);
-    eyes(g, 0.05 * sz, y - 0.46 * sz, 0.04 * sz, 2.2);
+    const hop = Math.max(0, Math.sin(ph * 2)) * 0.15;
+    const snow = C(H('#e9f0f6')), scarf = C(H('#bc657d'));
+    g.save(); g.translate(0, -hop * sz); g.scale(sz, sz);
+    g.fillStyle = shaded(g, snow, -0.04, -0.36, 0.38);
+    ell(g, -0.03, -0.31, 0.34, 0.31, -0.12);
+    g.fillStyle = alpha(C(H('#91aac1')), 0.58); circ(g, 0.06, -0.32, 0.038); circ(g, 0.08, -0.20, 0.03);
+    g.fillStyle = shaded(g, scarf, -0.12, -0.49, 0.30);
+    g.save(); g.translate(-0.19, -0.48); g.rotate(0.32 + hop * 1.8);
+    g.beginPath(); g.roundRect(-0.18, 0, 0.18, 0.22, 0.04); g.fill();
+    g.fillStyle = alpha(tint(scarf, 0.62), 0.66);
+    g.fillRect(-0.18, 0.142, 0.18, 0.033); g.restore();
+    g.fillStyle = shaded(g, scarf, -0.03, -0.56, 0.25);
+    ell(g, 0.02, -0.53, 0.27, 0.072, 0.07);
+    g.fillStyle = shaded(g, snow, -0.01, -0.72, 0.26);
+    ell(g, 0.045, -0.72, 0.234, 0.22, 0.1);
+    g.fillStyle = C(H('#d77f60'));
+    g.beginPath(); g.moveTo(0.229, -0.735);
+    g.quadraticCurveTo(0.441, -0.673, 0.377, -0.664);
+    g.quadraticCurveTo(0.267, -0.671, 0.215, -0.693); g.fill();
+    eyes(g, 0.078, -0.773, 0.034, 2.1);
+    g.fillStyle = alpha(C(H('#d28ca5')), 0.56); ell(g, 0.047, -0.718, 0.046, 0.023, -0.2);
+    g.restore();
   },
   icehare(g, sz, e, t, C, ph) {
-    const c = C(H('#e2ecf4')), y = -0.3 * sz;
-    g.fillStyle = shaded(g, c, 0, y, 0.34 * sz); ell(g, -0.05 * sz, y, 0.32 * sz, 0.2 * sz); rim(g, H('#7c94b0'), 0.025 * sz);
-    g.fillStyle = c; circ(g, 0.26 * sz, y - 0.14 * sz, 0.14 * sz); rim(g, H('#7c94b0'), 0.022 * sz);
-    for (const k of [0, 1]) { g.fillStyle = c; ell(g, (0.2 + k * 0.08) * sz, y - 0.38 * sz, 0.05 * sz, 0.17 * sz, -0.25 + k * 0.15 + Math.sin(ph + k) * 0.1); g.fillStyle = C(H('#c9d9ef')); ell(g, (0.2 + k * 0.08) * sz, y - 0.38 * sz, 0.025 * sz, 0.12 * sz, -0.25 + k * 0.15); }
-    g.fillStyle = C(H('#ffffff')); circ(g, -0.36 * sz, y - 0.05 * sz, 0.08 * sz);
-    legs(g, C(H('#bccde0')), 0.06 * sz, [-0.18 * sz, 0.1 * sz], y + 0.12 * sz, 0.16 * sz, ph, 0.08 * sz);
-    eyes(g, 0.3 * sz, y - 0.17 * sz, 0.035 * sz, 1.4);
-    g.fillStyle = alpha(H('#9fd0f0'), 0.7); for (let i = 0; i < 3; i++) circ(g, (-0.3 - i * 0.12) * sz, y + Math.sin(t * 9 + i) * 0.05 * sz, 0.025 * sz);
+    const fur = C(H('#e5eff6')), foot = C(H('#adc2d6')), inner = C(H('#cfa8be'));
+    const stride = Math.sin(ph * 2) * 0.092;
+    g.save(); g.scale(sz, sz);
+    g.fillStyle = shaded(g, foot, -0.15, -0.10, 0.24);
+    ell(g, -0.18 - stride, -0.084, 0.20, 0.075, -0.15);
+    ell(g, 0.21 + stride, -0.083, 0.13, 0.065, 0.12);
+    g.fillStyle = shaded(g, fur, -0.27, -0.36, 0.21);
+    circ(g, -0.37, -0.30, 0.109);
+    g.fillStyle = shaded(g, fur, -0.09, -0.30, 0.36);
+    ell(g, -0.093, -0.29, 0.33, 0.219, 0.04);
+    g.fillStyle = alpha(tint(fur, 0.4), 0.65);
+    ell(g, -0.19, -0.28, 0.148, 0.122, 0.12);
+    for (const side of [-1, 1]) {
+      g.save(); g.translate(0.21 + side * 0.064, -0.50);
+      g.rotate(-0.31 + side * 0.24 + Math.sin(ph + side) * 0.13);
+      g.fillStyle = shaded(g, side < 0 ? foot : fur, 0, -0.14, 0.21);
+      ell(g, 0, -0.116, 0.063, 0.196);
+      g.fillStyle = alpha(inner, side < 0 ? 0.53 : 0.79);
+      ell(g, 0.014, -0.135, 0.030, 0.142);
+      g.restore();
+    }
+    g.fillStyle = shaded(g, fur, 0.24, -0.43, 0.21);
+    ell(g, 0.244, -0.43, 0.176, 0.151, 0.18);
+    g.fillStyle = tint(fur, 0.52); ell(g, 0.34, -0.377, 0.097, 0.060);
+    eyes(g, 0.273, -0.468, 0.035, 1.42);
+    g.fillStyle = C(H('#9c7088')); ell(g, 0.411, -0.397, 0.031, 0.021, -0.2);
+    g.restore();
   },
   frostmoth(g, sz, e, t, C, ph) {
-    const flap = Math.sin(t * 14 + e.seed) * 0.55, y = -0.4 * sz;
-    g.fillStyle = alpha(C(H('#cfe4f6')), 0.88);
-    for (const k of [-1, 1]) { g.save(); g.translate(-0.02 * sz, y); g.scale(1, 1 - Math.abs(flap) * 0.5); ell(g, -0.05 * sz, k * 0.22 * sz, 0.28 * sz, 0.18 * sz, k * 0.5); rim(g, H('#7c94b0'), 0.022 * sz); g.restore(); }
-    g.fillStyle = alpha(C(H('#ffffff')), 0.6); for (const k of [-1, 1]) circ(g, -0.12 * sz, y + k * 0.18 * sz * (1 - Math.abs(flap) * 0.5), 0.05 * sz);
-    g.fillStyle = C(H('#8faac8')); ell(g, 0.05 * sz, y, 0.2 * sz, 0.07 * sz);
-    stroke(g, C(H('#8faac8')), 0.02 * sz, [[0.22 * sz, y - 0.02 * sz], [0.36 * sz, y - 0.18 * sz]]);
-    eyes(g, 0.18 * sz, y - 0.03 * sz, 0.03 * sz, 1.4);
+    const flap = Math.sin(t * 14 + e.seed), frost = C(H('#d7e9f7')), body = C(H('#839ab9'));
+    g.save(); g.translate(0, -0.41 * sz); g.scale(sz, sz);
+    for (const side of [-1, 1]) {
+      g.save();
+      g.scale(1, side * (0.76 + side * flap * 0.23));
+      g.fillStyle = shaded(g, body, -0.22, 0.30, 0.37);
+      ell(g, -0.20, 0.22, 0.24, 0.14, -0.48);
+      g.fillStyle = shaded(g, frost, -0.17, 0.24, 0.39);
+      g.beginPath(); g.moveTo(0.12, 0.015);
+      g.bezierCurveTo(-0.02, 0.26, -0.18, 0.50, -0.43, 0.48);
+      g.bezierCurveTo(-0.65, 0.46, -0.42, 0.07, -0.25, 0.027);
+      g.quadraticCurveTo(-0.09, -0.054, 0.12, 0.015); g.fill();
+      g.fillStyle = alpha(tint(frost, 0.52), 0.70);
+      ell(g, -0.35, 0.314, 0.095, 0.057, -0.7);
+      g.fillStyle = alpha(body, 0.61);
+      circ(g, -0.43, 0.411, 0.027); circ(g, -0.32, 0.426, 0.021);
+      g.restore();
+    }
+    g.fillStyle = shaded(g, body, -0.06, 0, 0.26);
+    ell(g, -0.02, 0, 0.26, 0.079, 0.08);
+    g.fillStyle = frost; ell(g, 0.125, -0.022, 0.084, 0.084);
+    g.fillStyle = alpha(body, 0.86);
+    ell(g, 0.237, -0.116, 0.022, 0.11, 0.61);
+    ell(g, 0.285, 0.047, 0.021, 0.093, -1.14);
+    eyes(g, 0.176, -0.035, 0.034, 1.36);
+    g.restore();
   },
   // ------------------------------------------------------------ the bloom (fungal garden)
   shroom(g, sz, e, t, C, ph) {

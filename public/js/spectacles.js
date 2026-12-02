@@ -1,6 +1,7 @@
 import { cam, P, foregroundY } from './cam.js';
 import { t as tr } from './i18n.js';
-import { H } from './util.js';
+import { H, PAL, alpha, shade, tint, TAU } from './util.js';
+import { drawPerson } from './art.js';
 import './spectacles-text.js';
 
 let W = null;
@@ -9,27 +10,27 @@ export function bindSpecWorld(ctx) { W = ctx; }
 export const SPECTACLES = {
   balloonRegatta: {
     id: 'balloonRegatta', layer: 'sky', dur: 44, cost: { gold: 700, wood: 70 },
-    colors: [H('#d97b62'), H('#e8b85a'), H('#6ea4bf'), H('#9b7cb8')],
+    colors: ['#d97b62', '#e8b85a', '#6ea4bf', '#9b7cb8'],
   },
   aerialShow: {
     id: 'aerialShow', layer: 'sky', dur: 38, cost: { gold: 880, stone: 60 },
-    colors: [H('#c9685c'), H('#5a8ab0'), H('#e3b559')],
+    colors: ['#c9685c', '#5a8ab0', '#e3b559'],
   },
   magicalVisitors: {
     id: 'magicalVisitors', layer: 'sky', dur: 42, cost: { gold: 1250, wood: 85, stone: 65 },
-    colors: [H('#a796e8'), H('#e6c86e'), H('#7ac7c4')],
+    colors: ['#a796e8', '#e6c86e', '#7ac7c4'],
   },
   meadowRace: {
     id: 'meadowRace', layer: 'ground', dur: 36, cost: { gold: 650, wood: 55 },
-    colors: [H('#c95f4a'), H('#5b8f6b'), H('#d9a441'), H('#6984b8')],
+    colors: ['#c95f4a', '#5b8f6b', '#d9a441', '#6984b8'],
   },
   grandParade: {
     id: 'grandParade', layer: 'ground', dur: 46, cost: { gold: 1100, wood: 95, stone: 65 },
-    colors: [H('#d46b5e'), H('#e8ba58'), H('#6893b8'), H('#9974ad')],
+    colors: ['#d46b5e', '#e8ba58', '#6893b8', '#9974ad'],
   },
   travelingFair: {
     id: 'travelingFair', layer: 'ground', dur: 42, cost: { gold: 850, wood: 80 },
-    colors: [H('#cf6f4d'), H('#6fa17d'), H('#e0b153')],
+    colors: ['#cf6f4d', '#6fa17d', '#e0b153'],
   },
 };
 export const SPECTACLE_KEYS = Object.keys(SPECTACLES);
@@ -60,7 +61,7 @@ function spawnActors(def) {
         scale: 0.85 + (i % 2) * 0.25,
         bob: i * 1.4,
         color: def.colors[i % def.colors.length],
-        trim: i % 2 === 0 ? H('#f4e3b2') : H('#d6786b'),
+        trim: i % 2 === 0 ? '#f4e3b2' : '#d6786b',
       });
     }
   } else if (def.id === 'aerialShow') {
@@ -235,47 +236,57 @@ function drawCharm(ctx, charmId, t, night, light) {
 }
 
 function drawBalloon(ctx, x, y, sc, col, trim, night, light) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(sc, sc);
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.ellipse(0, -14, 15, 18, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = trim;
-  ctx.beginPath();
-  ctx.ellipse(0, -14, 6, 17, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = H('#5a4636');
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(-5, 3); ctx.lineTo(-4, 11);
-  ctx.moveTo(5, 3); ctx.lineTo(4, 11);
-  ctx.stroke();
-  ctx.fillStyle = H('#73533b');
-  ctx.fillRect(-5, 11, 10, 6);
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+  col = H(col); trim = H(trim);
+  const cloth = ctx.createLinearGradient(-15, -30, 13, 3);
+  cloth.addColorStop(0, tint(col, 0.53)); cloth.addColorStop(0.53, col); cloth.addColorStop(1, shade(col, 0.33));
+  ctx.fillStyle = cloth;
+  ctx.beginPath(); ctx.moveTo(-5, 5);
+  ctx.bezierCurveTo(-10, -1, -16, -10, -15, -17);
+  ctx.bezierCurveTo(-14, -37, 14, -39, 15, -16);
+  ctx.bezierCurveTo(15, -7, 9, 1, 5, 5);
+  ctx.quadraticCurveTo(0, 7, -5, 5); ctx.fill();
+  const panel = ctx.createLinearGradient(-7, -33, 8, 5);
+  panel.addColorStop(0, tint(trim, 0.57)); panel.addColorStop(1, shade(trim, 0.25));
+  ctx.fillStyle = panel;
+  ctx.beginPath(); ctx.moveTo(-2.6, 5);
+  ctx.bezierCurveTo(-5, -8, -9, -24, -3.5, -31);
+  ctx.quadraticCurveTo(0, -35, 4, -31);
+  ctx.bezierCurveTo(9, -21, 5.5, -5, 2.8, 5); ctx.fill();
+  ctx.strokeStyle = alpha(shade(col, 0.44), 0.44); ctx.lineWidth = 0.9; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-11.2, -23); ctx.quadraticCurveTo(-11.7, -7, -5.4, 1);
+  ctx.moveTo(11.2, -23); ctx.quadraticCurveTo(12.3, -8, 5.6, 1); ctx.stroke();
+  ctx.strokeStyle = H('#795f51'); ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(-4.9, 4.7); ctx.lineTo(-4, 12);
+  ctx.moveTo(4.9, 4.7); ctx.lineTo(4, 12); ctx.stroke();
+  const wicker = H('#aa7a57');
+  const basket = ctx.createLinearGradient(-5, 11, 5, 18);
+  basket.addColorStop(0, tint(wicker, 0.37)); basket.addColorStop(1, shade(wicker, 0.26));
+  ctx.fillStyle = basket; ctx.beginPath(); ctx.roundRect(-5, 11.2, 10, 6, [1.2, 1.2, 2.2, 2.2]); ctx.fill();
+  ctx.fillStyle = tint(wicker, 0.48); ctx.beginPath(); ctx.roundRect(-5.3, 10.9, 10.6, 1.55, 0.7); ctx.fill();
   if (night) {
-    ctx.fillStyle = H('#ffd98a');
-    ctx.fillRect(-2, 6, 4, 4);
+    ctx.fillStyle = H('#ffd98a'); ctx.beginPath(); ctx.ellipse(0, 8.5, 1.4, 2.4, 0, 0, Math.PI * 2); ctx.fill();
     light?.(x, y + 7 * sc, 26 * sc, H('#ffcd78'), 0.48);
   }
   ctx.restore();
 }
 
 function drawGlider(ctx, x, y, dir, col, roll) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(dir, 1);
-  ctx.rotate(roll);
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.moveTo(14, 0); ctx.lineTo(-9, -6); ctx.lineTo(-5, 0); ctx.lineTo(-9, 6); ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-9, 0); ctx.lineTo(-28, Math.sin(roll * 4) * 4);
-  ctx.stroke();
+  ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1); ctx.rotate(roll);
+  col = H(col);
+  const sail = ctx.createLinearGradient(-8, -7, 5, 7);
+  sail.addColorStop(0, tint(col, 0.58)); sail.addColorStop(0.58, col); sail.addColorStop(1, shade(col, 0.22));
+  ctx.fillStyle = sail;
+  ctx.beginPath(); ctx.moveTo(14, 0); ctx.quadraticCurveTo(3, -2, -10, -8);
+  ctx.quadraticCurveTo(-10, -4, -5, -0.1); ctx.quadraticCurveTo(-8, 3, -10, 7);
+  ctx.quadraticCurveTo(3, 4, 14, 0); ctx.fill();
+  ctx.strokeStyle = alpha(tint(col, 0.71), 0.81);
+  ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-8, -0.2); ctx.quadraticCurveTo(6, -0.5, 13, 0); ctx.stroke();
+  ctx.fillStyle = shade(col, 0.46);
+  ctx.beginPath(); ctx.ellipse(-2, 1.25, 4, 1.65, -0.06, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = alpha(tint(col, 0.8), 0.43);
+  ctx.beginPath(); ctx.moveTo(-9, 1); ctx.quadraticCurveTo(-17, 0, -25, Math.sin(roll * 4) * 4); ctx.stroke();
   ctx.restore();
 }
 
@@ -308,6 +319,59 @@ function drawStarCaravel(ctx, x, y, dir, night, light, t) {
   }
 }
 
+function drawParadeWagon(ctx, color, bob, phase, fair) {
+  color = H(color);
+  const wood = H(fair ? '#a87556' : '#b16760');
+  const base = -bob * 0.35;
+  ctx.save(); ctx.translate(0, base);
+  const boards = ctx.createLinearGradient(-13, -18, 13, -5);
+  boards.addColorStop(0, tint(wood, 0.42)); boards.addColorStop(1, shade(wood, 0.29));
+  ctx.fillStyle = boards; ctx.beginPath(); ctx.roundRect(-16, -18, 32, 14, 3.1); ctx.fill();
+  ctx.fillStyle = shade(wood, 0.42); ctx.beginPath(); ctx.roundRect(-10, -17, 20, 8, 2); ctx.fill();
+  ctx.fillStyle = PAL.glassLit; ctx.beginPath(); ctx.roundRect(-8.5, -16.3, 17, 5.4, 1.3); ctx.fill();
+  ctx.fillStyle = tint(wood, 0.43);
+  ctx.fillRect(-13, -8, 26, 1.45); ctx.fillRect(-0.8, -17, 1.6, 8);
+  const canopy = ctx.createLinearGradient(-11, -30, 15, -17);
+  canopy.addColorStop(0, tint(color, 0.57)); canopy.addColorStop(1, shade(color, 0.26));
+  ctx.fillStyle = canopy;
+  ctx.beginPath(); ctx.moveTo(-18, -18);
+  ctx.quadraticCurveTo(-15, -20, -11, -27); ctx.quadraticCurveTo(0, -32, 10, -28);
+  ctx.quadraticCurveTo(14, -22, 18, -19); ctx.quadraticCurveTo(0, -14.7, -18, -18); ctx.fill();
+  ctx.strokeStyle = alpha(PAL.cream, 0.66); ctx.lineWidth = 1.35; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-16, -18); ctx.quadraticCurveTo(0, -15, 16, -18.5); ctx.stroke();
+  ctx.restore();
+  for (const x of [-10, 10]) {
+    ctx.save(); ctx.translate(x, -4.25); ctx.rotate(phase);
+    ctx.fillStyle = shade(wood, 0.49); ctx.beginPath(); ctx.arc(0, 0, 4.45, 0, TAU); ctx.fill();
+    ctx.fillStyle = tint(wood, 0.35); ctx.beginPath(); ctx.arc(0, 0, 2.55, 0, TAU); ctx.fill();
+    ctx.strokeStyle = shade(wood, 0.40); ctx.lineWidth = 1.05;
+    ctx.beginPath(); ctx.moveTo(-2.4, 0); ctx.lineTo(2.4, 0); ctx.moveTo(0, -2.4); ctx.lineTo(0, 2.4); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const PONY_BODY = new Path2D('M-10 -9Q-9 -15 .5 -14Q4 -15 5 -20Q8 -23 11 -21L11 -18Q15 -16 14 -13Q12 -11 8 -14Q7 -8 4 -7Q-4 -5 -10 -9Z');
+function drawParadePony(ctx, color, bob, phase) {
+  const coat = H('#a97455'), mane = shade(coat, 0.38);
+  ctx.save(); ctx.translate(0, -bob * 0.6);
+  ctx.strokeStyle = mane; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-8, -11); ctx.quadraticCurveTo(-13, -13, -14, -6 + Math.sin(phase) * 2); ctx.stroke();
+  for (const [x, side] of [[-6, -1], [4.5, 1], [-3, 1], [7, -1]]) {
+    const stride = Math.sin(phase) * 2.65 * side;
+    ctx.strokeStyle = side < 0 ? mane : shade(coat, 0.18);
+    ctx.beginPath(); ctx.moveTo(x, -10); ctx.quadraticCurveTo(x - stride, -5, x + stride, -1 + Math.max(0, stride)); ctx.stroke();
+  }
+  const wash = ctx.createLinearGradient(-6, -17, 6, -7);
+  wash.addColorStop(0, tint(coat, 0.42)); wash.addColorStop(1, shade(coat, 0.23));
+  ctx.fillStyle = wash; ctx.fill(PONY_BODY);
+  ctx.fillStyle = mane;
+  ctx.beginPath(); ctx.ellipse(5.5, -16.7, 1.5, 4.6, 0.37, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(9.7, -17.8, 0.93, 0, TAU); ctx.fill();
+  ctx.fillStyle = H(color); ctx.beginPath(); ctx.roundRect(-5.7, -14.4, 9.3, 5.6, 2); ctx.fill();
+  ctx.fillStyle = alpha(PAL.cream, 0.70); ctx.fillRect(-5.5, -10.7, 8.8, 1.1);
+  ctx.restore();
+}
+
 export function hasGroundSpectacle() {
   return !!((ST.active && ST.active.layer === 'ground') || ST.sparks.length);
 }
@@ -336,7 +400,7 @@ export function drawSpectacles(ctx, layer, t, night, light) {
           drawGlider(ctx, sx, sy, sp.dir, a.color, roll);
         } else if (sp.id === 'magicalVisitors') {
           if (a.sprite) {
-            ctx.fillStyle = a.color;
+            ctx.fillStyle = H(a.color);
             ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
             if (night) light?.(sx, sy, 20, H('#b4d2ff'), 0.42);
           } else {
@@ -359,41 +423,31 @@ export function drawSpectacles(ctx, layer, t, night, light) {
         ctx.translate(sx, sy);
         ctx.scale(sp.dir, 1);
         const bob = Math.abs(Math.sin(t * (sp.id === 'meadowRace' ? 11 : 6) + (a.phase || 0))) * 3;
-        // Shadow
-        ctx.fillStyle = 'rgba(20,24,20,0.22)';
-        ctx.beginPath(); ctx.ellipse(0, 2, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
+        const phase = t * 9 + (a.phase || 0);
+        ctx.fillStyle = alpha(PAL.ink, 0.20);
+        ctx.beginPath(); ctx.ellipse(0, 1, a.kind === 'float' || a.kind === 'wagon' ? 16 : 9.5, 2.7, 0, 0, TAU); ctx.fill();
         if (a.kind === 'float' || a.kind === 'wagon') {
-          ctx.fillStyle = a.kind === 'wagon' ? H('#8c5d3c') : H('#9c4b44');
-          ctx.fillRect(-16, -20 - bob * 0.4, 32, 14);
-          ctx.fillStyle = a.color;
-          ctx.beginPath();
-          ctx.moveTo(-18, -20 - bob * 0.4); ctx.lineTo(0, -32 - bob * 0.4); ctx.lineTo(18, -20 - bob * 0.4); ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = H('#402c1f');
-          ctx.beginPath(); ctx.arc(-9, -4, 4.5, 0, Math.PI * 2); ctx.arc(9, -4, 4.5, 0, Math.PI * 2); ctx.fill();
+          drawParadeWagon(ctx, a.color, bob, phase * 0.5, a.kind === 'wagon');
           if (night) light?.(sx, sy - 18, 32, H('#ffcd78'), 0.46);
-        } else if (a.mounted || a.kind === 'pony') {
-          ctx.fillStyle = H('#9c714c');
-          ctx.fillRect(-9, -13 - bob, 16, 7);
-          ctx.fillRect(5, -18 - bob, 5, 7);
-          ctx.fillStyle = a.color;
-          ctx.fillRect(-3, -22 - bob, 6, 9);
-          ctx.fillStyle = H('#edd2b4');
-          ctx.beginPath(); ctx.arc(0, -25 - bob, 3, 0, Math.PI * 2); ctx.fill();
         } else {
-          // Walker / banner / drum / juggler
-          ctx.fillStyle = a.color;
-          ctx.fillRect(-3, -15 - bob, 6, 11);
-          ctx.fillStyle = H('#edd2b4');
-          ctx.beginPath(); ctx.arc(0, -18 - bob, 3.2, 0, Math.PI * 2); ctx.fill();
+          const mounted = a.mounted || a.kind === 'pony';
+          if (mounted) drawParadePony(ctx, a.color, bob, phase);
+          const person = a.person ||= { seed: Math.round((a.off || 0) * 100) + 32, h: 1, cloth2: 'cream',
+            hat: a.kind === 'banner' ? 'plume' : 'cap', role: 'visitor', noShadow: true, facing: 1 };
+          person.cloth = H(a.color); person.skin = PAL.skin; person.hair = PAL.woodDark; person.capc = person.cloth;
+          person.phase = phase; person.moving = !mounted; person.sit = mounted;
+          drawPerson(ctx, mounted ? -1.4 : 0, mounted ? -10 - bob * 0.6 : 0, mounted ? 12.8 : 15.3, person, t);
           if (a.kind === 'banner') {
-            ctx.strokeStyle = H('#5c422c'); ctx.lineWidth = 1.4;
-            ctx.beginPath(); ctx.moveTo(3, -8 - bob); ctx.lineTo(3, -34 - bob); ctx.stroke();
+            ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(4.5, -6 - bob); ctx.lineTo(4.5, -33 - bob); ctx.stroke();
+            const flutter = Math.sin(t * 3.7) * 2;
             ctx.fillStyle = H('#e6b858');
-            ctx.fillRect(3, -34 - bob, 12, 7);
+            ctx.beginPath(); ctx.moveTo(4.5, -32 - bob); ctx.quadraticCurveTo(11, -34 - bob, 17, -31 - bob + flutter);
+            ctx.lineTo(13.8, -28 - bob + flutter); ctx.lineTo(16, -25 - bob + flutter);
+            ctx.quadraticCurveTo(10, -26 - bob, 4.5, -24 - bob); ctx.fill();
           } else if (a.kind === 'drum') {
-            ctx.fillStyle = H('#d9b578');
-            ctx.fillRect(2, -13 - bob, 6, 5);
+            ctx.fillStyle = H('#ad7860'); ctx.beginPath(); ctx.roundRect(1, -12.5 - bob, 7.5, 6, 1.7); ctx.fill();
+            ctx.fillStyle = H('#eed2a6'); ctx.beginPath(); ctx.ellipse(4.75, -12.5 - bob, 3.75, 1.62, 0, 0, TAU); ctx.fill();
           }
           if (night && sp.id === 'grandParade') light?.(sx, sy - 16, 22, H('#ffc873'), 0.42);
         }

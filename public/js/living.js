@@ -167,17 +167,16 @@ export function drawCompanion(g, kind, u, t, o) {
 
 // ------------------------------------------------------------------ ambience
 // env: { P(x,z,y)->[sx,sy], light(x,y,r,col,a), night: 0..1, view: 'side'|'top', showcase }
-let aur = null, aurT = -1;
 export const AMBIENCE_LIST = ['petals', 'butterflies', 'skyLanterns', 'aurora', 'starfall', 'goldenMotes', 'fireflySymphony', 'prismVeil'];
 const PETAL_COLS = ['#f4bac6', '#fbe3e6', '#eea0b4', '#fff1f2'];
 const BFLY_COLS = ['#f4b25a', '#9ac4ef', '#e88fb4', '#f6e27a', '#b9a0e8'];
 export function drawAmbience(g, kind, t, env) {
-  const W = cam.W, H = cam.H, night = env.night, day = 1 - night;
+  const W = cam.W, height = cam.H, night = env.night, day = 1 - night;
   if (kind === 'petals') {
     // blossom petals on a slow diagonal breeze; denser by day, a few linger at night
     const n = 30, a0 = 0.35 + day * 0.5;
     for (let i = 0; i < n; i++) {
-      const sp = 14 + (i % 5) * 5, x = ((i * 97.1 + t * sp * 1.5) % (W + 80)) - 40, y = ((i * 53.3 + t * (16 + (i % 4) * 7)) % (H + 40)) - 20;
+      const sp = 14 + (i % 5) * 5, x = ((i * 97.1 + t * sp * 1.5) % (W + 80)) - 40, y = ((i * 53.3 + t * (16 + (i % 4) * 7)) % (height + 40)) - 20;
       const wob = Math.sin(t * 1.4 + i * 2) * 8, rot = t * (1 + (i % 3) * 0.6) + i, r = 2.4 + (i % 3) * 0.9;
       g.save(); g.translate(x + wob, y); g.rotate(rot); g.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(t * 2 + i)));
       g.fillStyle = alpha(PETAL_COLS[i % 4], a0); g.beginPath(); g.ellipse(0, 0, r, r * 0.6, 0, 0, TAU); g.fill();
@@ -212,36 +211,13 @@ export function drawAmbience(g, kind, t, env) {
       g.fillStyle = H('#f5a85a'); g.fillRect(-s * 0.5, s * 0.5, s, s * 0.14); g.fillStyle = alpha(H('#c8744a'), 0.7); g.fillRect(-s * 0.04, -s * 0.6, s * 0.08, s * 1.2);
       g.restore();
     }
-  } else if (kind === 'aurora') {
-    if (night < 0.3 || env.view === 'top') return;
-    // painted small and stretched up: the ribbons are soft, so a coarse canvas redrawn a few times a second costs next to nothing
-    const AW = 160, AH = 48;
-    if (!aur) { aur = document.createElement('canvas'); aur.width = AW; aur.height = AH; }
-    if (t - aurT > 0.12 || aurT > t) {
-      aurT = t;
-      const a = aur.getContext('2d');
-      a.clearRect(0, 0, AW, AH);
-      const k = AH / 0.55, A0 = clamp((night - 0.3) / 0.5) * 0.4;
-      const cols = [[H('#7be8c0'), H('#58b8e8')], [H('#a98bf0'), H('#7be8c0')], [H('#e88bc0'), H('#a98bf0')]];
-      for (let r = 0; r < 3; r++) {
-        const gr = a.createLinearGradient(0, 0.05 * k, 0, (0.42 + r * 0.04) * k);
-        gr.addColorStop(0, alpha(cols[r][0], 0)); gr.addColorStop(0.45, alpha(cols[r][0], A0 * (1 - r * 0.2))); gr.addColorStop(1, alpha(cols[r][1], 0));
-        a.fillStyle = gr;
-        for (let x = 0; x < AW; x++) {
-          const wv = Math.sin(x * 0.055 + t * 0.22 + r * 2.1), wv2 = Math.sin(x * 0.13 - t * 0.17 + r);
-          a.globalAlpha = 0.55 + 0.45 * Math.sin(x * 0.25 + t * 0.4 + r);
-          a.fillRect(x, (0.08 + r * 0.05 + wv * 0.05) * k, 1.05, (0.2 + 0.07 * wv2) * k);
-        }
-      }
-    }
-    g.save(); g.imageSmoothingEnabled = true; g.drawImage(aur, 0, 0, AW, AH, 0, 0, W, H * 0.55); g.restore();
   } else if (kind === 'starfall') {
     if (night < 0.3 || env.view === 'top') return;
     for (let k = 0; k < 3; k++) {
       const cyc = 6.5 + k * 1.7, u = ((t + k * 2.3) % cyc) / cyc;
       if (u > 0.2) continue;
-      const v = u / 0.2, x0 = W * (0.12 + ((k * 0.37 + Math.floor((t + k * 2.3) / cyc) * 0.23) % 0.7)), y0 = H * (0.06 + k * 0.07);
-      const len = Math.min(W, H) * 0.34, x = x0 + v * len, y = y0 + v * len * 0.55, tail = 0.35 * len;
+      const v = u / 0.2, x0 = W * (0.12 + ((k * 0.37 + Math.floor((t + k * 2.3) / cyc) * 0.23) % 0.7)), y0 = height * (0.06 + k * 0.07);
+      const len = Math.min(W, height) * 0.34, x = x0 + v * len, y = y0 + v * len * 0.55, tail = 0.35 * len;
       const gr = g.createLinearGradient(x, y, x - tail, y - tail * 0.55); gr.addColorStop(0, alpha(H('#fffbe8'), 0.95 * (1 - v * v) * night)); gr.addColorStop(1, alpha(H('#fffbe8'), 0));
       g.strokeStyle = gr; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - tail, y - tail * 0.55); g.stroke();
       drawGlow(g, x, y, 10, H('#fff2c0'), 0.5 * (1 - v) * night);
@@ -250,7 +226,7 @@ export function drawAmbience(g, kind, t, env) {
     const gold = clamp(1 - Math.abs(night - 0.25) * 2.4);   // strongest as the day tips toward dusk
     const a = 0.25 + gold * 0.6;
     for (let i = 0; i < 34; i++) {
-      const x = ((i * 73.9 + t * (4 + (i % 4) * 2)) % (W + 40)) - 20, y = H * (0.3 + ((i * 37.7) % 60) / 100) + Math.sin(t * 0.6 + i * 1.7) * 14 - ((t * 3 + i * 11) % 30);
+      const x = ((i * 73.9 + t * (4 + (i % 4) * 2)) % (W + 40)) - 20, y = height * (0.3 + ((i * 37.7) % 60) / 100) + Math.sin(t * 0.6 + i * 1.7) * 14 - ((t * 3 + i * 11) % 30);
       const tw = 0.5 + 0.5 * Math.sin(t * 1.6 + i * 2.4);
       g.fillStyle = alpha(H('#ffe29a'), a * tw * 0.8); g.beginPath(); g.arc(x, y, 1 + (i % 3) * 0.5, 0, TAU); g.fill();
       if (i % 5 === 0) drawGlow(g, x, y, 7, H('#ffd88a'), 0.22 * tw * a);
@@ -271,7 +247,7 @@ export function drawAmbience(g, kind, t, env) {
     const cols = [H('#f5b8d0'), H('#ffe498'), H('#92d8e8'), H('#c6a8e8')];
     g.save();
     for (let r = 0; r < 4; r++) {
-      const y0 = H * (0.14 + r * 0.08);
+      const y0 = height * (0.14 + r * 0.08);
       const gr = g.createLinearGradient(0, y0 - 18, 0, y0 + 26);
       gr.addColorStop(0, alpha(cols[r], 0));
       gr.addColorStop(0.5, alpha(cols[r], 0.14 + day * 0.08));

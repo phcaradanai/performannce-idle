@@ -16,13 +16,14 @@ import { drawGroundWeather, drawStormSky, drawStormLight, drawWindStreaks, colle
 import { paintLights } from './lightpass.js';
 import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
-import { skyArtWanted, drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
+import { skyArtWanted, auroraIntensity, drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
 import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass, hasGroundCameo } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
+import { drawAurora } from './aurora.js';
 import { paintBank, paintTerrace, drawApproaches, drawRampMouths, rampPosts, roadLanterns, cliffCrestY } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
@@ -71,8 +72,8 @@ function drawSky(ctx, t = 0) {
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(sx, sy, Math.max(6, hy * 0.07), 0, TAU); ctx.fill();
   }
 }
-// drawn after the night grade so they stay bright; kept to the upper sky
-function drawNightSky(ctx, _t, night) {
+// Kept to the upper sky; drawFarSky compensates for the night grade.
+function drawNightSky(ctx, night) {
   const t = atm.t;
   if (night < 0.05) return;
   const hy = horizonY();
@@ -82,19 +83,6 @@ function drawNightSky(ctx, _t, night) {
     ctx.fillRect(x * cam.W, y * hy * 0.8, s * 1.4, s * 1.4);
   }
   ctx.globalAlpha = 1;
-  const aur = night * clamp(tele.s.gpu * 1.3);
-  if (aur > 0.04) {
-    for (let b = 0; b < 3; b++) {
-      ctx.beginPath();
-      const yb = hy * (0.14 + b * 0.07);
-      for (let x = 0; x <= cam.W; x += 24) {
-        const y = yb + Math.sin(x * 0.006 + t * 0.25 + b) * hy * 0.05 + noise1(x * 0.01 + t * 0.12, b) * hy * 0.035;
-        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      }
-      ctx.strokeStyle = alpha([PAL.core, PAL.lavender, PAL.sage][b], aur * 0.25);
-      ctx.lineWidth = hy * 0.06; ctx.stroke();
-    }
-  }
   const sunU = (S.day - 0.22) / 0.62;
   if (sunU > -0.05 && sunU < 1.05) return;
   const mu = ((S.day + 1 - 0.84) % 1) / 0.38;
@@ -110,13 +98,23 @@ function drawNightSky(ctx, _t, night) {
   ctx.closePath(); ctx.fill();
 }
 
-// The night sky (stars, moon, aurora, the painterly "starry night") is the farthest layer of the world: it is drawn into
-// a scratch layer in the sky stage, behind clouds, hills, towers and everything else, never over them. The scene grade
-// that follows multiplies everything, so the layer is lifted by the inverse of that grade first and comes out as painted.
+// The night sky (stars, moon, aurora, the painterly "starry night") is the farthest layer of the world: it is drawn in
+// the sky stage, behind clouds, hills and towers. Stars and the moon use a scratch layer lifted against the scene grade;
+// the diffuse aurora is painted into the sky itself and takes the same grade as the landscape.
 let farCv = null;
-function drawFarSky(ctx, t, night, hy, gc, top) {
-  const starry = skyArtWanted(), tundra = Rf.location() === 'tundra';
-  if (night < 0.05 && !starry && !tundra) return;
+function drawFarSky(ctx, night, hy, gc, top) {
+  if (night < 0.05 && !skyArtWanted()) return;
+  if (!top) {
+    const frost = Rf.location() === 'tundra';
+    const cosmetic = equipped('ambience') === 'aurora' ? 0.79 : 0;
+    const gpu = 0.34 * smooth(clamp((tele.s.gpu - 0.24) / 0.66));
+    const ambient = Math.max(cosmetic, gpu, frost ? 0.44 : 0);
+    const display = frost ? auroraIntensity() : 0;
+    const darkness = smooth(clamp((night - 0.22) / 0.58));
+    const clearSky = 1 - 0.68 * smooth(clamp((S.weather.cloud - 0.28) / 0.72));
+    const intensity = Math.max(ambient, display) * darkness * clearSky * Math.min(A.fx.glow, 1.12);
+    drawAurora(ctx, cam.W, hy, atm.t, intensity);
+  }
   const lum = (gc[0] * 0.3 + gc[1] * 0.55 + gc[2] * 0.15) / 255;
   const h = top ? Math.round(cam.H * 0.34) : Math.round(hy + 12);
   if (h < 16) return;
@@ -127,7 +125,7 @@ function drawFarSky(ctx, t, night, hy, gc, top) {
   const g = farCv.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, hh); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.save(); g.beginPath(); g.rect(0, 0, cam.W, h); g.clip();
-  if (!top) drawNightSky(g, t, night);
+  if (!top) drawNightSky(g, night);
   Life.drawNightLife(g, atm.t, night);
   drawSkyEventNight(g, atm.t, night, hy);
   g.restore();
@@ -1851,11 +1849,11 @@ export function renderFrame(ctx, dt, t) {
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
   const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
   if (!top) drawSky(ctx, t);
-  if (!top) drawFarSky(ctx, t, night, horizonY(), gc, false);   // farthest: behind clouds, isles, hills and the town
+  if (!top) drawFarSky(ctx, night, horizonY(), gc, false);   // farthest: behind clouds, isles, hills and the town
   drawSkyClouds(ctx, horizonY());
   if (!top) { Life.drawSkyLife(ctx, atm.t, horizonY(), light); Life.drawSkyIsles(ctx, atm.t, horizonY(), light, skyCols(S.day)[1]); }
   drawBackdrop(ctx);
-  if (top) drawFarSky(ctx, t, night, 0, gc, true);   // from above there is no sky: its light just rests on the far edge of the ground
+  if (top) drawFarSky(ctx, night, 0, gc, true);   // from above there is no sky: its light just rests on the far edge of the ground
   if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), atm.t, night); drawSkyEventHorizon(ctx, atm.t, horizonY(), night); }
   else drawSkyEventTopSea(ctx, atm.t, P);
   drawHaze(ctx);
@@ -1901,13 +1899,12 @@ export function renderFrame(ctx, dt, t) {
     ctx.globalCompositeOperation = 'source-over';
   }
   drawStormLight(ctx);
-  if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), atm.t, night);
   drawFog(ctx, t);
   drawShafts(ctx);
   // 4) depth-aware lighting: kingdom/valley lights clip above the foreground cliff ridge so city/portal glows
   // never bleach foreground event-road actors, and event visibility always takes priority over decorative glow
   drawFireflies(ctx, t, night);
-  { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
+  { const amb = equipped('ambience'); if (amb !== 'none' && amb !== 'aurora') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
   if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.15, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.55, 0.72); } }
   ctx.save();
   ctx.beginPath();

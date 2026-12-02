@@ -6,10 +6,9 @@
 // Bounties stay a fixed pool per wave, so no pack or place pays more than another.
 import { S, live, toast, canAfford, pay, season, burst, RIFT_X, roadZ, decor } from './world.js';
 import { cam, topShoreZ } from './cam.js';
-import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune } from './util.js';
+import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune, H, theme } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
-import { fx } from './art.js';
 
 export const PACKS = {
   gloom: { mobs: ['slime', 'imp', 'boar'], a: '#ae9ec5', b: '#78628c', core: '#f6e3ff', fx: 'magic', cost: null },
@@ -190,15 +189,7 @@ export function drawProvince(ctx, W, hy, side) {
     // distant coastal headland behind the lighthouse
     ctx.fillStyle = alpha(PAL.hill2, 0.55);
     ctx.beginPath(); ctx.moveTo(W * 0.74, y0); ctx.quadraticCurveTo(W * 0.85, y0 - 16, W * 0.96, y0 - 4); ctx.lineTo(W, y0); ctx.closePath(); ctx.fill();
-    const lx = W * 0.9;   // the lighthouse on its rock
-    ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.ellipse(lx, y0 + 2, 18, 6.5, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = tint(PAL.stone, 0.15); ctx.beginPath(); ctx.ellipse(lx - 4, y0 + 1, 10, 4, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(lx - 5.2, y0); ctx.lineTo(lx - 3.6, y0 - 30); ctx.lineTo(lx + 3.6, y0 - 30); ctx.lineTo(lx + 5.2, y0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = PAL.coral; ctx.fillRect(lx - 4.7, y0 - 20, 9.4, 4); ctx.fillRect(lx - 4.3, y0 - 10, 8.6, 4);
-    ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(lx - 5.2, y0); ctx.lineTo(lx - 3.6, y0 - 30); ctx.lineTo(lx + 3.6, y0 - 30); ctx.lineTo(lx + 5.2, y0); ctx.stroke();
-    ctx.fillStyle = PAL.ink; ctx.fillRect(lx - 5.5, y0 - 31.5, 11, 2); ctx.fillRect(lx - 4.2, y0 - 36.5, 8.4, 5);
-    ctx.beginPath(); ctx.moveTo(lx - 5, y0 - 36.5); ctx.lineTo(lx, y0 - 41); ctx.lineTo(lx + 5, y0 - 36.5); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = PAL.glassLit; ctx.fillRect(lx - 2.6, y0 - 35.5, 5.2, 3.5);
+    prop(ctx, 'lighthouse', [W * 0.90, y0 + 1], 12.3, 0, 1);
   } else if (loc === 'dune') {
     for (const [fx, w, h] of [[0.16, 0.09, 26], [0.7, 0.12, 34]]) {
       const x = W * fx;
@@ -213,13 +204,41 @@ export function drawProvince(ctx, W, hy, side) {
     ctx.fillStyle = alpha(PAL.hill3, 0.9);
     ctx.beginPath(); ctx.moveTo(0, hy); for (let x = 0; x <= W; x += 20) ctx.lineTo(x, hy - 8 - Math.sin(x * 0.012) * 7 - Math.sin(x * 0.031) * 4); ctx.lineTo(W, hy); ctx.fill();
   } else if (loc === 'tundra') {
-    for (const [fx, h, w] of [[0.1, 46, 60], [0.31, 62, 84], [0.58, 54, 72], [0.86, 42, 58]]) {
-      const x = W * fx;
-      ctx.fillStyle = alpha(PAL.hill1, 0.95);
-      ctx.beginPath(); ctx.moveTo(x - w, hy); ctx.lineTo(x, hy - h); ctx.lineTo(x + w, hy); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = alpha(shade(PAL.hill1, 0.14), 0.45);
-      ctx.beginPath(); ctx.moveTo(x, hy - h); ctx.lineTo(x + w, hy); ctx.lineTo(x + w * 0.1, hy); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#fbfbfd'; ctx.beginPath(); ctx.moveTo(x - w * 0.3, hy - h * 0.7); ctx.lineTo(x, hy - h); ctx.lineTo(x + w * 0.3, hy - h * 0.7); ctx.lineTo(x + w * 0.1, hy - h * 0.76); ctx.lineTo(x - w * 0.08, hy - h * 0.7); ctx.fill();
+    // Broken ridgelines and gullies keep the mountains in the same painted
+    // distance as the hills. Only the high, windward snow catches the light.
+    const scale = clamp(hy / 140, 0.30, 1);
+    const frost = mixHex(H('#d6e4f1'), PAL.haze, 0.25);
+    for (const [center, height, width, lean] of [[0.10, 46, 65, .10], [0.31, 62, 89, -.08], [0.58, 54, 74, .16], [0.86, 42, 68, -.15]]) {
+      const x = W * center, h = height * scale, w = width * Math.min(1.35, 0.6 + W / 1450);
+      const peak = x + lean * w, y = hy - h;
+      const wash = ctx.createLinearGradient(0, y, 0, hy + 5);
+      wash.addColorStop(0, mixHex(PAL.hill1, frost, 0.35));
+      wash.addColorStop(0.64, PAL.hill1);
+      wash.addColorStop(1, mixHex(PAL.hill2, PAL.haze, 0.37));
+      ctx.fillStyle = wash;
+      ctx.beginPath(); ctx.moveTo(x - w, hy);
+      ctx.quadraticCurveTo(x - w * .61, hy - h * .21, x - w * .44, hy - h * .43);
+      ctx.lineTo(peak - w * .22, y + h * .23);
+      ctx.quadraticCurveTo(peak - w * .06, y + h * .035, peak, y);
+      ctx.quadraticCurveTo(peak + w * .12, y + h * .17, peak + w * .23, y + h * .25);
+      ctx.lineTo(x + w * .53, hy - h * .43);
+      ctx.quadraticCurveTo(x + w * .69, hy - h * .17, x + w, hy);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = alpha(shade(PAL.hill1, 0.23), 0.34);
+      ctx.beginPath(); ctx.moveTo(peak, y + h * .035);
+      ctx.quadraticCurveTo(peak + w * .17, y + h * .32, peak + w * .07, y + h * .51);
+      ctx.quadraticCurveTo(x + w * .32, hy - h * .16, x + w * .64, hy);
+      ctx.lineTo(x + w, hy); ctx.quadraticCurveTo(x + w * .69, hy - h * .17, x + w * .53, hy - h * .43);
+      ctx.lineTo(peak + w * .23, y + h * .25); ctx.quadraticCurveTo(peak + w * .13, y + h * .18, peak, y + h * .035); ctx.fill();
+      const cap = ctx.createLinearGradient(0, y, 0, y + h * .54);
+      cap.addColorStop(0, alpha(frost, 0.88)); cap.addColorStop(1, alpha(frost, 0));
+      ctx.fillStyle = cap;
+      ctx.beginPath(); ctx.moveTo(peak - w * .27, y + h * .31);
+      ctx.quadraticCurveTo(peak - w * .09, y + h * .055, peak, y);
+      ctx.quadraticCurveTo(peak + w * .12, y + h * .16, peak + w * .28, y + h * .31);
+      ctx.quadraticCurveTo(peak + w * .13, y + h * .25, peak + w * .09, y + h * .47);
+      ctx.lineTo(peak - w * .05, y + h * .30); ctx.quadraticCurveTo(peak - w * .17, y + h * .35, peak - w * .28, y + h * .52);
+      ctx.closePath(); ctx.fill();
     }
   }
 }
@@ -264,40 +283,14 @@ export function drawProvinceLive(ctx, W, hy, t, night) {
     for (const dx of [0, 10]) { ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.ellipse(x + dx, y - 6, 4.5, 2.5, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(x + dx + 5, y - 9, 1.8, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(x + dx + 5, y - 10); ctx.lineTo(x + dx + 4, y - 14); ctx.moveTo(x + dx + 6, y - 10); ctx.lineTo(x + dx + 8, y - 14); ctx.stroke(); for (const l of [-2, 2]) { ctx.beginPath(); ctx.moveTo(x + dx + l, y - 4); ctx.lineTo(x + dx + l + Math.sin(t * 8 + dx) * 1.5, y); ctx.stroke(); } }
   }
 }
-// the aurora breathes over the northern peaks (drawn after the night shading so it glows)
-export function drawProvinceNight(ctx, W, hy, t, night) {
-  if (location() !== 'tundra') return;
-  if (cam.view === 'top') {
-    // seen from above: the aurora's light ripples across the snow at night
-    if (night < 0.2 || fx.glow <= 0) return;
-    night *= Math.min(fx.glow, 1.2);
-    ctx.globalCompositeOperation = 'screen';
-    const H = cam.H, side = cam.mirror ? 0 : W;
-    for (let k = 0; k < 3; k++) {
-      const c = [PAL.core, PAL.lavender, PAL.sage][k], g = ctx.createLinearGradient(side, 0, W - side, 0);
-      g.addColorStop(0, alpha(c, 0.13 * night)); g.addColorStop(0.6, alpha(c, 0));
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(side, 0);
-      for (let y = 0; y <= H; y += 30) ctx.lineTo(side + (cam.mirror ? 1 : -1) * W * (0.25 + 0.15 * Math.sin(y * 0.01 + t * 0.4 + k * 2)), y);
-      ctx.lineTo(side, H); ctx.fill();
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    return;
-  }
-  // a slim strip has little sky: thinner, softer curtains there, and 'screen' so they never burn to white
-  const a = (0.06 + night * 0.3) * clamp(hy / 160, 0.45, 1) * Math.min(fx.glow, 1.3);
-  if (a < 0.01) return;
-  ctx.globalCompositeOperation = 'screen';
-  for (let k = 0; k < 3; k++) {
-    const g = ctx.createLinearGradient(0, hy * 0.1, 0, hy * 0.6);
-    const c = [PAL.core, PAL.lavender, PAL.sage][k];
-    g.addColorStop(0, alpha(c, 0)); g.addColorStop(0.55, alpha(c, a * (1 - k * 0.25))); g.addColorStop(1, alpha(c, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, hy * 0.6);
-    for (let x = 0; x <= W; x += 24) ctx.lineTo(x, hy * (0.12 + k * 0.07) + Math.sin(x * 0.008 + t * 0.3 + k) * hy * 0.08);
-    for (let x = W; x >= 0; x -= 24) ctx.lineTo(x, hy * (0.5 + k * 0.04) + Math.sin(x * 0.011 + t * 0.25 + k) * hy * 0.06);
-    ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
-}
+const CACTUS_SHAPE = new Path2D('M-.18 0L-.175 -.52Q-.63 -.50 -.64 -.95L-.64 -1.07Q-.63 -1.29 -.50 -1.26Q-.39 -1.24 -.40 -1.07L-.39 -.91Q-.36 -.76 -.173 -.77L-.165 -1.45Q-.15 -1.66 .03 -1.66Q.24 -1.65 .23 -1.42L.226 -1.0Q.43 -1.0 .44 -1.23L.45 -1.38Q.45 -1.52 .56 -1.52Q.67 -1.52 .68 -1.36L.68 -1.24Q.69 -.78 .227 -.74L.194 -.027Q.013 .053 -.18 0Z');
+const IGLOO_DOME = new Path2D('M-1.4 -.025 C-1.38 -.65 -.89 -1.24 -.1 -1.26 C.69 -1.32 1.24 -.9 1.36 -.16 Q1.12 .08 -.41 .06 Q-1.13 .05 -1.4 -.025Z');
+const IGLOO_TUNNEL = new Path2D('M.27 .015Q.29 -.58 .69 -.62Q1.06 -.67 1.16 -.23L1.19 .001Q.76 .128 .27 .015Z');
+const IGLOO_DOOR = new Path2D('M.59 .061Q.60 -.47 .85 -.46Q1.09 -.46 1.09 .028Q.86 .091 .59 .061Z');
+const SEAL_TAIL = new Path2D('M-.46 -.13Q-.82 -.04 -.86 -.26Q-.68 -.27 -.63 -.19Q-.75 -.36 -.66 -.39Q-.50 -.37 -.41 -.19Z');
+const SEAL_BODY = new Path2D('M-.67 -.22C-.39 -.48 -.07 -.62 .29 -.43Q.54 -.33 .62 -.20Q.61 -.03 .18 -.03Q-.35 .07 -.67 -.22Z');
+const SEAL_FLIPPER = new Path2D('M.25 -.16Q.18 .016 -.078 .005Q-.15 -.07 .066 -.184Z');
+
 // ground props: what lives in each province (depth-sorted with the diorama)
 // Each entry: [kind, x, sideZ, topZ?]
 const PROPS = {
@@ -390,7 +383,17 @@ function prop(ctx, kind, q, s, t, night, light) {
   const fill = (c) => (ctx.fillStyle = c);
   const rect = (x, y, w, h, r = 0) => { ctx.beginPath(); ctx.roundRect(X + x * s, Y + y * s, w * s, h * s, r * s); ctx.fill(); };
   const disc = (x, y, r) => { ctx.beginPath(); ctx.arc(X + x * s, Y + y * s, r * s, 0, TAU); ctx.fill(); };
-  const sh = (rx, ry = rx * 0.26) => { fill('rgba(70,55,79,0.16)'); ctx.beginPath(); ctx.ellipse(X, Y, rx * s, ry * s, 0, 0, TAU); ctx.fill(); };
+  const sh = (rx, ry = rx * 0.26) => {
+    fill(alpha(theme.shadeCol, 0.12)); ctx.beginPath(); ctx.ellipse(X, Y, rx * s, ry * s, 0, 0, TAU); ctx.fill();
+    fill(alpha(theme.shadeCol, 0.13)); ctx.beginPath(); ctx.ellipse(X, Y, rx * s * 0.76, ry * s * 0.61, 0, 0, TAU); ctx.fill();
+  };
+  const material = (col, x, y, w, h) => {
+    const wash = ctx.createLinearGradient(X + x * s, Y + y * s, X + (x + w) * s, Y + (y + h) * s);
+    wash.addColorStop(0, tint(col, 0.42));
+    wash.addColorStop(0.55, col);
+    wash.addColorStop(1, shade(col, 0.27));
+    return wash;
+  };
   const rim = alpha(PAL.ink, 0.34);
   switch (kind) {
     case 'dock': {
@@ -407,13 +410,28 @@ function prop(ctx, kind, q, s, t, night, light) {
       break;
     }
     case 'lighthouse': {
-      fill(PAL.stone2); ctx.beginPath(); ctx.ellipse(X, Y + 0.1 * s, 1.05 * s, 0.42 * s, 0, Math.PI, 0); ctx.fill();
-      fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 0.38 * s, Y); ctx.lineTo(X - 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.38 * s, Y); ctx.closePath(); ctx.fill();
-      fill(PAL.coral); ctx.fillRect(X - 0.34 * s, Y - 1.5 * s, 0.68 * s, 0.3 * s); ctx.fillRect(X - 0.31 * s, Y - 0.75 * s, 0.62 * s, 0.3 * s);
-      ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X - 0.38 * s, Y); ctx.lineTo(X - 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.26 * s, Y - 2.3 * s); ctx.lineTo(X + 0.38 * s, Y); ctx.stroke();
-      fill(PAL.ink); rect(-0.34, -2.75, 0.68, 0.45, 0.06);
-      fill(PAL.glassLit); rect(-0.2, -2.65, 0.4, 0.28, 0.04);
-      if (night > 0.25) light(X, Y - 2.5 * s, s * 3.5, PAL.glassLit, night * 0.7);
+      sh(1.08, 0.24);
+      fill(material(PAL.stone2, -0.84, -0.32, 1.59, 0.52));
+      ctx.beginPath(); ctx.ellipse(X, Y + 0.08 * s, 1.04 * s, 0.42 * s, 0, Math.PI, 0); ctx.fill();
+      const tower = new Path2D();
+      tower.moveTo(X - 0.4 * s, Y - 0.04 * s); tower.lineTo(X - 0.263 * s, Y - 2.25 * s);
+      tower.lineTo(X + 0.28 * s, Y - 2.25 * s); tower.lineTo(X + 0.40 * s, Y - 0.04 * s);
+      tower.quadraticCurveTo(X, Y + 0.16 * s, X - 0.4 * s, Y - 0.04 * s); tower.closePath();
+      fill(material(PAL.cream, -0.46, -1.64, 0.91, 0.3)); ctx.fill(tower);
+      ctx.save(); ctx.clip(tower);
+      fill(material(PAL.coral, -0.45, -1.54, 0.88, 0.44)); rect(-0.46, -1.65, 0.96, 0.31, 0.05); rect(-0.46, -0.91, 0.96, 0.31, 0.05);
+      ctx.restore();
+      fill(shade(PAL.wood2, 0.32)); rect(-0.103, -0.45, 0.22, 0.46, 0.086);
+      fill(material(PAL.woodDark, -0.36, -2.57, 0.72, 0.65)); rect(-0.35, -2.77, 0.72, 0.49, 0.09);
+      fill(material(night > 0.25 ? PAL.glassLit : PAL.sky, -0.23, -2.68, 0.47, 0.31));
+      rect(-0.241, -2.67, 0.49, 0.30, 0.045);
+      fill(PAL.woodDark); rect(-0.022, -2.67, 0.053, 0.30);
+      fill(material(PAL.coral, -0.40, -3.06, 0.85, 0.51));
+      ctx.beginPath(); ctx.moveTo(X - 0.43 * s, Y - 2.74 * s);
+      ctx.quadraticCurveTo(X - 0.35 * s, Y - 2.94 * s, X, Y - 3.12 * s);
+      ctx.quadraticCurveTo(X + 0.35 * s, Y - 2.99 * s, X + 0.43 * s, Y - 2.74 * s);
+      ctx.quadraticCurveTo(X, Y - 2.65 * s, X - 0.43 * s, Y - 2.74 * s); ctx.fill();
+      if (night > 0.25) light?.(X, Y - 2.52 * s, s * 3.5, PAL.glassLit, night * 0.7);
       break;
     }
     case 'ship': {
@@ -447,16 +465,118 @@ function prop(ctx, kind, q, s, t, night, light) {
     case 'arch': sh(1.2); fill(PAL.stone); rect(-1.3, -2.4, 0.5, 2.4); rect(0.8, -1.6, 0.5, 1.6); fill(PAL.stone2); rect(-1.4, -2.7, 1.6, 0.35); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 1.4 * s, Y - 2.7 * s, 1.6 * s, 0.35 * s); break;
     case 'palm': { sh(0.7); ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.22 * s; ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(X + 0.6 * s, Y - 1.8 * s, X + 0.3 * s, Y - 3.4 * s); ctx.stroke(); const sw = Math.sin(t * 0.7) * 0.08; fill(PAL.moss); for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i - 2.5) * 0.55 + sw; ctx.beginPath(); ctx.ellipse(X + 0.3 * s + Math.cos(a) * 0.8 * s, Y - 3.4 * s + Math.sin(a) * 0.5 * s + 0.3 * s, 0.9 * s, 0.2 * s, a, 0, TAU); ctx.fill(); } fill(PAL.wood2); disc(0.3, -3.2, 0.15); break; }
     case 'tent': sh(1.35); fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.closePath(); ctx.fill(); fill(PAL.coral); for (let i = 0; i < 4; i++) ctx.fillRect(X + (-0.9 + i * 0.5) * s, Y - 1.4 * s, 0.22 * s, 1.4 * s); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.stroke(); fill(alpha(PAL.ink, 0.3)); rect(-0.25, -0.8, 0.5, 0.8); break;
-    case 'cactus': sh(0.5); fill('#8fa478'); rect(-0.18, -1.6, 0.36, 1.6, 0.18); rect(-0.6, -1.2, 0.22, 0.6, 0.11); rect(0.38, -1.4, 0.22, 0.7, 0.11); ctx.fillRect(X - 0.6 * s, Y - 0.75 * s, 0.45 * s, 0.16 * s); ctx.fillRect(X + 0.15 * s, Y - 0.85 * s, 0.45 * s, 0.16 * s); fill(PAL.rose); disc(0, -1.62, 0.1); break;
+    case 'cactus': {
+      sh(0.59);
+      const green = H('#8fa478');
+      fill(material(green, -0.61, -1.49, 1.20, 1.31));
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      ctx.fill(CACTUS_SHAPE);
+      ctx.strokeStyle = alpha(tint(green, 0.46), 0.6); ctx.lineWidth = 0.047; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-0.061, -1.48); ctx.quadraticCurveTo(-0.093, -1.03, -0.062, -0.17);
+      ctx.moveTo(-0.526, -1.1); ctx.quadraticCurveTo(-0.551, -0.809, -0.31, -0.708); ctx.stroke();
+      ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.ellipse(0.077, -1.626, 0.111, 0.073, -0.26, 0, TAU); ctx.fill();
+      ctx.restore();
+      break;
+    }
     case 'skull': fill(PAL.cream); ctx.beginPath(); ctx.ellipse(X, Y - 0.2 * s, 0.35 * s, 0.2 * s, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 0.08 * s; ctx.beginPath(); ctx.moveTo(X - 0.3 * s, Y - 0.25 * s); ctx.quadraticCurveTo(X - 0.6 * s, Y - 0.6 * s, X - 0.45 * s, Y - 0.75 * s); ctx.moveTo(X + 0.3 * s, Y - 0.25 * s); ctx.quadraticCurveTo(X + 0.6 * s, Y - 0.6 * s, X + 0.45 * s, Y - 0.75 * s); ctx.stroke(); break;
     case 'lizard': { const lx = X + Math.sin(t * 0.5) * 0.5 * s; fill(PAL.sage); ctx.beginPath(); ctx.ellipse(lx, Y - 0.1 * s, 0.35 * s, 0.09 * s, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.sage; ctx.lineWidth = 0.06 * s; ctx.beginPath(); ctx.moveTo(lx - 0.3 * s, Y - 0.1 * s); ctx.quadraticCurveTo(lx - 0.6 * s, Y - 0.1 * s, lx - 0.7 * s, Y - 0.25 * s); ctx.stroke(); break; }
-    case 'igloo': sh(1.4); fill('#f4f7fa'); ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s, 1.2 * s, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); ctx.strokeStyle = alpha(PAL.stone2, 0.6); for (const h of [0.4, 0.8]) { ctx.beginPath(); ctx.ellipse(X, Y, 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), 0.01, 0, 0, Math.PI); ctx.moveTo(X - 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.lineTo(X + 1.4 * s * Math.sqrt(1 - (h / 1.2) ** 2), Y - h * s); ctx.stroke(); } fill(night > 0.3 ? PAL.glassLit : alpha(PAL.ink, 0.35)); ctx.beginPath(); ctx.ellipse(X + 0.6 * s, Y, 0.4 * s, 0.5 * s, 0, Math.PI, 0); ctx.fill(); if (night > 0.3) light(X + 0.6 * s, Y - 0.3 * s, s * 1.5, PAL.emberHot, night * 0.7); break;
+    case 'igloo': {
+      sh(1.49);
+      const snow = H('#e8f3fb'), blue = H('#91b5d0');
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      const snowWash = ctx.createLinearGradient(-0.72, -1.12, 0.8, 0.19);
+      snowWash.addColorStop(0, tint(snow, 0.57));
+      snowWash.addColorStop(0.55, snow);
+      snowWash.addColorStop(1, blue);
+      ctx.fillStyle = snowWash; ctx.fill(IGLOO_DOME);
+      ctx.save(); ctx.clip(IGLOO_DOME);
+      ctx.strokeStyle = alpha(shade(blue, 0.20), 0.54); ctx.lineWidth = 0.047; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-1.4, -0.40); ctx.quadraticCurveTo(0, -0.13, 1.4, -0.42);
+      ctx.moveTo(-1.26, -0.83); ctx.quadraticCurveTo(0, -0.57, 1.21, -0.88);
+      ctx.moveTo(-0.55, -1.28); ctx.quadraticCurveTo(-0.64, -1.08, -0.68, -0.737);
+      ctx.moveTo(0.35, -1.31); ctx.quadraticCurveTo(0.47, -1.07, 0.50, -0.724);
+      ctx.moveTo(-0.25, -0.698); ctx.lineTo(-0.29, -0.27);
+      ctx.moveTo(0.72, -0.75); ctx.quadraticCurveTo(0.81, -0.58, 0.83, -0.34);
+      ctx.moveTo(-0.82, -0.29); ctx.lineTo(-0.84, 0.05);
+      ctx.stroke(); ctx.restore();
+      const tunnel = ctx.createLinearGradient(0.32, -0.63, 0.90, 0.03);
+      tunnel.addColorStop(0, tint(snow, 0.64)); tunnel.addColorStop(1, shade(blue, 0.17));
+      ctx.fillStyle = tunnel;
+      ctx.fill(IGLOO_TUNNEL);
+      const door = ctx.createLinearGradient(0, -0.51, 0, 0.05);
+      door.addColorStop(0, shade(blue, 0.58)); door.addColorStop(1, night > 0.3 ? PAL.glassLit : shade(blue, 0.23));
+      ctx.fillStyle = door;
+      ctx.fill(IGLOO_DOOR);
+      ctx.restore();
+      if (night > 0.3) light(X + 0.86 * s, Y - 0.08 * s, s * 1.35, PAL.emberHot, night * 0.58);
+      break;
+    }
     case 'fishhole': { fill(alpha(PAL.waterDeep, 0.9)); ctx.beginPath(); ctx.ellipse(X, Y, 0.45 * s, 0.14 * s, 0, 0, TAU); ctx.fill(); fill(PAL.coral); rect(-1.3, -0.95, 0.45, 0.55, 0.15); fill(PAL.skin); disc(-1.08, -1.1, 0.16); fill(PAL.cream); ctx.beginPath(); ctx.arc(X - 1.08 * s, Y - 1.16 * s, 0.17 * s, Math.PI, 0); ctx.fill(); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; const tug = Math.max(0, Math.sin(t * 0.9)) * 0.15 * s; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.8 * s); ctx.lineTo(X - 0.1 * s, Y - 1.4 * s + tug); ctx.lineTo(X, Y); ctx.stroke(); break; }
     case 'snowman': sh(0.5); fill('#fbfbfd'); disc(0, -0.45, 0.45); disc(0, -1.15, 0.3); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(X, Y - 0.45 * s, 0.45 * s, 0, TAU); ctx.stroke(); fill(PAL.coral); ctx.beginPath(); ctx.moveTo(X + 0.2 * s, Y - 1.15 * s); ctx.lineTo(X + 0.5 * s, Y - 1.1 * s); ctx.lineTo(X + 0.2 * s, Y - 1.05 * s); ctx.fill(); fill(PAL.rose); ctx.fillRect(X - 0.3 * s, Y - 0.9 * s, 0.6 * s, 0.1 * s); break;
-    case 'ice': sh(0.75); fill(alpha('#d8ecf6', 0.92)); for (const [dx, h] of [[-0.3, 1.2], [0, 1.8], [0.35, 1.0]]) { ctx.beginPath(); ctx.moveTo(X + dx * s - 0.18 * s, Y); ctx.lineTo(X + dx * s, Y - h * s); ctx.lineTo(X + dx * s + 0.18 * s, Y); ctx.closePath(); ctx.fill(); ctx.strokeStyle = alpha('#9db6ca', 0.5); ctx.lineWidth = 1; ctx.stroke(); } break;
+    case 'ice': {
+      sh(0.79);
+      const ice = H('#accede'), pale = H('#e7f5fb');
+      for (const [dx, h, slant] of [[0.39, 1.10, 0.16], [-0.34, 0.98, -0.12], [-0.035, 1.75, -0.08]]) {
+        const x = X + dx * s, tip = x + slant * s, top = Y - h * s;
+        fill(material(ice, dx - 0.22, -h, 0.44, h * 0.8));
+        ctx.beginPath(); ctx.moveTo(x - 0.24 * s, Y - 0.025 * s);
+        ctx.lineTo(x - 0.165 * s, top + h * 0.43 * s); ctx.lineTo(tip, top);
+        ctx.lineTo(x + 0.17 * s, top + h * 0.37 * s); ctx.lineTo(x + 0.21 * s, Y - 0.015 * s);
+        ctx.closePath(); ctx.fill();
+        fill(alpha(pale, 0.64));
+        ctx.beginPath(); ctx.moveTo(tip, top); ctx.lineTo(x + 0.016 * s, top + h * 0.30 * s);
+        ctx.lineTo(x - 0.035 * s, Y - 0.11 * s); ctx.lineTo(x - 0.22 * s, Y - 0.05 * s);
+        ctx.lineTo(x - 0.145 * s, top + h * 0.46 * s); ctx.closePath(); ctx.fill();
+      }
+      break;
+    }
     case 'sled': sh(1.0); fill(PAL.coral); rect(-0.8, -0.6, 1.6, 0.35, 0.08); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.8 * s, Y - 0.6 * s, 1.6 * s, 0.35 * s); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.1 * s); ctx.lineTo(X + 0.9 * s, Y - 0.1 * s); ctx.quadraticCurveTo(X + 1.2 * s, Y - 0.1 * s, X + 1.1 * s, Y - 0.5 * s); ctx.stroke(); fill(PAL.wood2); rect(-0.5, -1.0, 0.5, 0.4, 0.06); break;
-    case 'totem': sh(0.6); fill(PAL.wood); rect(-0.3, -2.6, 0.6, 2.6, 0.05); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.3 * s, Y - 2.6 * s, 0.6 * s, 2.6 * s); for (const [y, c] of [[-2.5, PAL.teal], [-1.7, PAL.coral], [-0.9, PAL.mustard]]) { fill(c); rect(-0.35, y, 0.7, 0.18); fill(PAL.ink); disc(-0.12, y + 0.45, 0.06); disc(0.12, y + 0.45, 0.06); } fill(PAL.wood2); rect(-0.8, -2.2, 0.5, 0.2); rect(0.3, -2.2, 0.5, 0.2); break;
-    case 'seal': { const b = Math.sin(t * 1.1) * 0.04 * s; sh(0.65); fill(PAL.stone2); ctx.beginPath(); ctx.ellipse(X, Y - 0.25 * s, 0.6 * s, 0.25 * s, -0.15, 0, TAU); ctx.fill(); disc(0.55, -0.55 + b / s, 0.2); fill(PAL.ink); disc(0.62, -0.6 + b / s, 0.035); break; }
+    case 'totem': {
+      sh(0.66);
+      const wood = PAL.wood2;
+      fill(material(wood, -0.38, -2.52, 0.79, 0.98)); rect(-0.34, -2.57, 0.69, 2.6, 0.14);
+      for (const [y, color] of [[-2.26, PAL.teal], [-1.46, PAL.coral], [-0.66, PAL.mustard]]) {
+        fill(material(color, -0.35, y - 0.13, 0.67, 0.51)); rect(-0.321, y - 0.18, 0.645, 0.58, 0.095);
+        fill(shade(color, 0.44));
+        disc(-0.15, y + 0.024, 0.062); disc(0.15, y + 0.024, 0.062);
+        fill(tint(color, 0.35)); rect(-0.06, y + 0.092, 0.12, 0.174, 0.045);
+      }
+      fill(material(wood, -0.93, -2.45, 1.76, 0.45));
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(X + side * s * 0.29, Y - 2.42 * s);
+        ctx.quadraticCurveTo(X + side * s * 0.67, Y - 2.52 * s, X + side * s * 0.89, Y - 2.39 * s);
+        ctx.quadraticCurveTo(X + side * s * 0.76, Y - 2.13 * s, X + side * s * 0.29, Y - 2.19 * s); ctx.fill();
+      }
+      fill(alpha(H('#e3eef5'), 0.84)); rect(-0.29, -2.66, 0.62, 0.14, 0.057);
+      break;
+    }
+    case 'seal': {
+      const bob = Math.sin(t * 1.1) * 0.035;
+      const fur = H('#aeb8d0'), dark = shade(fur, 0.40);
+      sh(0.84);
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      const wash = ctx.createLinearGradient(-0.14, -0.61, 0.22, -0.02);
+      wash.addColorStop(0, tint(fur, 0.46)); wash.addColorStop(0.62, fur); wash.addColorStop(1, dark);
+      ctx.fillStyle = dark;
+      ctx.fill(SEAL_TAIL);
+      ctx.fillStyle = wash;
+      ctx.fill(SEAL_BODY);
+      ctx.fillStyle = alpha(tint(fur, 0.27), 0.61);
+      ctx.beginPath(); ctx.ellipse(-0.28, -0.30, 0.18, 0.071, -0.31, 0, TAU); ctx.fill();
+      ctx.fillStyle = dark;
+      ctx.fill(SEAL_FLIPPER);
+      ctx.translate(0, bob);
+      ctx.fillStyle = wash;
+      ctx.beginPath(); ctx.ellipse(0.43, -0.43, 0.264, 0.227, -0.23, 0, TAU); ctx.fill();
+      ctx.fillStyle = tint(fur, 0.49);
+      ctx.beginPath(); ctx.ellipse(0.58, -0.372, 0.13, 0.079, -0.11, 0, TAU); ctx.fill();
+      ctx.fillStyle = shade(fur, 0.65);
+      ctx.beginPath(); ctx.arc(0.50, -0.485, 0.037, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.685, -0.408, 0.030, 0, TAU); ctx.fill();
+      ctx.restore();
+      break;
+    }
   }
 }
 function A_banner(ctx, x, y, s, t, col) {
