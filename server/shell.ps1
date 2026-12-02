@@ -82,7 +82,12 @@ public static class CDShell {
     form.Text = "Core Defender";
     form.BackColor = Color.FromArgb(43, 38, 51);
     form.Bounds = new Rectangle(-4000, -4000, 800, 200);
-    try { form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+    // the game's own tower icon (an installed copy passes it in CD_ICON), never PowerShell's
+    try {
+      string ico = Environment.GetEnvironmentVariable("CD_ICON");
+      if (string.IsNullOrEmpty(ico) || !System.IO.File.Exists(ico)) ico = System.IO.Path.Combine(wvDir, "..", "..", "assets", "core-defender.ico");
+      if (System.IO.File.Exists(ico)) form.Icon = new Icon(ico);
+    } catch { }
     web = new WebView2();
     web.Dock = DockStyle.Fill;
     web.DefaultBackgroundColor = Color.FromArgb(43, 38, 51);

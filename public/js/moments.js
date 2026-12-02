@@ -7,7 +7,7 @@ import { cam, P, Pc, onScreenX } from './cam.js';
 import { atm } from './atmos.js';
 import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
-import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry } from './util.js';
+import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry, themeGen } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
 
@@ -236,23 +236,8 @@ function drawBalloon(ctx, t, b, sky) {
 let horizon = () => cam.H * 0.4;
 export function setHorizon(fn) { horizon = fn; }
 
-// Drawn after the night grade (stars stay bright, the moon sits behind the isles).
-// The isles are pre-multiplied by the grade colour into a small cached copy.
-const graded = new WeakMap();
-function gradedSprite(s, gc) {
-  const key = gc.map((v) => Math.round(v / 4)).join(',');
-  let e = graded.get(s);
-  if (e && e.key === key) return e.c;
-  const c = e?.c || document.createElement('canvas');
-  c.width = s.c.width; c.height = s.c.height;
-  const g = c.getContext('2d');
-  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, c.width, c.height); g.drawImage(s.c, 0, 0);
-  g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${gc[0] | 0},${gc[1] | 0},${gc[2] | 0})`; g.fillRect(0, 0, c.width, c.height);
-  g.globalCompositeOperation = 'destination-in'; g.drawImage(s.c, 0, 0);
-  graded.set(s, { key, c });
-  return c;
-}
-export function drawNightLife(ctx, t, night, hy, gc, light) {
+// Shooting stars belong to the night sky layer (drawn with it, behind the kingdom).
+export function drawNightLife(ctx, t, night) {
   if (night > 0.4) for (const st of M.stars) {
     const u = st.t / st.life;
     const x = st.x + st.vx * u, y = st.y + st.vy * u;
@@ -260,17 +245,34 @@ export function drawNightLife(ctx, t, night, hy, gc, light) {
     g.addColorStop(0, alpha(PAL.cream, 0.95 * fade(u, 0.2) * night)); g.addColorStop(1, alpha(PAL.cream, 0));
     ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - st.vx * 0.18, y - st.vy * 0.18); ctx.stroke();
   }
-  if (cam.view !== 'side') return;
-  // two sky isles drift on the Core's hum (their shards glow at night)
+}
+
+// The two sky isles are far scenery: smaller, kept to the upper band of the sky (above the busiest rows of kingdom and
+// the lane the flying visitors use), drawn before the hills so the horizon can pass in front of them, and washed with the
+// horizon's haze so they read as distant rather than pasted over the town. Drawn before the scene grade, like the sky.
+const hazed = new WeakMap();
+function hazedSprite(s, col, amt) {
+  const key = col + amt.toFixed(2) + themeGen;
+  let e = hazed.get(s);
+  if (e && e.key === key) return e.c;
+  const c = e?.c || document.createElement('canvas');
+  c.width = s.c.width; c.height = s.c.height;
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, c.width, c.height); g.drawImage(s.c, 0, 0);
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = alpha(col, amt); g.fillRect(0, 0, c.width, c.height);
+  hazed.set(s, { key, c });
+  return c;
+}
+export function drawSkyIsles(ctx, t, hy, light, haze) {
+  if (cam.view !== 'side' || hy < 40) return;
   const W = cam.W;
-  const dark = gc[0] < 252 || gc[1] < 252 || gc[2] < 252;
-  for (const [v, fx, fy, sp] of [[1, 0.3, 0.42, 0.011], [2, 0.77, 0.5, 0.008]]) {
+  for (const [v, fx, fy, sp, sz] of [[1, 0.24, 0.26, 0.011, 0.42], [2, 0.82, 0.32, 0.008, 0.34]]) {
     const s = A.skyIsleSprite(v);
-    const x = W * fx + Math.sin(t * sp * 2 + v) * W * 0.03, y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.03;
-    const k = Math.min(1.1, hy * 0.57 / s.h) * (v === 2 ? 0.8 : 1);
-    const yy = clamp(y + s.ay * 0.36 * k, s.ay * k + 4, hy - 1);
-    ctx.drawImage(dark ? gradedSprite(s, gc) : s.c, x - s.ax * k, yy - s.ay * k, s.w * k, s.h * k);
-    light(x + s.meta.shard[0] * cam.ks * k, yy + s.meta.shard[1] * cam.ks * k, cam.ks * 1.6 * k, PAL.core, 0.45);
+    const x = W * fx + Math.sin(t * sp * 2 + v) * W * 0.025, y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.02;
+    const k = Math.min(0.72, hy * sz / s.h);
+    const yy = clamp(y + s.ay * 0.36 * k, s.ay * k + 6, hy * 0.62);
+    ctx.drawImage(hazedSprite(s, haze, 0.2), x - s.ax * k, yy - s.ay * k, s.w * k, s.h * k);
+    light(x + s.meta.shard[0] * cam.ks * k, yy + s.meta.shard[1] * cam.ks * k, cam.ks * 1.3 * k, PAL.core, 0.4);
     apiHitBack?.(x - s.ax * k * 0.8, yy - s.ay * k * 0.8, x + s.ax * k * 0.8, yy, 'info', 'isle', tr('lbl.isle'));
   }
 }

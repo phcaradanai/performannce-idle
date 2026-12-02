@@ -55,7 +55,7 @@ export function foregroundY(u) {
     const verge = Math.max(24, (cam.H - cam.baseY) * 0.52);
     return cam.H - verge * (1.02 + 0.045 * Math.sin(u * 4.5 - 0.4));
   }
-  const verge = cam.H * (cam.showcase ? 0.115 : 0.125);
+  const verge = cam.H * (cam.showcase ? 0.14 : 0.165);   // the terrace road sits high enough to carry a real cliff face and a bank behind it
   return cam.H - verge * (1.02 + 0.055 * Math.sin(u * 5.2 - 0.5) + 0.03 * Math.cos(u * 10.5));
 }
 

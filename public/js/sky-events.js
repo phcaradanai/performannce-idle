@@ -212,6 +212,7 @@ function startSandstorm() {
 export const auroraIntensity = () => E.aurora.fade;
 
 // ------------------------------------------------------------------ 1. Van Gogh Night & Tundra Aurora
+export const skyArtWanted = () => E.starryNight.intensity > 0.02 || E.aurora.fade > 0.02;
 export function drawSkyEventNight(ctx, t, night, hy) {
   const W = cam.W, H = cam.H, top = cam.view === 'top';
   // A) Van Gogh Painterly Starry Night

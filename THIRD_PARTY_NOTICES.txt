@@ -1,0 +1,16 @@
+CORE DEFENDER - THIRD-PARTY SOFTWARE
+
+Core Defender itself has no npm or other package dependencies. The installer redistributes the following:
+
+1. Node.js runtime (runtime\node.exe) - MIT License, Copyright Node.js contributors, with bundled components under
+   their own licences (V8, OpenSSL, ICU, zlib and others). The complete licence text accompanies the runtime in
+   runtime\LICENSE.node.txt. https://nodejs.org
+
+2. Microsoft Edge WebView2 SDK libraries (app\server\webview2\*.dll) - Copyright (C) Microsoft Corporation, BSD-style
+   licence reproduced in app\server\webview2\LICENSE.txt. The WebView2 Runtime itself is part of Windows 11 and recent
+   Windows 10 and is not redistributed here; if it is missing, Core Defender opens in your default browser instead.
+
+3. Windows PowerShell and the .NET Framework are used as provided by Windows and are not redistributed.
+
+No fonts, images or sounds from third parties are included: all artwork is drawn by the game's own code, and the sound
+effects are synthesised at run time.

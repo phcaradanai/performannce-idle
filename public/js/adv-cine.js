@@ -18,7 +18,7 @@ import { atm } from './atmos.js';
 const ease = (u) => (u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u));
 const HH = [1.0, 0.94, 0.84];
 const D = { stamp: -1, out: null, pose: null, exp: -1, size: '', key: '', clock: 0, hold: null, cineSeen: null, cineAt: -9, defeatAt: -1, back: false };
-const NUM = ['ax', 'ay', 'px', 'py', 'k', 'rot', 'sy', 'bars'];
+const NUM = ['ax', 'ay', 'px', 'py', 'k', 'rot', 'sy', 'bars', 'lo', 'hi'];
 
 // the speaker, if a hero is mid-sentence
 function speaker(e) {
@@ -64,8 +64,14 @@ function targetPose(M, L, e, cur) {
   const kClose = clamp(Hv / (s * 1.75), 1.5, 2.5);
   const mid = (a, b, f = 0.5) => a + (b - a) * f;
   const sp = speaker(e);
-  const T = { ax: x + W / 2, ay: gy - s * 1.2, px: 0.5, py: 0.5, k: 1, rot: 0, sy: 1, bars: 0, back: false, ots: -1, rate: 1.1, name: 'wide' };
+  const T = { ax: x + W / 2, ay: gy - s * 1.2, px: 0.5, py: 0.5, k: 1, rot: 0, sy: 1, bars: 0, back: false, ots: -1, rate: 1.1, name: 'wide', lo: x, hi: x + W };
   const set = (o) => Object.assign(T, o);
+  // what each shot must keep in frame (scene x): the party, or the one person, or the prop being shown, never cropped
+  const PL = P - 1.6 * s, PH = P + 1.6 * s, NL = N - 1.25 * s, NH = N + 1.65 * s, FX = N - 0.7 * s, BH = B + 2.0 * s;
+  const need = (lo, hi) => { T.lo = lo; T.hi = hi; };
+  const one = (who, pad = 0.75) => need(hx(who) - pad * s, hx(who) + pad * s);
+  // a tall docked pane has a lot of ground under the cast: seat the action lower in the frame so the sky and scenery get the room
+  const tall = Hv > W * 1.45 ? 0.11 : 0;
 
   if (kind === 'travel') {
     const sc = script(TRAVEL, tS, e.seed + cur.idx * 3), u = ease(sc.u);
@@ -73,25 +79,25 @@ function targetPose(M, L, e, cur) {
     else if (sc.name === 'track') set({ ax: P + s * 0.7 + W * 0.05 * sc.u, ay: gy - s * 0.95, px: 0.36, py: 0.62, k: 1.22 + 0.05 * sc.u, name: 'track', rate: 0.9 });
     else if (sc.name === 'rear') set({ ax: P + s * 0.3, ay: gy - s * 0.95, px: 0.3, py: 0.63, k: 1.3 + 0.05 * sc.u, back: true, name: 'rear', rate: 0.9 });
     else set({ ax: P + s * 0.5, ay: gy - s * 0.2, px: 0.4, py: 0.8, k: 1.28 + 0.06 * u, sy: 1.09, rot: -0.02 + 0.012 * sc.u, name: 'low', rate: 0.9 });
-    if (T.name !== 'establish') fit(T, M, P - 1.45 * s, P + 1.5 * s);
+    if (T.name !== 'establish') { fit(T, M, P - 1.45 * s, P + 1.5 * s); need(PL, PH); }
   } else if (kind === 'choice') {
-    if (sp >= 0) set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.35, px: 0.42, py: 0.56, k: kClose * 0.92, name: 'closeUp', rate: 1.7 });
-    else if (tS < 3.5) { set({ ax: mid(P, N), ay: gy - s * 1.1, k: 1.1 + 0.05 * ease(tS / 3.5), name: 'twoShot' }); fit(T, M, P - 1.45 * s, N + 1.7 * s); }
-    else if (tS % 14 < 6.5) set({ ax: N + s * 0.2, ay: gy - s * 0.95, px: 0.64, py: 0.56, k: kClose * 0.7, ots: 0, name: 'ots', rate: 1.2 });
-    else { set({ ax: mid(P, N), ay: gy - s * 1.1, k: 1.14 + 0.04 * ease((tS % 14 - 6.5) / 7.5), name: 'twoShot' }); fit(T, M, P - 1.45 * s, N + 1.7 * s); }
+    if (sp >= 0) { set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.35, px: 0.42, py: 0.56, k: kClose * 0.92, name: 'closeUp', rate: 1.7 }); one(sp); }
+    else if (tS < 3.5) { set({ ax: mid(P, N), ay: gy - s * 1.1, k: 1.1 + 0.05 * ease(tS / 3.5), name: 'twoShot' }); fit(T, M, PL, NH); need(PL, NH); }
+    else if (tS % 14 < 6.5) { set({ ax: N + s * 0.2, ay: gy - s * 0.95, px: 0.64, py: 0.56, k: kClose * 0.7, ots: 0, name: 'ots', rate: 1.2 }); need(NL, NH); }
+    else { set({ ax: mid(P, N), ay: gy - s * 1.1, k: 1.14 + 0.04 * ease((tS % 14 - 6.5) / 7.5), name: 'twoShot' }); fit(T, M, PL, NH); need(PL, NH); }
   } else if (kind === 'wonder') {
     const u = ease(tS / 8);
-    if (tS < 8.5) set({ ax: lerp(P, mid(P, N), u), ay: lerp(head(1) + s * 0.2, gy - s * 1.35, u), k: lerp(kClose * 0.95, 1.07, u), name: 'crane', rate: 0.9 });
-    else if (sp >= 0) set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.35, px: 0.42, py: 0.56, k: kClose * 0.92, name: 'closeUp', rate: 1.7 });
-    else if (tS % 16 < 7) set({ ax: N + s * 0.2, ay: gy - s * 1.0, px: 0.64, py: 0.56, k: kClose * 0.66, ots: 1, name: 'ots', rate: 1.1 });
-    else { set({ ax: mid(P, N), ay: gy - s * 1.2, k: 1.1 + 0.04 * ease((tS % 16 - 7) / 9), name: 'twoShot' }); fit(T, M, P - 1.45 * s, N + 1.7 * s); }
+    if (tS < 8.5) { set({ ax: lerp(P, mid(P, N), u), ay: lerp(head(1) + s * 0.2, gy - s * 1.35, u), k: lerp(kClose * 0.95, 1.07, u), name: 'crane', rate: 0.9 }); need(lerp(hx(1) - 0.75 * s, PL, u), lerp(hx(1) + 0.75 * s, NH, u)); }
+    else if (sp >= 0) { set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.35, px: 0.42, py: 0.56, k: kClose * 0.92, name: 'closeUp', rate: 1.7 }); one(sp); }
+    else if (tS % 16 < 7) { set({ ax: N + s * 0.2, ay: gy - s * 1.0, px: 0.64, py: 0.56, k: kClose * 0.66, ots: 1, name: 'ots', rate: 1.1 }); need(NL, NH); }
+    else { set({ ax: mid(P, N), ay: gy - s * 1.2, k: 1.1 + 0.04 * ease((tS % 16 - 7) / 9), name: 'twoShot' }); fit(T, M, PL, NH); need(PL, NH); }
   } else if (kind === 'camp') {
     const fx = N - s * 0.7;
-    if (sp >= 0) set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.5, px: 0.42, py: 0.58, k: kClose * 0.85, name: 'closeUp', rate: 1.4 });
+    if (sp >= 0) { set({ ax: hx(sp) + s * 0.2, ay: head(sp) + s * 0.5, px: 0.42, py: 0.58, k: kClose * 0.85, name: 'closeUp', rate: 1.4 }); one(sp); }
     else {
       const sc = script([['wide', 9], ['fire', 8], ['wide', 7]], tS, e.seed);
-      if (sc.name === 'fire') set({ ax: fx, ay: gy - s * 0.6, px: 0.52, py: 0.62, k: 1.38 + 0.12 * sc.u, name: 'fire', rate: 0.9 });
-      else { set({ ax: mid(P, fx), ay: gy - s * 0.95, k: 1.1 + 0.05 * sc.u, name: 'campWide', rate: 0.9 }); fit(T, M, P - 1.45 * s, N + 1.9 * s); }
+      if (sc.name === 'fire') { set({ ax: fx, ay: gy - s * 0.6, px: 0.52, py: 0.62, k: 1.38 + 0.12 * sc.u, name: 'fire', rate: 0.9 }); need(fx - 1.2 * s, fx + 1.2 * s); }
+      else { set({ ax: mid(P, fx), ay: gy - s * 0.95, k: 1.1 + 0.05 * sc.u, name: 'campWide', rate: 0.9 }); fit(T, M, PL, N + 2.0 * s); need(PL, N + 2.0 * s); }
     }
   } else if (kind === 'boss' || kind === 'skirmish') {
     const boss = kind === 'boss', b = e.boss;
@@ -101,13 +107,14 @@ function targetPose(M, L, e, cur) {
       if (D.defeatAt < 0) D.defeatAt = D.clock;
       const dd = D.clock - D.defeatAt, u = ease((dd - 2.4) / 4.5);
       set({ ax: lerp(B, mid(P, B), u), ay: gy - s * lerp(1.3, 1.2, u), k: lerp(1.32, 1.04, u), bars: dd < 7 ? 1 : 0, name: 'bossDefeat', rate: 0.8 });
-      fit(T, M, P - 1.45 * s, B + 1.8 * s);
+      fit(T, M, PL, BH); need(PL, BH);
     } else if (boss && tS < 3.6) {
       const u = ease(tS / 3.4);
       set({ ax: B, ay: lerp(gy - s * 1.9, gy - s * 1.3, u), px: lerp(0.62, 0.56, u), py: lerp(0.62, 0.52, u), k: lerp(1.6, 1.12, u), sy: lerp(1.14, 1, u), rot: lerp(-0.03, 0, u), bars: 1, name: 'bossLow', rate: 2.2 });
+      need(B - 2.0 * s, BH);
     } else {
       set({ ax: lerp(mid(P, B), B, focus), ay: gy - s * 1.2, k: 1.05 + (b.telegraph > 0 ? 0.05 : 0), name: 'fight', rate: 2.0 });
-      fit(T, M, P - 1.45 * s, B + 1.8 * s);
+      fit(T, M, PL, BH); need(PL, BH);
       // a skill being cast: a short punch-in on the caster, then back out
       const c = e.cine;
       if (c && c !== D.cineSeen) { D.cineSeen = c; D.cineAt = D.clock; }
@@ -115,12 +122,15 @@ function targetPose(M, L, e, cur) {
       if (c && dc >= 0 && dc < 1.5) {
         const w = ease(dc / 0.25) * (1 - ease((dc - 0.85) / 0.55));
         set({ ax: lerp(T.ax, hx(c.who) + s * 0.6, w), ay: lerp(T.ay, head(c.who) + s * 0.5, w), k: lerp(T.k, kClose * 0.62, w), rate: 2.8, name: w > 0.4 ? 'cast' : T.name });
+        need(lerp(T.lo, hx(c.who) - 0.9 * s, w), lerp(T.hi, hx(c.who) + 1.5 * s, w));
       }
     }
   } else if (kind === 'discovery') {
     const u = ease(tS / 7);
     set({ ax: lerp(P, mid(P, B), u), ay: lerp(head(1) + s * 0.2, gy - s * 1.3, u), k: lerp(kClose * 0.8, 1.08, u), bars: tS < 8 ? 1 : 0, name: 'reveal', rate: 0.9 });
+    need(lerp(hx(1) - 0.75 * s, PL, u), lerp(hx(1) + 0.75 * s, B + 1.4 * s, u));
   }
+  if (tall && T.name !== 'bossLow') T.py = Math.min(0.7, T.py + tall);
   return T;
 }
 
@@ -150,8 +160,18 @@ export function directCamera(M, L, e, cur) {
   if (T.back === D.back || (Math.abs(D.pose.k - T.k) < 0.08 && Math.abs(D.pose.ax - T.ax) < L.s * 0.7)) D.back = T.back;
   Object.assign(D.pose, { back: D.back, ots: T.ots, name: T.name });
   const p = D.pose, { x, y, W, H } = M;
-  const k = Math.max(p.k, 1 + Math.abs(p.rot) * 1.6);
-  const Cx = x + W * p.px, Cy = y + H * p.py, ky = k * p.sy;
+  let k = Math.max(p.k, 1 + Math.abs(p.rot) * 1.6);
+  // shot discipline: whatever this shot is about stays inside the frame, even mid-move (the needed range eases with the pose)
+  const m = 10;
+  if (p.hi - p.lo > 1) k = Math.max(1, Math.min(k, (W - m * 2) / (p.hi - p.lo)));
+  let px = p.px;
+  if (p.hi - p.lo > 1) {
+    const cxA = clamp(p.ax, x - 30 + (x + W * px - x) / k, x + W + 30 - (x + W - (x + W * px)) / k);
+    const lo = (cxA - p.lo) * k + m, hi = W - ((p.hi - cxA) * k + m);   // allowed px range, in pane fractions
+    const a = lo / W, b = hi / W;
+    px = a <= b ? clamp(px, a, b) : (a + b) / 2;
+  }
+  const Cx = x + W * px, Cy = y + H * p.py, ky = k * p.sy;
   const tol = 30;
   const cx = clamp(p.ax, x - tol + (Cx - x) / k, x + W + tol - (x + W - Cx) / k);
   const cy = clamp(p.ay, y - tol + (Cy - y) / ky, y + H + tol - (y + H - Cy) / ky);

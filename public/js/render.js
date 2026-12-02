@@ -16,13 +16,14 @@ import { drawGroundWeather, drawStormSky, drawStormLight, drawWindStreaks, colle
 import { paintLights } from './lightpass.js';
 import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
-import { drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
+import { skyArtWanted, drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
 import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
+import { paintBank, paintTerrace, drawApproaches, drawRampMouths, rampPosts, roadLanterns } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
@@ -109,6 +110,33 @@ function drawNightSky(ctx, _t, night) {
   ctx.closePath(); ctx.fill();
 }
 
+// The night sky (stars, moon, aurora, the painterly "starry night") is the farthest layer of the world: it is drawn into
+// a scratch layer in the sky stage, behind clouds, hills, towers and everything else, never over them. The scene grade
+// that follows multiplies everything, so the layer is lifted by the inverse of that grade first and comes out as painted.
+let farCv = null;
+function drawFarSky(ctx, t, night, hy, gc, top) {
+  const starry = skyArtWanted(), tundra = Rf.location() === 'tundra';
+  if (night < 0.05 && !starry && !tundra) return;
+  const lum = (gc[0] * 0.3 + gc[1] * 0.55 + gc[2] * 0.15) / 255;
+  const h = top ? Math.round(cam.H * 0.34) : Math.round(hy + 12);
+  if (h < 16) return;
+  const dpr = ctx.canvas.width / cam.W;
+  farCv = farCv || document.createElement('canvas');
+  const w = Math.round(cam.W * dpr), hh = Math.round(h * dpr);
+  if (farCv.width !== w || farCv.height !== hh) { farCv.width = w; farCv.height = hh; }
+  const g = farCv.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, hh); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.save(); g.beginPath(); g.rect(0, 0, cam.W, h); g.clip();
+  if (!top) drawNightSky(g, t, night);
+  Life.drawNightLife(g, atm.t, night);
+  drawSkyEventNight(g, atm.t, night, hy);
+  g.restore();
+  ctx.save();
+  if (lum < 0.97) ctx.filter = `brightness(${Math.min(2.6, 1 / Math.max(0.3, lum)).toFixed(2)})`;
+  ctx.drawImage(farCv, 0, 0, cam.W, h);
+  ctx.restore();
+}
+
 // one multiply pass grades the whole opaque scene: night blue, dusk warmth, overcast grey
 function gradeColor(night, dusk, cloud) {
   const c = [255, 255, 255];
@@ -174,274 +202,6 @@ function drawHills(ctx) {
 // ------------------------------------------------------------------ elevated foreground promenade / terrace
 let terrace = null, terraceKey = '', terraceTop = 0;
 
-function paintEventTerrace(g) {
-  const r = mulberry(91), W = cam.W, H = cam.H, top = cam.view === 'top', loc = Rf.location(), wc = isWatercolor();
-  const half = top ? clamp((H - cam.baseY) * 0.24, 7, 13) : clamp(cam.ks * 0.62, 6, 15);
-  const deckBack = half * 0.88;
-  const deckFront = half * 0.72;
-  const curbH = Math.max(2.2, half * 0.28);
-  const ledgeH = Math.max(2.4, half * 0.3);
-  const step = Math.max(5, W / 120);
-
-  let xMin = 0, xMax = W;
-  if (top && loc !== 'vale') {
-    const shoreX = P(0, topShoreZ(0) - (loc === 'coast' ? 0.45 : 0.12), 0)[0];
-    if (cam.mirror) xMin = clamp(shoreX, 0, W);
-    else xMax = clamp(shoreX, 0, W);
-  }
-  if (xMax - xMin < 14) return H;
-
-  const fyAt = (x) => foregroundY(clamp(x / Math.max(1, W), 0, 1));
-  // Biome-harmonized stonework palette
-  const stoneBase = loc === 'dune' ? mixHex(PAL.road, '#dfc296', 0.52)
-    : loc === 'tundra' ? mixHex(PAL.stone, '#d8e3ee', 0.45)
-      : loc === 'coast' ? mixHex(PAL.stone, PAL.road, 0.45)
-        : mixHex(PAL.stone, PAL.road, 0.36);
-  const deckTopCol = tint(stoneBase, 0.16);
-  const deckBotCol = shade(stoneBase, 0.08);
-  const copingCol = tint(stoneBase, 0.28);
-  const wallTopCol = shade(stoneBase, 0.26);
-  const wallBotCol = shade(mixHex(stoneBase, PAL.ink, 0.25), 0.38);
-
-  const traceY = (xs, fn) => xs.forEach((x, i) => {
-    const y = fn(x);
-    i ? g.lineTo(x, y) : g.moveTo(x, y);
-  });
-  const xs = [];
-  for (let x = xMin - step; x <= xMax + step; x += step) xs.push(x);
-  const xsRev = [...xs].reverse();
-
-  let minTopY = H;
-  for (const x of xs) minTopY = Math.min(minTopY, fyAt(x) - deckBack - curbH - half * 1.4);
-
-  g.save();
-  if (top && loc !== 'vale') {
-    g.beginPath();
-    g.rect(xMin - 2, 0, xMax - xMin + 4, H);
-    g.clip();
-  }
-
-  // 1) Valley depth shadow behind/below the elevated back parapet so the road reads clearly lifted above the kingdom
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack - curbH - half * 1.35);
-  traceY(xsRev, (x) => fyAt(x) - deckBack + 1);
-  g.closePath();
-  const midFy = fyAt((xMin + xMax) / 2);
-  const dropG = g.createLinearGradient(0, midFy - deckBack - curbH - half * 1.35, 0, midFy - deckBack + 1);
-  dropG.addColorStop(0, alpha(PAL.ink, 0));
-  dropG.addColorStop(0.65, alpha(PAL.ink, 0.14));
-  dropG.addColorStop(1, alpha(PAL.ink, 0.32));
-  g.fillStyle = dropG;
-  g.fill();
-
-  // Soft cliffside foliage / mossy rock outcrops tucked under the back retaining edge
-  const backTuftCount = Math.max(4, Math.floor((xMax - xMin) / (top ? 36 : 42)));
-  for (let i = 0; i < backTuftCount; i++) {
-    const x = xMin + (i + 0.35 + r() * 0.45) * ((xMax - xMin) / backTuftCount);
-    const y = fyAt(x) - deckBack - curbH * 0.5;
-    const rad = half * (0.38 + r() * 0.45);
-    g.fillStyle = alpha(i % 2 ? PAL.grass3 : PAL.moss, 0.72);
-    g.beginPath();
-    g.ellipse(x, y, rad * 1.4, rad * 0.58, 0, 0, TAU);
-    g.fill();
-    if (i % 3 === 0) {
-      g.fillStyle = [PAL.cream, PAL.blossom, PAL.wheatHead][i % 3];
-      g.beginPath();
-      g.arc(x + (r() - 0.5) * rad, y - rad * 0.35, Math.max(1.1, half * 0.13), 0, TAU);
-      g.fill();
-    }
-  }
-
-  // 2) Cliff / stone retaining wall below the front overhanging cornice (fy + deckFront .. H)
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) + deckFront);
-  g.lineTo(xMax + step, H + 2);
-  g.lineTo(xMin - step, H + 2);
-  g.closePath();
-  const wallG = g.createLinearGradient(0, midFy + deckFront, 0, H);
-  wallG.addColorStop(0, wallTopCol);
-  wallG.addColorStop(0.55, wallBotCol);
-  wallG.addColorStop(1, shade(wallBotCol, 0.22));
-  g.fillStyle = wallG;
-  g.fill();
-
-  // Dressed ashlar masonry courses & subtle recessed viaduct arch shadows inside the retaining wall
-  g.save();
-  g.clip();
-  const wallSpan = Math.max(8, H - (midFy + deckFront));
-  const rowH = clamp(half * 0.58, 4.5, 9.5);
-  const blockW = clamp(half * 1.6, 14, 28);
-  const archSpan = clamp(half * 4.4, 38, 72);
-  for (let x = xMin + archSpan * 0.5; x < xMax; x += archSpan) {
-    const ay = fyAt(x) + deckFront + ledgeH + wallSpan * 0.28;
-    const ar = Math.min(archSpan * 0.28, wallSpan * 0.65);
-    if (ar > 4) {
-      g.fillStyle = alpha(PAL.ink, 0.2);
-      g.beginPath();
-      g.arc(x, H + 2, ar, Math.PI, 0);
-      g.fill();
-      g.strokeStyle = alpha(PAL.cream, 0.12);
-      g.lineWidth = 1;
-      g.beginPath();
-      g.arc(x, H + 2, ar + 1.5, Math.PI * 1.05, -0.05);
-      g.stroke();
-    }
-  }
-  g.strokeStyle = alpha(PAL.ink, wc ? 0.2 : 0.24);
-  g.lineWidth = 0.9;
-  for (let row = 0; row < 4; row++) {
-    const offY = ledgeH + row * rowH;
-    g.beginPath();
-    traceY(xs, (x) => fyAt(x) + deckFront + offY);
-    g.stroke();
-    const xShift = (row % 2) * (blockW * 0.5);
-    for (let x = xMin + xShift; x < xMax; x += blockW) {
-      const y0 = fyAt(x) + deckFront + offY;
-      g.beginPath();
-      g.moveTo(x, y0);
-      g.lineTo(x, y0 + rowH);
-      g.stroke();
-    }
-  }
-  // Deep cast shadow directly beneath the front cornice lip
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) + deckFront);
-  traceY(xsRev, (x) => fyAt(x) + deckFront + ledgeH + Math.max(3, half * 0.38));
-  g.closePath();
-  const lipShG = g.createLinearGradient(0, midFy + deckFront, 0, midFy + deckFront + ledgeH + half * 0.38);
-  lipShG.addColorStop(0, alpha(PAL.ink, 0.42));
-  lipShG.addColorStop(1, alpha(PAL.ink, 0));
-  g.fillStyle = lipShG;
-  g.fill();
-  g.restore();
-
-  // 3) Elevated flagstone promenade deck (fy - deckBack .. fy + deckFront)
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack);
-  traceY(xsRev, (x) => fyAt(x) + deckFront);
-  g.closePath();
-  const deckG = g.createLinearGradient(0, midFy - deckBack, 0, midFy + deckFront);
-  deckG.addColorStop(0, deckTopCol);
-  deckG.addColorStop(1, deckBotCol);
-  g.fillStyle = deckG;
-  g.fill();
-
-  g.save();
-  g.clip();
-  // Watercolor stone pigment variation washes
-  if (wc) {
-    const washCount = Math.max(6, Math.ceil((xMax - xMin) / 48));
-    for (let i = 0; i < washCount; i++) {
-      const wx = xMin + r() * (xMax - xMin), wy = fyAt(wx) + (r() - 0.5) * half * 0.8;
-      g.fillStyle = alpha(i % 2 ? copingCol : wallTopCol, 0.14);
-      g.beginPath();
-      g.ellipse(wx, wy, half * (1.5 + r() * 1.8), half * 0.5, 0, 0, TAU);
-      g.fill();
-    }
-  }
-  // Subtle perspective flagstone joints & pebbles on the walkway
-  const slabW = clamp(half * 1.45, 12, 24);
-  g.strokeStyle = alpha(PAL.ink, 0.14);
-  g.lineWidth = 0.85;
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack * 0.12);
-  g.stroke();
-  for (let x = xMin + slabW * 0.5; x < xMax; x += slabW) {
-    const cy = fyAt(x);
-    g.beginPath();
-    g.moveTo(x - slabW * 0.08, cy - deckBack);
-    g.lineTo(x + slabW * 0.08, cy + deckFront);
-    g.stroke();
-  }
-  for (let i = 0; i < Math.ceil((xMax - xMin) / 9); i++) {
-    const px = xMin + r() * (xMax - xMin);
-    const py = fyAt(px) + (r() - 0.5) * half * 1.1;
-    g.fillStyle = alpha(r() < 0.55 ? PAL.cream : PAL.road2, 0.16 + r() * 0.22);
-    g.fillRect(px, py, 1 + r() * 2, 0.9);
-  }
-  g.restore();
-
-  // 4) Overhanging front cornice lip + bright stone top highlight
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) + deckFront - 0.6);
-  traceY(xsRev, (x) => fyAt(x) + deckFront + ledgeH);
-  g.closePath();
-  g.fillStyle = shade(copingCol, 0.06);
-  g.fill();
-  g.strokeStyle = alpha(PAL.ink, 0.26);
-  g.lineWidth = 1;
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) + deckFront + ledgeH);
-  g.stroke();
-  g.strokeStyle = alpha(PAL.cream, 0.45);
-  g.lineWidth = 1;
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) + deckFront - 0.6);
-  g.stroke();
-
-  // 5) Raised back stone parapet curb + carved miniature stone/harbor bollards
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack - curbH);
-  traceY(xsRev, (x) => fyAt(x) - deckBack);
-  g.closePath();
-  g.fillStyle = copingCol;
-  g.fill();
-  g.strokeStyle = alpha(PAL.cream, 0.58);
-  g.lineWidth = 1;
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack - curbH);
-  g.stroke();
-  g.strokeStyle = alpha(PAL.ink, 0.22);
-  g.beginPath();
-  traceY(xs, (x) => fyAt(x) - deckBack);
-  g.stroke();
-
-  // Spaced miniature bollards (coastal piers have rope swags; stone/tundra/dune have carved posts)
-  const bollardStep = clamp(half * 7.5, 58, 118);
-  const bW = Math.max(2.6, half * 0.26);
-  const bH = Math.max(4.5, half * 0.54);
-  let prevB = null;
-  for (let x = xMin + bollardStep * 0.45; x <= xMax - bollardStep * 0.35; x += bollardStep) {
-    const by = fyAt(x) - deckBack - curbH * 0.7;
-    if (loc === 'coast' && prevB) {
-      g.strokeStyle = alpha(PAL.wood2, 0.68);
-      g.lineWidth = Math.max(1, half * 0.09);
-      g.beginPath();
-      g.moveTo(prevB[0], prevB[1] - bH * 0.65);
-      g.quadraticCurveTo((prevB[0] + x) / 2, (prevB[1] + by) / 2 - bH * 0.15, x, by - bH * 0.65);
-      g.stroke();
-    }
-    g.fillStyle = alpha(PAL.ink, 0.2);
-    g.fillRect(x - bW * 0.55, by - bH + 1, bW * 1.35, bH);
-    g.fillStyle = loc === 'coast' ? PAL.wood : tint(copingCol, 0.1);
-    g.beginPath();
-    g.roundRect(x - bW * 0.5, by - bH, bW, bH, bW * 0.35);
-    g.fill();
-    g.strokeStyle = alpha(PAL.ink, 0.32);
-    g.lineWidth = 0.85;
-    g.stroke();
-    g.fillStyle = loc === 'tundra' ? '#f6fafd' : alpha(PAL.cream, 0.75);
-    g.fillRect(x - bW * 0.45, by - bH, bW * 0.9, Math.max(1.2, bH * 0.22));
-    prevB = [x, by];
-  }
-
-  // Shore pierhead cap in vertical top view on coastal/dune/tundra biomes
-  if (top && loc !== 'vale') {
-    const capX = cam.mirror ? xMin + 2 : xMax - 2;
-    const capY = fyAt(capX);
-    g.fillStyle = copingCol;
-    g.strokeStyle = alpha(PAL.ink, 0.32);
-    g.lineWidth = 1.1;
-    g.beginPath();
-    g.roundRect(capX - bW * 1.1, capY - deckBack - curbH - 2, bW * 2.2, deckBack + deckFront + curbH + ledgeH + 2, 2.5);
-    g.fill();
-    g.stroke();
-  }
-
-  g.restore();
-  return minTopY;
-}
-
 function drawEventTerrace(ctx) {
   const key = groundKey + '|' + equipped('road') + '|' + (cam.showcase ? 's' : 'd');
   if (key !== terraceKey) {
@@ -452,9 +212,10 @@ function drawEventTerrace(ctx) {
     const tg = terrace.getContext('2d');
     tg.setTransform(terrace.width / cam.W, 0, 0, terrace.height / cam.H, 0, 0);
     tg.clearRect(0, 0, cam.W, cam.H);
-    terraceTop = paintEventTerrace(tg);
+    terraceTop = paintTerrace(tg);
   }
   blitRows(ctx, terrace, terraceTop);
+  drawRampMouths(ctx);
 }
 
 function buildGroundTex() {
@@ -574,6 +335,7 @@ function buildGroundTex() {
       g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
     }
   }
+  paintBank(g);   // the grassy bank the event road is cut into
 }
 
 let backdrop = null, backdropKey = '';
@@ -663,7 +425,7 @@ function drawForeground(ctx) {
 }
 function drawBackdrop(ctx) {
   // showcase pans constantly: draw live; strips: cache the static ground once
-  if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); return; }
+  if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); drawApproaches(ctx); return; }
   const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '') + '|' + equipped('tree') + ':' + equipped('flower') + ':' + equipped('road') + ':' + layoutVersion();
   if (key !== backdropKey) {
     backdropKey = key;
@@ -675,6 +437,7 @@ function drawBackdrop(ctx) {
     if (cam.view === 'side') drawHills(b);
     b.drawImage(groundTex, 0, 0, cam.W, cam.H);
     drawRoad(b);
+    drawApproaches(b);
     bakeDecor(b, 'back');
     backTop = cam.view === 'side' ? Math.min(layerTop('back'), horizonY() - Math.min(cam.H * 0.32, horizonY() * 0.75) * 0.95) : 0;
   }
@@ -2083,10 +1846,14 @@ export function renderFrame(ctx, dt, t) {
   ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
   applyFocusTransform(ctx);
   // 1) sky, clouds and the cached ground
+  const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
+  const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
   if (!top) drawSky(ctx, t);
+  if (!top) drawFarSky(ctx, t, night, horizonY(), gc, false);   // farthest: behind clouds, isles, hills and the town
   drawSkyClouds(ctx, horizonY());
-  if (!top) Life.drawSkyLife(ctx, atm.t, horizonY(), light);
+  if (!top) { Life.drawSkyLife(ctx, atm.t, horizonY(), light); Life.drawSkyIsles(ctx, atm.t, horizonY(), light, skyCols(S.day)[1]); }
   drawBackdrop(ctx);
+  if (top) drawFarSky(ctx, t, night, 0, gc, true);   // from above there is no sky: its light just rests on the far edge of the ground
   if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), atm.t, night); drawSkyEventHorizon(ctx, atm.t, horizonY(), night); }
   else drawSkyEventTopSea(ctx, atm.t, P);
   drawHaze(ctx);
@@ -2118,8 +1885,6 @@ export function renderFrame(ctx, dt, t) {
   drawMotes(ctx, night);
   keyGrade(ctx, 0, 0, cam.W, cam.H, top);
   // 3) grade: multiply keeps contrast (no milky haze at night)
-  const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
-  const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
   sceneGrade = gc;
   if (gc[0] < 252 || gc[1] < 252 || gc[2] < 252) {
     ctx.globalCompositeOperation = 'multiply';
@@ -2135,9 +1900,6 @@ export function renderFrame(ctx, dt, t) {
     ctx.globalCompositeOperation = 'source-over';
   }
   drawStormLight(ctx);
-  drawSkyEventNight(ctx, atm.t, night, horizonY());
-  if (!top) drawNightSky(ctx, t, night);
-  Life.drawNightLife(ctx, atm.t, night, horizonY(), gc, light);
   if (Rf.location() !== 'tundra') Rf.drawProvinceNight(ctx, cam.W, horizonY(), atm.t, night);
   drawFog(ctx, t);
   drawShafts(ctx);
@@ -2145,6 +1907,7 @@ export function renderFrame(ctx, dt, t) {
   drawFireflies(ctx, t, night);
   { const amb = equipped('ambience'); if (amb !== 'none') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
   if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.5, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.8); } }
+  if (night > 0.2) for (const q of [...rampPosts(), ...roadLanterns()]) light(q[0], q[1], cam.ks * 1.05, PAL.emberHot, (night - 0.2) * 0.42);
   paintLights(ctx, lights, night);
   const lateFrom = lights.length;
   drawRain(ctx, t);

@@ -16,12 +16,18 @@ const PORT = Number(process.env.PORT) || 7777;
 const ROOT = path.join(__dirname, '..');
 const PUB = path.join(ROOT, 'public');
 // a second copy on another port (development) keeps its own save
-const SAVE_FILE = path.join(__dirname, PORT === 7777 ? 'save.json' : `save-${PORT}.json`);
-const LEDGER_FILE = path.join(__dirname, PORT === 7777 ? 'ledger.json' : `ledger-${PORT}.json`);
-const PREFS_FILE = path.join(__dirname, PORT === 7777 ? 'prefs.json' : `prefs-${PORT}.json`);
-const ALBUM_FILE = path.join(__dirname, PORT === 7777 ? 'album.json' : `album-${PORT}.json`);
+// Everything personal (save, chronicle, photos, preferences, log) lives in one data folder. An installed copy sets
+// CORE_DEFENDER_DATA to %LOCALAPPDATA%\Core Defender so updates and uninstalls never touch it; a development
+// checkout keeps its files beside the server.
+const VERSION = '0.9.0-beta.1';
+const DATA = process.env.CORE_DEFENDER_DATA ? path.resolve(process.env.CORE_DEFENDER_DATA) : __dirname;
+try { fs.mkdirSync(DATA, { recursive: true }); } catch (_) {}
+const SAVE_FILE = path.join(DATA, PORT === 7777 ? 'save.json' : `save-${PORT}.json`);
+const LEDGER_FILE = path.join(DATA, PORT === 7777 ? 'ledger.json' : `ledger-${PORT}.json`);
+const PREFS_FILE = path.join(DATA, PORT === 7777 ? 'prefs.json' : `prefs-${PORT}.json`);
+const ALBUM_FILE = path.join(DATA, PORT === 7777 ? 'album.json' : `album-${PORT}.json`);
 const ALBUM_MAX = 24;
-const LOG_FILE = path.join(__dirname, 'core-defender.log');
+const LOG_FILE = path.join(DATA, 'core-defender.log');
 
 // Serialize writes per file with unique temp files so rapid autosaves never race on Windows.
 const writeQueues = new Map();
@@ -46,6 +52,7 @@ function atomicWrite(file, content, backup = false) {
   writeQueues.set(file, next);
   return next;
 }
+const flushWrites = () => Promise.allSettled([...writeQueues.values()]);
 const APP = process.argv.includes('--app');
 const WIN = process.platform === 'win32';
 const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'];
@@ -66,7 +73,7 @@ function log(...a) {
 const DEFAULT_PREFS = { edge: 'bottom', size: 230, mode: 'reserve', taskbar: false, hideFullscreen: true, fps: 24, performanceMode: 'adaptive', quietHud: true, startup: false };
 let prefs = { ...DEFAULT_PREFS };
 try { prefs = { ...DEFAULT_PREFS, ...JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) }; } catch (_) {}
-function savePrefs() { try { fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2)); } catch (_) {} }
+function savePrefs() { atomicWrite(PREFS_FILE, JSON.stringify(prefs, null, 2), false); }
 function sanitize(p) {
   const o = {};
   if (['top', 'bottom', 'left', 'right'].includes(p.edge)) o.edge = p.edge;
@@ -218,7 +225,11 @@ function shortcut(where, create) {
     return;
   }
   // WScript.Shell can't save to non-ASCII paths (e.g. a localised Desktop), so build it in TEMP and move it
-  const ps = `$t=Join-Path $env:TEMP 'core-defender-shortcut.lnk'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($t); $s.TargetPath='wscript.exe'; $s.Arguments='"${q(VBS)}"'; $s.WorkingDirectory='${q(ROOT)}'; $s.IconLocation='shell32.dll,43'; $s.Description='Core Defender'; $s.Save(); Move-Item -LiteralPath $t -Destination (Join-Path (${dirExpr}) 'Core Defender.lnk') -Force`;
+  // the shortcut starts the same launcher script that started this copy
+  const L = process.env.CORE_DEFENDER_LAUNCHER;
+  const lnkVbs = L || VBS, ico = path.join(ROOT, 'assets', 'core-defender.ico');
+  const target = `$s.TargetPath='wscript.exe'; $s.Arguments='"${q(lnkVbs)}"'; $s.WorkingDirectory='${q(path.dirname(lnkVbs))}'; $s.IconLocation='${fs.existsSync(ico) ? q(ico) : 'shell32.dll,43'}';`;
+  const ps = `$t=Join-Path $env:TEMP 'core-defender-shortcut.lnk'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($t); ${target} $s.Description='Core Defender'; $s.Save(); Move-Item -LiteralPath $t -Destination (Join-Path (${dirExpr}) 'Core Defender.lnk') -Force`;
   spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
 }
 
@@ -229,18 +240,35 @@ const MIME = {
 };
 const clients = new Set();
 let lastPerf = '';
-function readBody(req, cb) {
-  let body = '';
-  req.on('data', (c) => { body += c; if (body.length > 200000) req.destroy(); });
-  req.on('end', () => cb(body));
+function readBody(req, cb, max = 400000) {
+  let body = '', dead = false;
+  req.on('data', (c) => { if (dead) return; body += c; if (body.length > max) { dead = true; req.destroy(); } });
+  req.on('end', () => { if (!dead) cb(body); });
+  req.on('error', () => {});
 }
 function json(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
   res.end(obj === undefined ? '' : JSON.stringify(obj));
 }
+// The server listens on loopback only, but any web page the user visits can still aim a request at it (or, through
+// DNS rebinding, read from it). Every request must therefore name this server as its Host, and a browser request must
+// come from this server's own pages. Tools without an Origin header (curl, the installer) are local processes and
+// can already do anything the user can.
+const hostOk = (h) => h === `localhost:${PORT}` || h === `127.0.0.1:${PORT}`;
+function allowed(req) {
+  const h = req.headers;
+  if (!hostOk(h.host)) return false;
+  if (h.origin && h.origin !== `http://${h.host}`) return false;
+  const site = h['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  return true;
+}
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  if (!allowed(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('Forbidden'); return; }
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch (_) { res.writeHead(400); res.end(); return; }
   const p = url.pathname;
+  if (p === '/api/ping') return json(res, 200, { app: 'core-defender', version: VERSION, pid: process.pid });
   if (p === '/api/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write('retry: 2000\n\n');
@@ -262,6 +290,7 @@ const server = http.createServer((req, res) => {
         try {
           const d = JSON.parse(body);
           let out = body;
+          if (!d || d.v !== 2) return json(res, 400);   // only the bounded v2 chronicle is ever stored
           if (d && d.v === 2) {
             const now = Date.now();
             const cutoff = now - 5 * 3600 * 1000;
@@ -285,7 +314,7 @@ const server = http.createServer((req, res) => {
   // the photo album: small snapshots of the kingdom, kept apart from the save (24 at most)
   if (p === '/api/album') {
     const readAlbum = () => { try { const a = JSON.parse(fs.readFileSync(ALBUM_FILE, 'utf8')); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
-    const writeAlbum = (a) => { fs.writeFileSync(ALBUM_FILE + '.tmp', JSON.stringify(a)); fs.renameSync(ALBUM_FILE + '.tmp', ALBUM_FILE); };
+    const writeAlbum = (a) => { atomicWrite(ALBUM_FILE, JSON.stringify(a), false); };
     if (req.method === 'GET') return json(res, 200, readAlbum());
     if (req.method === 'POST') {
       return readBody(req, (body) => {
@@ -357,7 +386,7 @@ const server = http.createServer((req, res) => {
     });
   }
   if (p === '/api/perf' && req.method === 'POST') { return readBody(req, (b) => { lastPerf = b.slice(0, 300); json(res, 204); }); }
-  if (p === '/api/perf') return json(res, 200, lastPerf ? JSON.parse(lastPerf) : {});
+  if (p === '/api/perf') { let o = {}; try { o = lastPerf ? JSON.parse(lastPerf) : {}; } catch (_) {} return json(res, 200, o); }
   if (p === '/api/window' && req.method === 'POST') {
     return readBody(req, (body) => {
       let c = {};
@@ -371,10 +400,13 @@ const server = http.createServer((req, res) => {
       json(res, 204);
     });
   }
-  let f = decodeURIComponent(p);
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
+  let f;
+  try { f = decodeURIComponent(p); } catch (_) { res.writeHead(400); res.end(); return; }
   if (f === '/') f = '/index.html';
+  if (f.includes('\0')) { res.writeHead(400); res.end(); return; }
   const file = path.normalize(path.join(PUB, f));
-  if (!file.startsWith(PUB)) { res.writeHead(403); res.end(); return; }
+  if (file !== PUB && !file.startsWith(PUB + path.sep)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -393,7 +425,8 @@ function shutdown(why) {
   try { hr?.stop(); } catch (_) {}
   setTimeout(() => {
     try { agent?.child?.kill(); } catch (_) {}
-    setTimeout(() => process.exit(0), 400);
+    // let any save still being written finish before the process ends
+    Promise.race([flushWrites(), new Promise((r) => setTimeout(r, 2500))]).then(() => setTimeout(() => process.exit(0), 150));
   }, 700);
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
@@ -402,10 +435,21 @@ process.on('uncaughtException', (e) => log('uncaught', e.stack || e.message));
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
-    // already running: ask that instance to show its window, then leave
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/api/window', method: 'POST', headers: { 'Content-Type': 'application/json' } }, () => process.exit(0));
-    req.on('error', () => process.exit(1));
-    req.end(JSON.stringify({ op: 'show' }));
+    // already running: make sure it is really us, ask it to show its window, then leave
+    const ping = http.get({ host: '127.0.0.1', port: PORT, path: '/api/ping', timeout: 2500 }, (r) => {
+      let b = '';
+      r.on('data', (c) => { b += c; });
+      r.on('end', () => {
+        let ours = false;
+        try { ours = JSON.parse(b).app === 'core-defender'; } catch (_) {}
+        if (!ours) { log(`port ${PORT} is used by another program`); process.exit(2); }
+        const req = http.request({ host: '127.0.0.1', port: PORT, path: '/api/window', method: 'POST', headers: { 'Content-Type': 'application/json' } }, () => process.exit(0));
+        req.on('error', () => process.exit(1));
+        req.end(JSON.stringify({ op: 'show' }));
+      });
+    });
+    ping.on('error', () => process.exit(1));
+    ping.on('timeout', () => { ping.destroy(); });
     return;
   }
   log('server error', e.message);

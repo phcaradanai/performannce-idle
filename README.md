@@ -364,6 +364,36 @@ launch it follows the system language.
 Heavy load swaps two small foes for one elite (never more units), and every wave
 pays a fixed bounty, so earnings don't depend on how hard your PC is working.
 
+## Installing (Windows 10 / 11)
+
+Run `CoreDefenderSetup-<version>.exe`. It installs for your user account only (no administrator rights), bundles its own
+Node.js runtime (nothing else to install) and adds a Start Menu shortcut, plus optional desktop and *Start with Windows*
+shortcuts. The kingdom opens docked to the bottom of your screen; the window uses Microsoft Edge WebView2, which ships with
+Windows 11 and current Windows 10 (without it the game opens in your default browser instead).
+
+- **Updating:** run a newer setup over the old one. It stops the running copy, swaps the program folder (the old one is put
+  back if anything fails) and leaves your kingdom alone.
+- **Your kingdom** (save, chronicle, photos, preferences, log) lives in `%LOCALAPPDATA%\CoreDefender\data`, apart from the
+  program, so updates and uninstalls never touch it. Uninstall from *Settings → Apps* (or `Uninstall.exe`); it asks whether
+  to keep the kingdom. Silent forms: `CoreDefenderSetup.exe /S [/nodesktop] [/startup] [/nolaunch]`, `Uninstall.exe /S [/purge]`.
+- **One copy at a time:** starting it again just brings the existing window forward. Quit from the in-game menu, or close the
+  window; everything it started ends with it.
+- Building the installer yourself: `npm run build` (or `powershell -File build/build.ps1`) needs only Windows and a Node.js
+  to bundle; the output is `dist/CoreDefenderSetup-<version>.exe` with a SHA-256 file.
+
+## Privacy and security
+
+- Core Defender reads this PC's CPU, memory, disk, network and process names to draw the kingdom. It does so locally, **never
+  makes a network connection to anything but itself (127.0.0.1) and sends nothing anywhere**. There is no account, analytics or
+  update check. The chronicle keeps only the last few hours of coarse readings and event names (including the names of the
+  busiest apps) in your data folder; delete the folder (or choose *delete my kingdom* when uninstalling) to erase it.
+- The local server listens on loopback only and refuses requests whose `Host` or `Origin` is not itself, so a web page you
+  visit cannot read or change your kingdom (or the HR Center, which also needs a per-run token). It never runs anything the
+  page sends it.
+- The HR Center can end an app you choose; it refuses system, shell and its own processes and re-checks every request itself.
+- The helper scripts run with `-ExecutionPolicy Bypass` for that single process only, so the game works on machines that
+  block unsigned scripts; it changes no system setting.
+
 ## Playing
 
 Villagers farm, chop and mine on their own; towers and guards fight on their own.

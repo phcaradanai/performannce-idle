@@ -4,3 +4,6 @@ server/ledger*.json
 server/prefs*.json
 server/album*.json
 server/*.log
+dist/
+server/*.bak
+server/*.tmp
