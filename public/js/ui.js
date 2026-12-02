@@ -1250,6 +1250,7 @@ export function syncArrangeUI() {
     </div>
     <div class="ab-row"><span class="ab-grp">${propBtns}</span></div>
     <div class="ab-hint">${esc(tr(hintKey))}</div>`;
+  bar.title = tr(hintKey);
   if (!bar._bound) {
     bar._bound = true;
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());

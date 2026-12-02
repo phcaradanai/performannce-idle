@@ -696,12 +696,14 @@ export function drawArrangeOverlay(ctx, t, hover) {
     const hov = hoverKey === key;
     const erx = Math.max(8, cam.ks * rx), ery = Math.max(4, cam.ks * rz);
     ctx.setLineDash(active ? [] : [5, 3]);
-    // Soft ink under-stroke keeps footprint rings crisp on bright snow, sand, coast, or meadow
-    ctx.strokeStyle = alpha(PAL.ink, active || hov ? 0.36 : 0.24);
-    ctx.lineWidth = active || hov ? 3.2 : 2.3;
+    // a faint warm disc says "this can be picked up"; the ink under-stroke keeps the rim crisp on snow, sand, coast or meadow
+    ctx.fillStyle = alpha(active || hov ? PAL.cream : PAL.gold, active || hov ? 0.2 : 0.1 + 0.04 * pulse);
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], erx, ery, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = alpha(PAL.ink, active || hov ? 0.42 : 0.32);
+    ctx.lineWidth = active || hov ? 3.6 : 3;
     ctx.beginPath(); ctx.ellipse(p[0], p[1], erx, ery, 0, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = active ? PAL.gold : hov ? PAL.cream : alpha(PAL.gold, 0.72 + 0.24 * pulse);
-    ctx.lineWidth = active || hov ? 2.0 : 1.4;
+    ctx.strokeStyle = active ? PAL.gold : hov ? PAL.cream : alpha(PAL.gold, 0.85 + 0.15 * pulse);
+    ctx.lineWidth = active || hov ? 2.3 : 1.8;
     ctx.beginPath(); ctx.ellipse(p[0], p[1], erx, ery, 0, 0, TAU); ctx.stroke();
   };
 

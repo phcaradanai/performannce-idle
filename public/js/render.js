@@ -1108,8 +1108,10 @@ function collect(t) {
   for (const o of decor) {
     if (o.hide || staticLayer(o)) continue;
     if (o.kind === 'tree') { treeItem(o, t); continue; }
-    if (!onScreenX(o.x)) continue;
-    add(o.x, o.z, (ctx) => {
+    // the well and the stone pile follow their owners in Arrange mode: cull and depth-sort them where they really stand
+    const at = o.kind === 'prop' ? (o.p === 'stones' ? siteAt('stonepile') : o.p === 'well' ? siteAt('well') : o) : o;
+    if (!onScreenX(at.x)) continue;
+    add(at.x, at.z, (ctx) => {
       const p = P(o.x, o.z, 0);
       if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
       else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);

@@ -51,7 +51,8 @@ function layoutMetrics(R) {
   const x = R.x + (R.v ? 0 : 4), y = R.y + (R.v ? 4 : 0), W = R.w - (R.v ? 0 : 4), H = R.h - (R.v ? 4 : 0);
   const mode = R.v ? (W < 230 ? 'narrow' : 'card') : 'wide';
   const narrow = mode === 'narrow', wide = mode === 'wide';
-  const capH = narrow ? 32 : 24;
+  // the narrator's box takes two lines in any docked pane, so a choice's question or a Thai sentence is read whole instead of trailing off
+  const capH = narrow || R.v || W < 460 ? 32 : 24;
   return { x, y, W, H, mode, narrow, wide, capH };
 }
 
@@ -1311,12 +1312,13 @@ function drawCaptionStrip(ctx, M, e, cur) {
 
   const mm = mmss(e);
   ctx.fillStyle = PAL.ink;
-  ctx.font = `italic 600 ${narrow ? 10 : 11.5}px Georgia, "Leelawadee UI", "Segoe UI", serif`;
+  const two = capH >= 32;
+  ctx.font = `italic 600 ${two ? (W < 260 ? 10 : 10.5) : 11.5}px Georgia, "Leelawadee UI", "Segoe UI", serif`;
   ctx.textBaseline = 'middle';
   const tw = ctx.measureText(mm).width + 14;
   const fit = (str, room) => { let c = str; while (c.length > 4 && ctx.measureText(c).width > room) c = c.slice(0, -2); return c === str ? str : c.trimEnd() + '…'; };
 
-  if (narrow) {
+  if (two) {
     const lines = wrapLines(ctx, cap, W - 14);
     ctx.fillText(fit(lines[0] || cap, W - 14), x + 7, y + H - capH + 9);
     if (lines[1]) ctx.fillText(fit(lines[1], W - 14 - tw), x + 7, y + H - capH + 22);

@@ -392,7 +392,16 @@ body.v #arrangeBar { left: 50%; top: auto; bottom: calc(54px + var(--pane-b, 0px
   #arrangeBar { padding: 5px 6px; gap: 4px; font-size: 10px; }
   #arrangeBar .ab-sep { display: none; }
   #arrangeBar button { padding: 2px 6px; font-size: 10px; }
-  #arrangeBar .ab-hint { font-size: 9.5px; }
+  /* a narrow dock keeps the kingdom visible: the decor palette becomes one swipeable row and the hint moves to a tooltip */
+  #arrangeBar { max-height: 30vh; }
+  #arrangeBar .ab-row:nth-child(2) { overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; scrollbar-width: none; }
+  #arrangeBar .ab-row:nth-child(2)::-webkit-scrollbar { display: none; }
+  #arrangeBar .ab-row:nth-child(2) .ab-grp { flex-wrap: nowrap; justify-content: flex-start; }
+  #arrangeBar button { white-space: nowrap; }
+  #arrangeBar .ab-hint { display: none; }
+  #arrangeBar .ab-row:first-child > .ab-grp:nth-of-type(3) .ab-lbl { display: none; }
+  #arrangeBar .ab-row { gap: 3px 4px; }
+  #arrangeBar button { padding: 2px 5px; }
 }
 @media (max-height: 300px) and (min-width: 600px) {
   #arrangeBar { top: 38px; padding: 3px 8px; gap: 3px; font-size: 10.5px; }
