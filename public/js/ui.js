@@ -32,7 +32,8 @@ import {
   ROAD_STYLES, PLACEABLE_PROPS, MAX_PROPS, ensureLayout,
   isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
 } from './layout.js';
-import { FOCUS_SPOTS, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
+import { followRef, followNext, canFollow, followedNow, toggleTour, tourOn, holdTour, onTourChange } from './focus-follow.js';
+import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
 import { cam } from './cam.js';
 import {
   SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
@@ -224,6 +225,7 @@ function wire(el, map) {
 }
 let lastOpen = null;
 function reopen() { if (lastOpen) { const [x, y, h] = lastOpen; openFor(x, y, h); } }
+const followAct = () => `<button class="act" data-a="follow"><div><b>◎ ${tr('follow.card')}</b><span class="d">${tr('follow.card.d')}</span></div></button>`;
 const stat = (k, v) => `<div class="stat"><span>${tr(k)}</span><b>${v}</b></div>`;
 const sub = (s) => `<div class="sub">${s}</div>`;
 const projName = projTitle;
@@ -241,8 +243,8 @@ export function openFor(x, y, h) {
     const g = greet(ref), id = KEEPS[ref], era = GUESTS.find((e) => e.k === ref).era;
     openCard(x, y, `<h3>${tr('g.' + ref)}</h3>${sub(`<span class="era">${tr('era.' + era)}</span> ${g.visits > 1 ? tr('gc.visit', { n: g.visits }) : tr('gc.first')}`)}
       <p class="gline">“${g.line}”</p>${sub(tr(g.first ? 'gc.keep' : 'gc.kept', { k: tr('k.' + id) }))}
-      <div class="acts"><button class="act" data-a="locateKeep"><div><b>${tr('gc.locateKeep')}</b><span class="d">${tr('k.' + id)}</span></div></button></div>`,
-      (el) => wire(el, { locateKeep: () => { revealKeepsake(id); return false; } }));
+      <div class="acts"><button class="act" data-a="locateKeep"><div><b>${tr('gc.locateKeep')}</b><span class="d">${tr('k.' + id)}</span></div></button>${followAct()}</div>`,
+      (el) => wire(el, { locateKeep: () => { revealKeepsake(id); return false; }, follow: () => { startFollow('guest', null); return false; } }));
     if (g.first && almanacOpen && tab === 'guests') updateAlmanacLive();
     return;
   }
@@ -259,12 +261,13 @@ export function openFor(x, y, h) {
       openCard(x, y, `<h3>${esc(nameOf(v.ni))}</h3>${sub(esc(tr('hr.card.line', { job: tr('arch.' + v.job.arch), app: appLabel(v.job) })))}
         ${sub(esc(tr('arch.' + v.job.arch + '.d')))}
         ${g ? stat('hr.feeling', esc(tr('hr.mood.' + jobMood(g)))) + (live_ ? stat('hr.col.cpu', g.cpu + '%') + stat('hr.col.ram', Math.round(g.mem) + ' MB') : '') : ''}
-        <div class="acts"><button class="act" data-a="file"><div><b>${esc(tr('hr.card.open'))}</b><span class="d">${esc(live_ ? tr('hr.live') : tr('hr.sim'))}</span></div></button></div>`,
-        (el) => wire(el, { file: () => { closeCard(); hrSelect(v.job.key); showTab('hr'); if (!almanacOpen) toggleAlmanac(true); return false; } }));
+        <div class="acts"><button class="act" data-a="file"><div><b>${esc(tr('hr.card.open'))}</b><span class="d">${esc(live_ ? tr('hr.live') : tr('hr.sim'))}</span></div></button>${followAct()}</div>`,
+        (el) => wire(el, { file: () => { closeCard(); hrSelect(v.job.key); showTab('hr'); if (!almanacOpen) toggleAlmanac(true); return false; }, follow: () => { startFollow(k, v); return false; } }));
       return;
     }
     const role = v.elder ? 'elder' : v.child ? 'child' : v.role;
-    openCard(x, y, `<h3>${nameOf(v.ni)}</h3>${sub(tr('role.' + role))}`);
+    openCard(x, y, `<h3>${nameOf(v.ni)}</h3>${sub(tr('role.' + role))}<div class="acts">${followAct()}</div>`,
+      (el) => wire(el, { follow: () => { startFollow(k, v); return false; } }));
     return;
   }
   if (k === 'tower') {
@@ -1258,30 +1261,84 @@ export function toggleArrangeUI(force) {
 }
 
 // ------------------------------------------------------------------ Point-Focus inspection bar
+function syncFocusChip(on) {
+  const chip = $('focusChip');
+  if (!chip) return;
+  const sg = currentSuggestion();
+  chip.hidden = !sg || on;      // while looking closely the offer lives inside the bar instead
+  if (chip.hidden) return;
+  chip.innerHTML = `<span class="fc-star">✦</span><span class="fc-txt"><b>${esc(sg.label)}</b>${sg.sub ? `<small>${esc(sg.sub)}</small>` : ''}</span>
+    <button data-fc="go" title="${esc(tr('focus.look.tip'))}">${tr('focus.look')}</button><button data-fc="no" class="fc-no" aria-label="${esc(tr('focus.later'))}" title="${esc(tr('focus.later'))}">×</button>`;
+  if (!chip._bound) {
+    chip._bound = true;
+    chip.addEventListener('pointerdown', (e) => e.stopPropagation());
+    chip.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-fc]');
+      if (!b) return;
+      if (b.dataset.fc === 'go') { closeCard(); if (isArranging()) { setArranging(false); syncArrangeUI(); } acceptSuggestion(); }
+      else dismissSuggestion();
+      syncFocusUI();
+    });
+  }
+}
+
+// The place is framed in whatever the HUD and the focus bar leave free, so nothing important hides behind a control.
+function measureFocusInsets() {
+  const cvEl = $('cv'), bar = $('focusBar');
+  if (!cvEl || !isFocused() || !bar || bar.hidden) { setFocusInsets(0, 0); return; }
+  const c = cvEl.getBoundingClientRect(), hud = $('hud')?.getBoundingClientRect(), r = bar.getBoundingClientRect();
+  let top = hud ? Math.max(0, hud.bottom - c.top) : 0, bottom = 0;
+  if (r.top > c.top + c.height * 0.5) bottom = Math.max(0, c.bottom - r.top);
+  else top = Math.max(top, r.bottom - c.top);
+  setFocusInsets(top + 3, bottom + 3);
+}
+addEventListener('resize', () => { if (isFocused()) measureFocusInsets(); });
+
 export function syncFocusUI() {
   const on = isFocused();
   const id = activeFocusId();
+  document.body.classList.toggle('focusing', on);
   const btn = $('focusBtn');
   if (btn) {
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', on);
   }
+  syncFocusChip(on);
   const bar = $('focusBar');
   if (!bar) return;
   bar.hidden = !on;
-  if (!on) return;
+  if (!on) { setFocusInsets(0, 0); return; }
   const custom = activeCustomFocus();
-  const sp = FOCUS_SPOTS.find((s) => s.id === id) || FOCUS_SPOTS[0];
-  const pills = FOCUS_SPOTS.map((s) => `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}">${tr(s.labelKey)}</button>`).join('');
+  const list = spotsNow();
+  const sp = list.find((s) => s.id === id) || list[0] || FOCUS_SPOTS[0];
+  const pills = list.map((s) => `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}">${esc(spotLabel(s))}</button>`).join('');
   const customPill = custom ? `<span class="fb-custom">✦ ${esc(custom.label)}</span>` : '';
-  const desc = custom ? custom.desc : tr(sp.descKey);
+  const desc = custom ? (typeof custom.desc === 'function' ? custom.desc() : custom.desc) : spotDesc(sp);
+  const nTot = custom ? 0 : totalIn(sp.id), nHave = nTot ? foundIn(sp.id) : 0;
+  const notes = nTot ? `<span class="fb-notes${placeComplete(sp.id) ? ' done' : ''}" title="${esc(tr('focus.notes.tip'))}">✦ ${esc(tr('focus.notes', { a: nHave, b: nTot }))}</span>` : '';
+  const sg = currentSuggestion();
+  const sgBtn = sg ? `<button class="fb-sug" data-foc="sug" title="${esc(sg.sub || '')}">✦ ${esc(sg.label)}</button>` : '';
+  const folBtn = canFollow() ? `<button class="fb-tool" data-foc="follow" title="${esc(tr('follow.tip'))}">◎ ${esc(tr(followedNow() ? 'follow.next' : 'follow.btn'))}</button>` : '';
+  const tourBtn = `<button class="fb-tool${tourOn() ? ' on' : ''}" data-foc="tour" aria-pressed="${tourOn()}" title="${esc(tr('tour.tip'))}">${tourOn() ? '❚❚' : '▶'} ${esc(tr(tourOn() ? 'tour.stop' : 'tour.btn'))}</button>`;
+  const prevScroll = bar.querySelector('.fb-pills')?.scrollLeft || 0;
   bar.innerHTML = `<div class="fb-row">
       <button data-foc="prev" title="${esc(tr('focus.prev'))}">◀</button>
-      ${customPill}${pills}
+      ${customPill}<div class="fb-pills">${pills}</div>
       <button data-foc="next" title="${esc(tr('focus.next'))}">▶</button>
       <button class="fb-close" data-foc="close">${tr('focus.close')}</button>
     </div>
-    <div class="fb-desc">${esc(desc)}</div>`;
+    <div class="fb-desc">${esc(desc)}</div>
+    <div class="fb-meta">${notes}${sgBtn}${folBtn}${tourBtn}</div>`;
+  bar.title = desc;
+  const row = bar.querySelector('.fb-pills'), cur = row?.querySelector('.on');
+  if (row) {
+    row.scrollLeft = prevScroll;
+    if (cur) {   // keep the current place centred in the row, gently
+      const want = cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2;
+      row.scrollTo({ left: Math.max(0, want), behavior: prevScroll ? 'smooth' : 'auto' });
+    }
+  }
+  measureFocusInsets();
   if (!bar._bound) {
     bar._bound = true;
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1289,14 +1346,41 @@ export function syncFocusUI() {
       const b = e.target.closest('[data-foc]');
       if (!b) return;
       const val = b.dataset.foc;
+      if (val !== 'tour' && val !== 'close') holdTour(16);   // the player is steering: the tour waits
       if (val === 'close') setFocusSpot(null);
+      else if (val === 'tour') toggleTourUI();
+      else if (val === 'follow') followNext();
       else if (val === 'prev') cycleFocusSpot(-1);
       else if (val === 'next') cycleFocusSpot(1);
+      else if (val === 'sug') acceptSuggestion();
       else if (val.startsWith('spot:')) setFocusSpot(val.slice(5));
       syncFocusUI();
     });
   }
 }
+// places, notes and offers change on their own (a visitor arrives, a note is found, a wonder is built)
+onFocusChange(() => syncFocusUI());
+onFocusDesc((d) => { const bar = $('focusBar'), el = bar?.querySelector('.fb-desc'); if (el) el.textContent = d; if (bar) bar.title = d; });
+
+// following a resident or taking the tour begins in the same calm way as looking closer: card and arranging step aside
+function calmForFocus() {
+  closeCard();
+  if (isArranging()) { setArranging(false); syncArrangeUI(); }
+}
+export function startFollow(kind, ref) {
+  calmForFocus();
+  const ok = followRef(kind, ref);
+  syncFocusUI();
+  return ok;
+}
+export function toggleTourUI() {
+  if (!tourOn()) calmForFocus();
+  toggleTour();
+  syncFocusUI();
+}
+// the tour keeps still while a panel is open, something is being arranged or a card is up
+export const tourBusy = () => almanacOpen || isArranging() || !!card;
+onTourChange(() => syncFocusUI());
 
 export function toggleFocusUI(arg) {
   if (typeof arg === 'string') setFocusSpot(arg);

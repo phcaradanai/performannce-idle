@@ -1,5 +1,6 @@
 // Living Adventure RPG simulation engine & persistent cross-expedition memory.
 // Cleanly decoupled from render.js / world.js circular imports via bindAdvWorld().
+import { suggestFocus } from './focus.js';
 import { clamp, mulberry, PAL, retune } from './util.js';
 import { t as tr } from './i18n.js';
 import './adventure-text.js';
@@ -589,6 +590,7 @@ export function completeJourney(exp) {
   const A = ensureAdv();
   if (!exp || !A) return null;
   hydrateLegacyExp();
+  suggestFocus({ id: 'journey', spot: 'gate', label: tr('focus.sg.journey'), sub: tr('focus.sg.journey.sub'), pri: 2 });
   const destId = DESTS[exp.dest] ? exp.dest : 'crown';
   const def = DESTS[destId];
   const discId = exp.discoveryId || def.discoveries[0];

@@ -25,9 +25,12 @@ import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wond
 import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
-import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug } from './focus.js';
+import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
+import './focus-places.js';
+import { bindFollowWorld, updateTour, holdTour, followDebug } from './focus-follow.js';
+import { updateSocial } from './social.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
-import { startInsight, loadLedger, saveLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
+import { startInsight, loadLedger, saveLedger, setHeraldHook, setNoteHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
 import { tickAtmos } from './atmos.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
@@ -326,6 +329,7 @@ addEventListener('pointerup', (ev) => {
   const d = drag; drag = null;
   if (!d || d.moved || ev.target !== cv || isArranging()) return;
   const [x, y] = localXY(ev);
+  holdTour(14);   // tapping anything while the tour runs means: stay a while
   UI.clickWorld(ev.clientX, ev.clientY, sceneHit(x, y));
 });
 document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target) && !ev.target.closest('#almanac')) UI.closeCard(); });
@@ -363,11 +367,14 @@ addEventListener('keydown', (ev) => {
   }
   if (isFocused() && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
     ev.preventDefault();
+    holdTour(16);
     cycleFocusSpot(ev.key === 'ArrowRight' ? 1 : -1);
     UI.syncFocusUI();
     return;
   }
   if (ev.key === 'f' || ev.key === 'F') UI.toggleFocusUI();
+  if (ev.key === 't' || ev.key === 'T') UI.toggleTourUI();
+  if ((ev.key === 'n' || ev.key === 'N') && currentSuggestion()) { acceptSuggestion(); UI.syncFocusUI(); }
   if (ev.key === 'm' || ev.key === 'M') UI.toggleArrangeUI();
   if (ev.key === 'a' || ev.key === 'A') UI.toggleAlmanac();
   if (ev.key === 'l' || ev.key === 'L') UI.toggleLensUI();
@@ -383,6 +390,20 @@ W.init();
 bindFocusWorld({
   S: W.S, live: W.live, GATE_X: W.GATE_X, CORE_X: W.CORE_X, coreZ: W.coreZ,
   toast: W.toast, burst: W.burst, roadZ: W.roadZ, ensureFarm: pastureDebug.ensureFarm, animalName,
+  earn: W.earn, winter: () => W.season() === 3,
+});
+bindFollowWorld({ S: W.S });
+// notable moments offer a gentle "look here" chip; the camera never moves unless the player says yes
+setNoteHook((kind, a) => {
+  const sg = (id, spot, key, pri = 1) => suggestFocus({ id, spot, label: tr('focus.sg.' + key), sub: tr('focus.sg.' + key + '.sub'), pri });
+  if (kind === 'rift') sg('rift:' + a, 'rift', 'rift');
+  else if (kind === 'celeb') sg('celeb:' + a, 'plaza', 'celeb');
+  else if (kind === 'proj' && getFocusSpot('w:' + a)) sg('proj:' + a, 'w:' + a, 'proj', 2);
+  // a passing merchant or a deer: offered while they are actually there, and the offer follows them
+  else if (kind === 'seen' && (a === 'caravan' || a === 'deer') && lifeDebug.M[a]) {
+    const m = lifeDebug.M;
+    suggestFocus({ id: 'seen:' + a, label: tr('focus.sg.' + a), sub: tr('focus.sg.' + a + '.sub'), anchor: () => [m[a]?.x ?? 60, m[a]?.z ?? 1.2, 0.9], zoom: 2, subject: a === 'deer' ? 1.5 : 2, half: [3, 2], rise: 2, alive: () => !!m[a], ttl: 18 });
+  }
 });
 initGuests();
 startRoster();   // the village's working citizens come from the machine's apps
@@ -497,6 +518,8 @@ function tick() {
     updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
     fitKingdom(false);
     updateCam(dt);
+    updateSocial(dt);
+    updateTour(dt, UI.tourBusy());
     updateFocus(dt);
     ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
     setPaintLite(UI.settings.performanceMode === 'power');
@@ -543,7 +566,7 @@ window.CD = {
   W, tele, cam, setEdge, UI, app, life: lifeDebug,
   rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },
   guests: guestDebug, wonders: wonderDebug, works: worksDebug,
-  celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug,
+  celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug, follow: followDebug,
   revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
   pin(x) { cam.camX = x; },
 };

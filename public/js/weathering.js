@@ -3,6 +3,7 @@
 // and pile them on the grass, and now and then a gale or a thunderstorm crosses the kingdom.
 // All of it is drawn live from the real-time atmosphere clock (never saved, never touching the economy), so it
 // stays calm at any game speed, in both art modes and under every palette.
+import { screenSpace } from './focus.js';
 import { cam, P, Pc, onScreenX, ZMAX } from './cam.js';
 import { S, live, decor, roadZ, season, daylight } from './world.js';
 import { PAL, theme, alpha, clamp, lerp, mixHex, mulberry, TAU, smooth, rand, pick } from './util.js';
@@ -340,10 +341,12 @@ export function drawWindStreaks(ctx) {
   drawShedAir(ctx);
   if (w < 1.05) return;
   const k = clamp((w - 1.05) / 0.5), n = Math.round(14 * k), t = atm.t;
-  ctx.lineCap = 'round'; ctx.lineWidth = 1.2;
-  for (let i = 0; i < n; i++) {
-    const sp = 260 + (i % 4) * 90, len = 50 + (i % 5) * 26, x = (((i * 211.7 + t * sp) % (cam.W + 200)) + cam.W + 200) % (cam.W + 200) - 100, y = (i * 71.3 + Math.sin(t * 0.6 + i) * 18) % (cam.H * 0.78);
-    ctx.strokeStyle = alpha('#ffffff', 0.13 * k);
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - len * 0.5, y + 4 + Math.sin(i) * 4, x - len, y + 1); ctx.stroke();
-  }
+  screenSpace(ctx, () => {   // the gale blows across the lens, so it keeps its size in a close-up
+    ctx.lineCap = 'round'; ctx.lineWidth = 1.2;
+    for (let i = 0; i < n; i++) {
+      const sp = 260 + (i % 4) * 90, len = 50 + (i % 5) * 26, x = (((i * 211.7 + t * sp) % (cam.W + 200)) + cam.W + 200) % (cam.W + 200) - 100, y = (i * 71.3 + Math.sin(t * 0.6 + i) * 18) % (cam.H * 0.78);
+      ctx.strokeStyle = alpha('#ffffff', 0.13 * k);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - len * 0.5, y + 4 + Math.sin(i) * 4, x - len, y + 1); ctx.stroke();
+    }
+  });
 }

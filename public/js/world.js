@@ -218,6 +218,7 @@ export const S = {
   seen: {},
   showpieces: { owned: {}, recent: [], beacon: false, glassAt: 0, grand: {}, build: null },
   guests: {}, keepOff: {}, statues: [], letters: [], glass: {}, banner: {}, realm: '', // visitors, keepsakes, heraldry
+  notes: { found: {}, done: {}, seen: {} },       // field notes: small things found while looking closely at a place
   cosmetics: { owned: {}, eq: {} },             // atelier cosmetics & equipped selections
   proj: {}, build: null, pin: null,            // kingdom projects (levels), the one under construction, the player's pick
   exp: null, expN: 0, expDest: null, relics: {}, // expeditions and the relic collection
@@ -660,7 +661,7 @@ function moveToward(v, tx, tz, dt) {
   return false;
 }
 // walk via the road: villagers step onto the road, travel, then step off
-function pathTo(v, tx, tz) {
+export function pathTo(v, tx, tz) {
   v.path = [];
   if (Math.abs(tx - v.x) > 2.5) {
     v.path.push([v.x, roadZ(v.x) + (v.z > 0 ? 0.4 : -0.4)]);
@@ -1428,7 +1429,7 @@ export function save() {
     celeb: S.celeb, farm: S.farm, layout: S.layout, skyCharm: S.skyCharm,
     rifts: S.rifts, loc: S.loc, locs: S.locs, bestiary: S.bestiary, follow: S.follow,
     guests: S.guests, keepOff: S.keepOff, statues: S.statues, letters: S.letters, glass: S.glass, banner: S.banner, realm: S.realm,
-    showpieces: S.showpieces,
+    showpieces: S.showpieces, notes: S.notes,
     cosmetics: S.cosmetics,
   };
   const json = JSON.stringify(data);
@@ -1477,6 +1478,7 @@ export function load() {
   S.rifts = d.rifts || null; S.loc = d.loc || 'vale'; S.locs = d.locs || {}; S.bestiary = d.bestiary || {}; S.follow = d.follow ?? false;
   S.guests = d.guests || {}; S.keepOff = d.keepOff || {}; S.statues = d.statues || []; S.letters = d.letters || []; S.glass = d.glass || {}; S.banner = d.banner || {}; S.realm = d.realm || '';
   S.cosmetics = { owned: { ...d.cosmetics?.owned }, eq: { ...d.cosmetics?.eq }, sets: { ...d.cosmetics?.sets } };
+  S.notes = { found: { ...d.notes?.found }, done: { ...d.notes?.done }, seen: { ...d.notes?.seen } };
   bindSubsystems();
   refreshBonus();
   S.gate.hp = S.gate.max; S.core.hp = S.core.max;

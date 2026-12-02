@@ -292,6 +292,8 @@ function drawAccessory(g, a, u, hx, hy) {
   }
 }
 
+// animals that have noticed someone (runtime only, never saved): social.js sets the seconds left
+export const ALERT = new WeakMap();
 export function drawAnimal(g, a, u, t) {
   const sp = speciesDef(a.kind);
   const coat = sp.coats[(a.coat || 0) % sp.coats.length];
@@ -299,7 +301,7 @@ export function drawAnimal(g, a, u, t) {
   const walk = a.state === 'walk', hop = a.state === 'hop', sleep = a.state === 'sleep';
   const step = walk ? Math.sin(a.phase) : 0;
   const bob = hop ? Math.abs(Math.sin(t * 9)) * u * 0.24 : walk ? Math.abs(Math.cos(a.phase)) * u * 0.04 : 0;
-  const graze = !walk && !hop && !sleep && Math.sin(t * 1.6 + a.id) > 0.1 ? 0.14 * u : 0;
+  const graze = (ALERT.get(a) || 0) > 0 && !walk && !hop && !sleep ? -0.05 * u : !walk && !hop && !sleep && Math.sin(t * 1.6 + a.id) > 0.1 ? 0.14 * u : 0;
   const rim = Math.max(0.85, u * 0.045);
 
   g.save();

@@ -306,6 +306,36 @@ blooms along the path, and the expedition scenery is painted with lit ridges, co
 chimneys, layered forests, glowing crystal caves, snow peaks with a prayer-flag bridge, ember-lantern
 marches and more.
 
+## Looking closer (focus and field notes)
+
+Press **F** (or the magnifier) to look closely at one place: the pond, meadow, plaza, market, gate, castle, the mine, the
+Rift, and any grand work you have built. The camera eases over and fits the place into whatever the HUD and the focus bar
+leave free, in every dock and in the showcase, so nothing is cropped or hidden behind a control. **◀ ▶** (or the arrow
+keys) walk between places, **Esc** returns.
+
+Every place hides a few small things (a hare at dawn, an owl at night, a geode, a moon lotus). Tap what twinkles to write a
+**field note**. Each note is found once, pays a small gift, and finishing a place earns a thank-you purse. None of it is
+required, and some only appear at another time of day, so a second visit is worth it. Notes live in `S.notes` (old saves
+simply start empty).
+
+When something notable happens (a visitor arrives, an expedition returns, the Rift stirs, a celebration begins, a wonder
+is finished) a small **Look** chip appears. It never moves the camera by itself: press it (or **N**) to be shown, dismiss
+it, or ignore it and it fades. Places and critters are registered in `public/js/focus-places.js`; the camera, notes and
+suggestions are in `public/js/focus.js`.
+
+**Follow a resident.** The **Follow** button in the focus bar (or *Follow along* on a villager's, guard's or visitor's card)
+keeps the camera gently with one person or animal, wears a soft ring under them, says what they are doing, and hands the
+view back when they go indoors or leave. **Follow** again moves to the next resident nearby.
+
+**Tour.** **T** (or the *Tour* button) starts an optional, slow walk through the kingdom: a visitor if one is here, a
+celebration, a souvenir a visitor left, someone to walk beside, or a place that suits the hour. It pauses for a while
+whenever you tap, steer, open a card or panel, and ends when you return to the normal view. It is never on by itself.
+The follow and tour logic is in `public/js/focus-follow.js`.
+
+Residents notice each other (`public/js/social.js`): idle townsfolk turn toward a visitor for a few seconds, children run
+over to see, grazing animals lift their heads when someone walks by, neighbours who meet stop to chat, the pasture notices
+a pet, and a visitor's keepsake glows when they come back. It only nudges facing, pauses and bubbles that already exist.
+
 ## Long-term play
 
 Resources now build toward goals you can see. Everything runs on fixed clocks (never your PC's

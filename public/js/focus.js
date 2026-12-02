@@ -8,7 +8,7 @@ import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
 import './focus-text.js';
 
-let W = null; // bound { S, live, GATE_X, CORE_X, coreZ, toast, burst, roadZ, ensureFarm, animalName }
+let W = null; // bound { S, live, GATE_X, CORE_X, coreZ, toast, burst, roadZ, earn, winter, ensureFarm, animalName }
 export function bindFocusWorld(ctx) { W = ctx; }
 
 const POND_POS = { x: 5.2, z: -4.6, rx: 3.0, rz: 1.25 };
@@ -25,7 +25,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.pond',
     descKey: 'focus.pond.d',
     anchor: () => [POND_POS.x, POND_POS.z, 0.25],
-    zoom: { side: 2.35, top: 1.95, showcase: 2.2 },
+    zoom: { side: 2.35, top: 1.95, showcase: 2.2 }, half: [3.9, 1.9], rise: 1.4,
     ecosystem: 'pondLife',
   },
   {
@@ -33,7 +33,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.pasture',
     descKey: 'focus.pasture.d',
     anchor: () => [20.5, -3.9, 0.45],
-    zoom: { side: 2.15, top: 1.85, showcase: 2.05 },
+    zoom: { side: 2.15, top: 1.85, showcase: 2.05 }, half: [6.2, 2.4], rise: 1.6,
     ecosystem: 'meadowLife',
   },
   {
@@ -41,7 +41,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.plaza',
     descKey: 'focus.plaza.d',
     anchor: () => [22.8, -1.2, 0.85],
-    zoom: { side: 2.1, top: 1.85, showcase: 2.0 },
+    zoom: { side: 2.1, top: 1.85, showcase: 2.0 }, half: [4.6, 2.6], rise: 2.4,
     ecosystem: 'plazaLife',
   },
   {
@@ -49,7 +49,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.market',
     descKey: 'focus.market.d',
     anchor: () => [28.5, 1.4, 0.8],
-    zoom: { side: 2.1, top: 1.85, showcase: 2.0 },
+    zoom: { side: 2.1, top: 1.85, showcase: 2.0 }, half: [5.2, 2.6], rise: 2.4,
     ecosystem: 'marketLife',
   },
   {
@@ -57,7 +57,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.gate',
     descKey: 'focus.gate.d',
     anchor: () => [W?.GATE_X ?? 46.5, 0.0, 1.1],
-    zoom: { side: 2.1, top: 1.85, showcase: 2.0 },
+    zoom: { side: 2.1, top: 1.85, showcase: 2.0 }, half: [4.4, 2.6], rise: 3.4,
     ecosystem: 'gateLife',
   },
   {
@@ -65,7 +65,7 @@ export const FOCUS_SPOTS = [
     labelKey: 'focus.keep',
     descKey: 'focus.keep.d',
     anchor: () => [(W?.CORE_X ?? 4) + 1.4, W?.coreZ ? W.coreZ() : 0.6, 2.2],
-    zoom: { side: 2.05, top: 1.85, showcase: 2.0 },
+    zoom: { side: 2.05, top: 1.85, showcase: 2.0 }, half: [4.4, 2.8], rise: 3.6,
     ecosystem: 'keepLife',
   },
 ];
@@ -80,14 +80,28 @@ export function registerFocusSpot(def) {
 export function getFocusSpot(id) {
   return FOCUS_SPOTS.find((s) => s.id === id) || null;
 }
+const strOf = (v, key) => (typeof v === 'function' ? v() : v != null ? v : key ? tr(key) : '');
+export const spotLabel = (s) => strOf(s.label, s.labelKey);
+export const spotDesc = (s) => strOf(s.desc, s.descKey);
 
 // ------------------------------------------------------------------ state & smooth camera math
+const listeners = new Set();
+export function onFocusChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+const changed = () => { for (const fn of listeners) fn(); };
+const descListeners = new Set();
+// a followed resident's one-line description changes often; only that text is refreshed, never the whole bar
+export function onFocusDesc(fn) { descListeners.add(fn); return () => descListeners.delete(fn); }
+
 const F = {
   activeId: null,
   lastId: 'pond',
   custom: null,     // optional { id, x, z, y, anchor, label, desc, zoom } for keepsakes / transient jumps
   mix: 0,           // 0 = normal view, 1 = full focus
   zoom: 1,
+  insT: 0, insB: 0, // screen space taken by the focus bar / HUD: the subject is framed in what is left
+  zoomTo: 1,        // eased target so hopping between places glides instead of snapping
+  slow: false,      // the ambient tour pans lazily; a followed resident is tracked softly
+  dT: 0, dS: '',    // refresh clock for a followed subject's live description
   curX: 0,
   curY: 0,
   cx: 0,
@@ -99,6 +113,22 @@ const F = {
   butterBurst: 0,
 };
 
+// The UI tells us how much of the pane its bars cover so the place is centred in the free part, never behind a control.
+export function setFocusInsets(top, bottom) {
+  F.insT = Math.max(0, Math.round(top || 0)); F.insB = Math.max(0, Math.round(bottom || 0));
+}
+function frame() {   // { cy: where the subject sits on screen, h: usable height }
+  let t = F.insT, b = F.insB;
+  const cap = cam.H * 0.5;
+  if (t + b > cap) { const k = cap / (t + b); t *= k; b *= k; }
+  return { cy: t + (cam.H - t - b) / 2, h: cam.H - t - b };
+}
+
+// the tour (focus-tour.js) asks for a slower, more cinematic glide; and may take over when a followed subject leaves
+export function setSlowCam(on) { F.slow = !!on; }
+let followEndHook = null;
+export function setFollowEndHook(fn) { followEndHook = fn; }
+
 export function isFocused() { return !!F.activeId; }
 export function activeFocusId() { return F.activeId; }
 export function activeCustomFocus() { return F.activeId === '__custom__' ? F.custom : null; }
@@ -108,7 +138,9 @@ function activeTarget() {
     return {
       id: '__custom__',
       anchor: F.custom.anchor || (() => [F.custom.x, F.custom.z, F.custom.y || 0.6]),
-      zoom: F.custom.zoom,
+      zoom: F.custom.zoom, subject: F.custom.subject,
+      half: F.custom.half || [2.6, 1.8],
+      rise: F.custom.rise ?? 2.0,
       ecosystem: null,
     };
   }
@@ -122,12 +154,14 @@ export function focusWorldX() {
 
 export function setFocusSpot(id) {
   if (!id) {
+    const was = F.activeId;
     F.activeId = null;
     F.custom = null;
+    if (was) changed();
     return false;
   }
   const sp = getFocusSpot(id);
-  if (!sp) return false;
+  if (!sp || (sp.when && !sp.when())) return false;
   F.custom = null;
   F.activeId = sp.id;
   F.lastId = sp.id;
@@ -137,6 +171,8 @@ export function setFocusSpot(id) {
     F.curX = p[0]; F.curY = p[1];
     F.inited = true;
   }
+  seeSpot(sp.id);
+  changed();
   return true;
 }
 
@@ -151,6 +187,7 @@ export function focusWorldTarget(target) {
     F.curX = p[0]; F.curY = p[1];
     F.inited = true;
   }
+  changed();
   return true;
 }
 
@@ -159,19 +196,32 @@ export function toggleFocusSpot(id) {
   return setFocusSpot(id || F.lastId || 'pond');
 }
 
+// the places that exist in this kingdom right now (a built wonder or a rift appears here once it is real)
+export const spotsNow = () => FOCUS_SPOTS.filter((s) => !s.when || s.when());
 export function cycleFocusSpot(step = 1) {
-  if (F.activeId === '__custom__') return setFocusSpot(FOCUS_SPOTS[step >= 0 ? 0 : FOCUS_SPOTS.length - 1].id);
-  const curIdx = FOCUS_SPOTS.findIndex((s) => s.id === (F.activeId || F.lastId));
-  const nextIdx = ((curIdx < 0 ? 0 : curIdx) + step + FOCUS_SPOTS.length) % FOCUS_SPOTS.length;
-  return setFocusSpot(FOCUS_SPOTS[nextIdx].id);
+  const list = spotsNow();
+  if (!list.length) return false;
+  if (F.activeId === '__custom__') return setFocusSpot(list[step >= 0 ? 0 : list.length - 1].id);
+  const curIdx = list.findIndex((s) => s.id === (F.activeId || F.lastId));
+  const nextIdx = ((curIdx < 0 ? 0 : curIdx) + step + list.length) % list.length;
+  return setFocusSpot(list[nextIdx].id);
 }
 
+// How close to look: the preferred zoom, shrunk until the whole place (its width and its height) sits inside the pane,
+// or grown a little in a very small pane so a place is not a speck. Never crops what the place is.
 function targetZoomFor(sp) {
   if (!sp) return 1;
+  // a resident being followed: frame them at a comfortable size (about a third of the free height), however small the pane
+  if (sp.subject) return clamp(Math.min(frame().h * 0.34, 135) / (sp.subject * cam.ks), 1.6, 3.1);
   const key = cam.view === 'top' ? 'top' : cam.showcase ? 'showcase' : 'side';
-  const base = typeof sp.zoom === 'number' ? sp.zoom : (sp.zoom?.[key] || 2.05);
+  let base = typeof sp.zoom === 'number' ? sp.zoom : (sp.zoom?.[key] || 2.05);
   const minDim = Math.min(cam.W, cam.H);
-  return clamp(base * (minDim < 170 ? 0.88 : 1), 1.45, 2.5);
+  if (minDim < 170) base *= 0.88;
+  const [hx, hz] = sp.half || [3.5, 2.2], rise = sp.rise ?? 2.4, top = cam.view === 'top';
+  const wNeed = top ? 2 * hz * cam.kz : 2 * hx * cam.k;
+  const hNeed = top ? 2 * hx * cam.k + rise * cam.ks * 0.8 : 2 * hz * cam.k * cam.depthF + (rise + 0.8) * cam.ks;
+  const fit = Math.min((cam.W * 0.88) / Math.max(8, wNeed), (frame().h * 0.9) / Math.max(8, hNeed));
+  return clamp(Math.min(fit, base * 1.35), 1.35, 3.1);
 }
 
 export function updateFocus(dt) {
@@ -187,47 +237,74 @@ export function updateFocus(dt) {
     if (F.ripples[i].t >= F.ripples[i].life) F.ripples.splice(i, 1);
   }
 
-  const sp = activeTarget();
-  const tZoom = F.activeId ? targetZoomFor(sp) : 1;
-  const eMix = smooth(clamp(F.mix));
-  F.zoom = F.mix <= 0.001 ? 1 : lerp(1, tZoom, eMix);
-
-  if (sp && F.mix > 0.001) {
-    const [wx, wz, wy] = sp.anchor();
-    const p = Pc(wx, wz, wy);
-    if (!F.inited) { F.curX = p[0]; F.curY = p[1]; F.inited = true; }
-    else {
-      const k = 1 - Math.exp(-dt * 7.5);
-      F.curX = lerp(F.curX, p[0], k);
-      F.curY = lerp(F.curY, p[1], k);
-    }
-    const halfW = cam.W / (2 * F.zoom);
-    const halfH = cam.H / (2 * F.zoom);
-    F.cx = clamp(F.curX, halfW, cam.W - halfW);
-    F.cy = clamp(F.curY, halfH, cam.H - halfH);
-  } else {
-    F.cx = cam.W / 2;
-    F.cy = cam.H / 2;
-    F.inited = false;
+  if (SUG.cur) {
+    SUG.cur.t += dt;
+    if (SUG.cur.t > SUG.cur.ttl || (SUG.cur.alive && !SUG.cur.alive())) { SUG.cur = null; changed(); }
   }
+  const sp = activeTarget();
+  // a followed subject that has left (a visitor walking off) hands the camera back by itself
+  if (F.activeId === '__custom__' && F.custom?.alive && !F.custom.alive()) { if (!(followEndHook && followEndHook())) setFocusSpot(null); }
+  // what a followed resident is doing is worded live, so the bar keeps up without anyone asking
+  if (F.activeId === '__custom__' && typeof F.custom?.desc === 'function') {
+    F.dT -= dt;
+    if (F.dT <= 0) { F.dT = 1.2; const d = F.custom.desc(); if (d !== F.dS) { F.dS = d; for (const fn of descListeners) fn(d); } }
+  }
+  F.zoomTo = F.activeId ? targetZoomFor(sp) : 1;
+  F.zoom = lerp(F.zoom, F.zoomTo, 1 - Math.exp(-dt * (F.slow ? 2.6 : 5.2)));
+  if (Math.abs(F.zoom - F.zoomTo) < 0.003) F.zoom = F.zoomTo;
+
+  if (F.activeId && sp) {
+    // the camera follows its subject gently; letting go leaves it where it was while the zoom eases back out
+    const a = sp.anchor();
+    if (a) {
+      const p = Pc(a[0], a[1], a[2]);
+      if (!F.inited) { F.curX = p[0]; F.curY = p[1]; F.inited = true; }
+      else {
+        const k = 1 - Math.exp(-dt * (F.slow ? 2.8 : F.activeId === '__custom__' && F.custom?.ring ? 4.4 : 6.5));
+        let dx = (p[0] - F.curX) * k, dy = (p[1] - F.curY) * k;
+        // a long move (pond to rift) glides at a calm speed instead of whipping across the scene; the tour is the slowest
+        const cap = (F.slow ? 0.2 : 1.1) * cam.W * dt, m = Math.hypot(dx, dy);
+        if (m > cap) { dx *= cap / m; dy *= cap / m; }
+        F.curX += dx; F.curY += dy;
+      }
+    }
+  }
+  if (F.zoom <= 1.001 && !F.activeId) { F.zoom = 1; F.cx = cam.W / 2; F.cy = cam.H / 2; F.sy = cam.H / 2; F.inited = false; return; }
+  const fr = frame(), halfW = cam.W / (2 * F.zoom);
+  // the view never leaves the painted scene: above the subject there are fr.cy/zoom pixels, below there are (H - fr.cy)/zoom
+  F.cx = clamp(F.curX, halfW, cam.W - halfW);
+  F.cy = clamp(F.curY, fr.cy / F.zoom, cam.H - (cam.H - fr.cy) / F.zoom);
+  F.sy = fr.cy;
 }
 
 export function applyFocusTransform(ctx) {
   if (F.zoom <= 1.001) return false;
-  ctx.translate(cam.W / 2, cam.H / 2);
+  ctx.translate(cam.W / 2, F.sy ?? cam.H / 2);
   ctx.scale(F.zoom, F.zoom);
   ctx.translate(-F.cx, -F.cy);
   return true;
 }
 
+// How much the close-up magnifies (1 when not looking closely). Small fixed-pixel effects use it to stay small.
+export const zoomK = () => (F.zoom > 1.001 ? F.zoom : 1);
+// Weather and drifting petals belong to the air in front of the lens, not to the scenery: draw them at their normal size
+// across the whole pane instead of blown up (a snowflake should never become a white blob in a close-up).
+export function screenSpace(ctx, fn) {
+  if (F.zoom <= 1.001) { fn(); return; }
+  ctx.save();
+  ctx.translate(F.cx, F.cy); ctx.scale(1 / F.zoom, 1 / F.zoom); ctx.translate(-cam.W / 2, -(F.sy ?? cam.H / 2));
+  fn();
+  ctx.restore();
+}
+
 export function screenToScene(sx, sy) {
   if (F.zoom <= 1.001) return [sx, sy];
-  return [F.cx + (sx - cam.W / 2) / F.zoom, F.cy + (sy - cam.H / 2) / F.zoom];
+  return [F.cx + (sx - cam.W / 2) / F.zoom, F.cy + (sy - (F.sy ?? cam.H / 2)) / F.zoom];
 }
 
 export function sceneToScreen(sx, sy) {
   if (F.zoom <= 1.001) return [sx, sy];
-  return [cam.W / 2 + (sx - F.cx) * F.zoom, cam.H / 2 + (sy - F.cy) * F.zoom];
+  return [cam.W / 2 + (sx - F.cx) * F.zoom, (F.sy ?? cam.H / 2) + (sy - F.cy) * F.zoom];
 }
 
 // ------------------------------------------------------------------ local ecosystems
@@ -519,6 +596,20 @@ export function drawFocusEcosystem(ctx, layer, t, night) {
     else if (layer === 'surface') eco.drawSurface?.(ctx, t, night, mix);
     else if (layer === 'air') eco.drawAir?.(ctx, t, night, mix);
   }
+  if (layer === 'air' && F.activeId) { drawCritters(ctx, t, night, F.mix); drawFollowRing(ctx, t); }
+}
+
+// a followed resident wears a soft ring on the ground, so it stays easy to pick out in a crowd
+function drawFollowRing(ctx, t) {
+  const c = F.activeId === '__custom__' ? F.custom : null;
+  if (!c?.ring || F.mix < 0.3) return;
+  const a = (c.anchor || (() => [c.x, c.z, 0]))();
+  const q = Pc(a[0], a[1], 0), s = cam.ks, top = cam.view === 'top';
+  const r = s * 0.5 * (1 + Math.sin(t * 2.2) * 0.05);
+  ctx.save();
+  ctx.strokeStyle = alpha(PAL.cream, 0.5 * clamp(F.mix)); ctx.lineWidth = Math.max(1, s * 0.05);
+  ctx.beginPath(); ctx.ellipse(q[0], q[1], r, r * (top ? 0.65 : 0.34), 0, 0, TAU); ctx.stroke();
+  ctx.restore();
 }
 
 export function drawFocusOverlay(ctx, t) {
@@ -557,7 +648,20 @@ export function hitTestFocus(sx, sy) {
 
 export function interactFocus(hit) {
   if (!hit || hit.kind !== 'focusEco') return false;
+  if (hit.ref.startsWith('crit:')) {
+    const c = critterHit(hit.ref.slice(5));
+    if (!c) return false;
+    reactCritter(c.id);
+    const tt = performance.now() / 1000;
+    const pos = c.pos(tt, { t: tt, night: 0, day: W?.S?.day ?? 0.5 }, stOf(c.id)) || [0, 0, 0];
+    const first = discover(c.id, pos);
+    if (!first) W?.toast?.(tr('note.' + c.id + '.again'), 'moment');
+    c.onTap?.(pos, first);
+    sfx('pop');
+    return true;
+  }
   if (hit.ref === 'pond:frog') {
+    discover('pond.frog', [POND_POS.x - 1.62, POND_POS.z + 0.28, 0.4]);
     F.frogHop = 0.55;
     F.ripples.push({ x: POND_POS.x - 1.62, z: POND_POS.z + 0.28, t: 0, life: 1.4, maxR: 1.25 });
     W?.burst?.(POND_POS.x - 1.62, POND_POS.z + 0.28, 0.6, 8, 'spark', PAL.sage);
@@ -566,6 +670,7 @@ export function interactFocus(hit) {
     return true;
   }
   if (hit.ref === 'pasture:butterfly') {
+    discover('meadow.butterfly', [18.6, -3.8, 1.0]);
     F.butterBurst = 1.3;
     W?.burst?.(18.6, -3.8, 1.0, 9, 'spark', PAL.gold);
     W?.toast?.(tr('focus.pasture.flutter'), 'moment');
@@ -574,6 +679,111 @@ export function interactFocus(hit) {
   }
   return false;
 }
+
+
+// ------------------------------------------------------------------ field notes (quiet discoveries worth a second look)
+// Every place hides a few small things. They are never required and never run out of patience: each is found once,
+// pays a tiny gift once, and finishing a place adds a lasting touch to it. Saved as S.notes (derived defaults, old saves fine).
+const DISCOVERIES = [];   // { id, spot }
+export function registerDiscovery(spot, id) { if (!DISCOVERIES.some((d) => d.id === id)) DISCOVERIES.push({ id, spot }); }
+export function notesState() {
+  const S = W?.S;
+  if (!S) return { found: {}, done: {}, seen: {} };
+  const n = (S.notes ||= {});
+  n.found ||= {}; n.done ||= {}; n.seen ||= {};
+  return n;
+}
+export const foundIn = (spot) => DISCOVERIES.filter((d) => d.spot === spot && notesState().found[d.id]).length;
+export const totalIn = (spot) => DISCOVERIES.filter((d) => d.spot === spot).length;
+export const isFound = (id) => !!notesState().found[id];
+export const placeComplete = (spot) => !!notesState().done[spot];
+function seeSpot(id) { const n = notesState(); n.seen[id] = (n.seen[id] || 0) + 1; }
+export function discover(id, at) {
+  const d = DISCOVERIES.find((x) => x.id === id);
+  const n = notesState();
+  if (!d || n.found[id]) return false;
+  n.found[id] = Date.now();
+  W?.toast?.(tr('focus.found', { name: tr('note.' + id), a: foundIn(d.spot), b: totalIn(d.spot) }), 'moment', tr('note.' + id + '.d'));
+  if (at) { W?.burst?.(at[0], at[1], at[2] ?? 0.8, 10, 'spark', PAL.gold); W?.earn?.('gold', 12, at[0], at[1], (at[2] ?? 0.8) + 0.8); }
+  if (foundIn(d.spot) >= totalIn(d.spot) && !n.done[d.spot]) {
+    n.done[d.spot] = Date.now();
+    setTimeout(() => {
+      W?.toast?.(tr('focus.complete', { place: tr('focus.' + d.spot) }), 'elite', tr('focus.complete.sub'));
+      W?.earn?.('gold', 90, at?.[0] ?? 20, at?.[1] ?? 0, 2);
+      sfx('build');
+    }, 1800);
+  }
+  sfx('coin');
+  changed();
+  return true;
+}
+
+// ------------------------------------------------------------------ "look here": gentle suggestions
+// Something notable happens (a visitor arrives, an expedition returns, a rift opens): a small chip offers to show it.
+// It never moves the camera by itself; it fades after a while; accepting it eases the view over and hands it back when done.
+const SUG = { cur: null };
+export function suggestFocus(sg) {
+  if (!sg?.id || !W) return;
+  if (SUG.cur && SUG.cur.id === sg.id) return;
+  if (F.activeId === '__custom__' && F.custom?.id === 'sug:' + sg.id) return;
+  if (SUG.cur && (SUG.cur.pri || 1) > (sg.pri || 1) && SUG.cur.t < SUG.cur.ttl - 4) return;
+  SUG.cur = { pri: 1, ttl: 24, ...sg, t: 0 };
+  changed();
+}
+export const currentSuggestion = () => SUG.cur;
+export function dismissSuggestion() { if (SUG.cur) { SUG.cur = null; changed(); } }
+export function acceptSuggestion() {
+  const sg = SUG.cur;
+  if (!sg) return false;
+  SUG.cur = null;
+  const spot = sg.spot && getFocusSpot(sg.spot);
+  if (spot && !(spot.when && !spot.when())) setFocusSpot(sg.spot);
+  else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, label: sg.label, desc: sg.sub || '', zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject });
+  else { changed(); return false; }
+  return true;
+}
+
+// ------------------------------------------------------------------ critters: small things that live at a place
+// Registered per place, drawn only while that place is in focus, each findable once.
+const CRITTERS = new Map();
+export function registerCritters(spot, defs) { CRITTERS.set(spot, defs); for (const d of defs) registerDiscovery(spot, d.id); }
+export const focusMix = () => F.mix;
+export const focusZoom = () => F.zoom;
+export function critterHit(id) { return CRITTERS.get(F.activeId)?.find((c) => c.id === id) || null; }
+const CST = new Map();   // per-critter animation state
+const stOf = (id) => CST.get(id) || (CST.set(id, { react: 0 }), CST.get(id));
+function drawCritters(ctx, t, night, mix) {
+  const list = CRITTERS.get(F.activeId);
+  if (!list || mix < 0.25) return;
+  const s = cam.ks, top = cam.view === 'top';
+  const env = { t, night, day: W?.S?.day ?? 0.5, winter: !!W?.winter?.(), top };
+  for (const c of list) {
+    if (c.when && !c.when(env)) continue;
+    const st = stOf(c.id);
+    if (st.react > 0) st.react = Math.max(0, st.react - 1 / 60);
+    const pos = c.pos(t, env, st);
+    if (!pos) continue;
+    const q = Pc(pos[0], pos[1], pos[2] || 0);
+    const u = s * (c.size || 1) * (top ? 0.9 : 1) * 1.7;   // small things, but readable at a glance in a thin strip
+    ctx.save();
+    ctx.globalAlpha = clamp(mix);
+    ctx.translate(q[0], q[1]);
+    c.draw(ctx, u, t, st, env);
+    ctx.restore();
+    if (!isFound(c.id) && mix > 0.5) {
+      // a faint twinkle where something has not been noticed yet: a nudge to look, never a marker or a tutorial
+      const tw = 0.5 + 0.5 * Math.sin(t * 2.6 + c.id.length * 1.7);
+      const r = Math.max(1.2, s * 0.06) * (0.7 + tw * 0.6), tx = q[0], ty = q[1] - u * 0.5;
+      ctx.save(); ctx.globalAlpha = clamp(mix) * (0.25 + tw * 0.5); ctx.fillStyle = PAL.cream;
+      ctx.beginPath(); ctx.moveTo(tx, ty - r * 2); ctx.lineTo(tx + r * 0.5, ty - r * 0.5); ctx.lineTo(tx + r * 2, ty); ctx.lineTo(tx + r * 0.5, ty + r * 0.5);
+      ctx.lineTo(tx, ty + r * 2); ctx.lineTo(tx - r * 0.5, ty + r * 0.5); ctx.lineTo(tx - r * 2, ty); ctx.lineTo(tx - r * 0.5, ty - r * 0.5); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    if (mix > 0.45) addEcoHit(q[0], q[1] - u * 0.15, Math.max(11, u * (c.hit || 0.55)), 'focusEco', 'crit:' + c.id, tr('note.' + c.id));
+  }
+}
+export function reactCritter(id) { stOf(id).react = 1.2; }
+
+registerDiscovery('pond', 'pond.frog'); registerDiscovery('pasture', 'meadow.butterfly');
 
 export const focusDebug = {
   FOCUS_SPOTS,
@@ -584,4 +794,7 @@ export const focusDebug = {
   set: setFocusSpot,
   toggle: toggleFocusSpot,
   cycle: cycleFocusSpot,
+  suggest: suggestFocus,
+  notes: notesState,
+  hits: () => F.hits.map((h) => ({ ref: h.ref, x: Math.round((h.x0 + h.x1) / 2), y: Math.round((h.y0 + h.y1) / 2) })),
 };

@@ -98,6 +98,15 @@ The camera looks downhill from a grassy shoulder. The pond and fields open out b
 paler ridges. The vertical docks turn to look along the valley, with the castle nearest the viewer. The showcase
 frames the whole kingdom, and point focus still gives close views of individual places.
 
+Focus view: critters are drawn small and soft in the focus layer only (about 1.7 × the local `ks`), tinted from `PAL`,
+never brighter than the sprites around them. An unfound one carries a faint cream twinkle, never an icon or arrow. Frame a
+place by giving it `half` (world half-extent) and `rise` (height) so the zoom fits the free part of the pane; check it at
+800×260, 360×800 and about 285 px wide.
+In a close-up, anything that belongs to the air in front of the lens (rain, snow, drifting petals, wind streaks) is drawn
+through `screenSpace()` so it keeps its normal size; small fixed-pixel dots in the scene divide by `zoomK()`. A flake must
+never become a white blob at 3× zoom. A followed resident is framed by `subject` (their height in world units), and wears a
+thin cream ring on the ground, nothing more.
+
 Cameos, visitors, wonders and Easter eggs use the same projected trail through the nearby turf. Place travelers
 on `foregroundY()`, including beyond the screen edges. The crest in `event-land.js` hides the foot of the slope and
 occludes valley glow. Small exposed patches and close grasses show where the land falls away.

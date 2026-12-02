@@ -31,7 +31,7 @@ import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
 import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout } from './layout.js';
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
-import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen } from './focus.js';
+import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -404,10 +404,13 @@ function bakeDecor(ctx, layer) {
 function drawCompanionLayer(ctx, t, night) {
   const comp = equipped('companion');
   if (comp === 'none' || cam.showcase && cam.view !== 'side') return;
-  const cp = companionPose(comp, t);
+  let cp = companionPose(comp, t);
   if (!cp || !onScreenX(cp.x, 3)) return;
   const cz = cp.pond ? POND.z + Math.sin(t * 0.4) * 0.4 : roadZ(cp.x) - 4.6;
   const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * 1.5 * (cam.view === 'top' ? 0.8 : 1);
+  // resting, it turns to look at a visitor nearby
+  const vg = !cp.moving && Gs.currentGuest();
+  if (vg && Math.abs(vg.x - cp.x) < 8) cp = { ...cp, dir: vg.x >= cp.x ? 1 : -1 };
   ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.translate(q[0], q[1]); ctx.scale(cp.dir, 1);
   drawCompanion(ctx, comp, u, t, { moving: cp.moving, night, hopping: comp === 'parrot' && Math.sin(t * 0.37) > 0.8 });
   ctx.restore();
@@ -1587,7 +1590,7 @@ function drawFireflies(ctx, _t, night) {
       if (!onScreenX(x)) continue;
       const q = P(x, f.z, y);
       ctx.fillStyle = alpha(PAL.cream, a0 * (0.55 + 0.45 * Math.sin(t * 0.5 + f.ph)));
-      ctx.beginPath(); ctx.arc(q[0], q[1], 1.1, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(q[0], q[1], 1.1 / Math.sqrt(zoomK()), 0, TAU); ctx.fill();
     }
     return;
   }
@@ -1597,7 +1600,7 @@ function drawFireflies(ctx, _t, night) {
     const q = P(x, f.z, y);
     const a = (night - 0.3) * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 1.2 + f.ph * 5)));
     light(q[0], q[1], cam.ks * 0.85, PAL.glassLit, a * 0.85);
-    ctx.fillStyle = alpha(PAL.cream, a); ctx.beginPath(); ctx.arc(q[0], q[1], 1.15, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, a); ctx.beginPath(); ctx.arc(q[0], q[1], 1.15 / Math.sqrt(zoomK()), 0, TAU); ctx.fill();
   }
 }
 // mist: broad soft banks that slowly drift and breathe (real-time, so the pace never depends on game speed)
@@ -1889,7 +1892,7 @@ export function renderFrame(ctx, dt, t) {
   drawWindStreaks(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
-  drawMotes(ctx, night);
+  screenSpace(ctx, () => drawMotes(ctx, night));
   keyGrade(ctx, 0, 0, cam.W, cam.H, top);
   // 3) grade: multiply keeps contrast (no milky haze at night)
   const snowy = !!PAL.snow || Rf.location() === 'tundra';
@@ -1933,8 +1936,7 @@ export function renderFrame(ctx, dt, t) {
   }
   if (fgLights.length) paintLights(ctx, fgLights, night, { snowy });
   const lateFrom = lights.length;
-  drawRain(ctx, t);
-  Life.drawWeatherLife(ctx, t, night);
+  screenSpace(ctx, () => { drawRain(ctx, t); Life.drawWeatherLife(ctx, t, night); });
   drawSkyEventWeather(ctx, atm.t);
   drawCelebrationAir(ctx, t, night, light);
   if (lights.length > lateFrom) paintLights(ctx, lights.slice(lateFrom), night, { snowy });   // lights pushed by the air layers above

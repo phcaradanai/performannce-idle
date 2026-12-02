@@ -5,6 +5,7 @@
 //  * a few moments break the glass: a villager peeks out at you, a window-washer cleans
 //    the screen, a paper plane brings a letter, a tourist takes your picture
 // Nothing here touches the economy and nothing depends on what the computer is doing.
+import { suggestFocus } from './focus.js';
 import { cam, P, Pc, onScreenX, foregroundY, topShoreZ } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
@@ -722,6 +723,9 @@ function start(e) {
   V.recent = [e.k, ...V.recent].slice(0, 4);
   toast(tr('g.' + e.k + '.m'), 'moment');
   note('seen', e.k, 'g');
+  suggestFocus({ id: 'guest:' + e.k, label: tr('focus.sg.guest'), sub: tr('focus.sg.guest.sub'), anchor: () => [v.x, v.z, (v.y || 0) + 0.9], zoom: 2.25, half: [2.4, 1.8], rise: 2.2, alive: () => V.cur === v, ttl: 20, ring: true, subject: 2.3 });
+  // a returning visitor is recognised by the keepsake they left: it glows softly as they arrive
+  if (keepShown(e.k)) setTimeout(() => { if (V.cur === v) pingKeepsake(KEEPS[e.k], { dur: 3.4, kind: 'locate', burstNow: false }); }, 1400);
   const folk = live.villagers.filter((p) => p.visible && p.role === 'townsfolk');
   const lines = tl('gv.' + e.k);
   if (folk.length && lines.length) setTimeout(() => say(pick(folk), pick(lines)), 2500);

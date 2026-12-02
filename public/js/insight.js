@@ -67,7 +67,10 @@ export const fmtMB = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math
 export const KIND_RES = { brute: 'cpu', wyrm: 'gpu', wraith: 'ram', golem: 'disk' };
 
 // ------------------------------------------------------------------ notable events in the rolling window
+let noteHook = null;
+export const setNoteHook = (fn) => { noteHook = fn; };
 export function note(kind, a = '', b = '') {
+  try { noteHook?.(kind, a, b); } catch { /* a suggestion must never break the ledger */ }
   const now = Date.now();
   ledger.ev.push([now, kind, a, b]);
   if (ledger.ev.length > MAX_EVENTS) pruneLedger(now);
