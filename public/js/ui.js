@@ -149,7 +149,7 @@ export function updateHUD() {
       box.appendChild(el);
       toastEls.set(ts, el);
     }
-    el.style.opacity = ts.t > ts.life - 0.5 ? '0' : '1';
+    el.classList.toggle('out', ts.t > ts.life - 0.6);
   }
   for (const [ts, el] of toastEls) if (!seen.has(ts)) { el.remove(); toastEls.delete(ts); }
   if (almanacOpen) updateAlmanacLive();

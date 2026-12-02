@@ -1,6 +1,6 @@
 import { cam, Pc, ZMAX, foregroundY } from './cam.js';
 import { S, daylight, season, canAfford, pay } from './world.js';
-import { PAL, alpha, clamp, lerp, smooth, rand, TAU } from './util.js';
+import { PAL, alpha, clamp, lerp, smooth, rand, TAU, mixHex, theme, themeGen } from './util.js';
 import { note } from './insight.js';
 import { sfx } from './audio.js';
 import { cameos } from './cameos.js';
@@ -131,21 +131,38 @@ export function updateWonders(dt, { busy = false, glass = false } = {}) {
 }
 
 // Soft gradients, ink edges and a few painted highlights tie foreground visits to the diorama.
-const ink = '#504654', cream = '#fff0cc', jade = '#70a292', brass = '#c89658', rose = '#ba777d', blue = '#819bb3';
+const INK0 = '#504654';
+let ink = INK0;
+const cream = '#fff0cc', jade = '#70a292', brass = '#c89658', rose = '#ba777d', blue = '#819bb3';
+// Visitors take on the kingdom's own light: highlights lean toward the biome's key light, darks and ink toward its
+// shadow hue, so a courier or a saucer reads as painted with the same brushes as the cottages beside the road.
+const toned = new Map();
+let tonedGen = -1;
+function tone(c, toward, t) {
+  if (typeof c !== 'string' || c[0] !== '#' || c.length !== 7) return c;
+  if (tonedGen !== themeGen) { toned.clear(); tonedGen = themeGen; ink = mixHex(INK0, theme.shadeCol, .42); }
+  const k = c + toward + t;
+  let v = toned.get(k);
+  if (!v) toned.set(k, v = mixHex(c, toward, t));
+  return v;
+}
+const lit = (c) => tone(c, theme.key, .09);
+const shade = (c) => tone(c, theme.shadeCol, .14);
 function oval(g, x, y, rx, ry, fill, rotation = 0) {
   g.beginPath(); g.ellipse(x, y, rx, ry, rotation, 0, TAU); g.fillStyle = fill; g.fill();
 }
 function shape(g, path, fill, edge = ink, width = .055) {
   const p = new Path2D(path);
   g.fillStyle = fill; g.fill(p);
-  if (edge) { g.strokeStyle = edge; g.lineWidth = width; g.stroke(p); }
+  // the outline is a softened, tinted pencil line rather than a hard black contour
+  if (edge) { g.strokeStyle = edge; g.lineWidth = width * .82; g.globalAlpha *= .78; g.stroke(p); g.globalAlpha /= .78; }
 }
 function stroke(g, path, color, width) {
   g.strokeStyle = color; g.lineWidth = width; g.stroke(new Path2D(path));
 }
 function paint(g, a, b, top = -.8, bottom = .9) {
   const wash = g.createLinearGradient(0, top, 0, bottom);
-  wash.addColorStop(0, a); wash.addColorStop(1, b);
+  wash.addColorStop(0, lit(a)); wash.addColorStop(1, shade(b));
   return wash;
 }
 function lamp(g, x, y, size, color, glow = .65) {
@@ -492,6 +509,15 @@ function wake(g, flow, x, y, size, u) {
       oval(g, -1.10 - p * (flow.rare ? 2.7 : 1.75), .58 - Math.sin(p * Math.PI) * (wet ? .32 : .22) + Math.sin(i * 7) * .11,
         .07 + p * (wet ? .03 : .24), .035 + p * .073, alpha(color, (1 - p) * (wet ? .62 : .49)), wet ? -.43 : .12);
     }
+    if (!wet) {
+      // the road verge answers: petals, leaves or snow powder lifted by the passing wheels and settling behind it
+      const sn = season(), fleck = sn === 0 ? PAL.blossom : sn === 2 ? PAL.autumn : sn === 3 ? PAL.cream : '#f3eec2';
+      for (let i = 0; i < 5; i++) {
+        const p = (flow.age * .7 + i * .21 + flow.seed * .1) % 1, reach = flow.rare ? 3.4 : 2.4;
+        const fx = -1.0 - p * reach, fy = .5 - Math.sin(Math.min(1, p * 1.5) * Math.PI) * (.55 + (i % 3) * .2) + Math.sin(p * 9 + i * 2) * .06 * p;
+        oval(g, fx, fy, .15, .085, alpha(fleck, (1 - p) * .95), p * 8 + i);
+      }
+    }
   }
   if (flow.rare || ['skiff', 'biplane', 'whirlybird', 'broomWitch', 'kiteDragon'].includes(flow.key)) {
     const strength = flow.rare ? .71 : .24;
@@ -543,6 +569,7 @@ function drawShow(g, flow, hover) {
     g.restore();
     return;
   }
+  tone('#ffffff', '#ffffff', 0);   // refreshes the scene-tinted ink for this biome
   const size = cameoSize(flow);
   const ground = flow.lane === 'ground';
   const count = flow.copies || 1;

@@ -2,7 +2,7 @@
 // for day/night, additive lights, weather, then readable overlays on top.
 import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY, topShoreZ, TOP_Z_MIN, TOP_Z_MAX } from './cam.js';
 export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; terraceKey = ''; }
-import { S, live, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ } from './world.js';
+import { S, live, season, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { t as tr, nameOf } from './i18n.js';
@@ -12,6 +12,7 @@ import { collectVitals } from './vitals.js';
 import { collectWorks, cobbleRoad, castleDress } from './works.js';
 import { drawShafts, drawMotes, atm } from './atmos.js';
 import { drawSkyClouds, drawCloudShadows } from './sky.js';
+import { drawGroundWeather, drawStormSky, drawStormLight, drawWindStreaks, collectWeathering } from './weathering.js';
 import { paintLights } from './lightpass.js';
 import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
@@ -1120,10 +1121,28 @@ function collectCosmetics({ add, light }, t, night) {
         ctx.fillStyle = alpha('#c8f6f2', 0.62); ctx.beginPath(); ctx.arc(c[0], c[1] - 0.22 * s, 0.85 * s, Math.PI, 0); ctx.fill();
         ctx.strokeStyle = PAL.goldDark; ctx.lineWidth = 1.2; ctx.stroke();
       } else {
-        ctx.fillStyle = PAL.moss; ctx.beginPath(); ctx.roundRect(c[0] - 1.2 * s, c[1] - 0.28 * s, 2.4 * s, 0.52 * s, 0.1 * s); ctx.fill();
+        // the bed follows the year: buds in spring, full bloom in summer, copper and seed-heads in autumn, snow-capped in winter
+        const sn = season(), bed = sn === 3 ? mixHex(PAL.moss, PAL.snow || '#fbf9f6', 0.55) : sn === 2 ? mixHex(PAL.moss, PAL.autumn, 0.3) : PAL.moss;
+        ctx.fillStyle = bed; ctx.beginPath(); ctx.roundRect(c[0] - 1.2 * s, c[1] - 0.28 * s, 2.4 * s, 0.52 * s, 0.1 * s); ctx.fill();
+        const bloom = gd === 'sunflowerPlot' ? PAL.gold : gd === 'roseGarden' || gd === 'bloomArbor' ? PAL.rose : PAL.sage;
         for (let i = -2; i <= 2; i++) {
-          ctx.fillStyle = gd === 'sunflowerPlot' ? PAL.gold : gd === 'roseGarden' ? PAL.rose : PAL.sage;
-          ctx.beginPath(); ctx.arc(c[0] + i * 0.45 * s, c[1] - 0.18 * s, 0.15 * s, 0, TAU); ctx.fill();
+          const sway = Math.sin(atm.t * (1 + S.weather.wind) + i * 1.3) * 0.03 * s * (0.5 + S.weather.wind);
+          ctx.fillStyle = sn === 3 ? mixHex(bloom, PAL.snow || '#fbf9f6', 0.7) : sn === 2 ? mixHex(bloom, PAL.autumn, 0.55) : sn === 0 && gd !== 'herb' ? mixHex(bloom, PAL.moss, 0.45) : bloom;
+          ctx.beginPath(); ctx.arc(c[0] + i * 0.45 * s + sway, c[1] - (sn === 3 ? 0.12 : 0.18) * s, (sn === 3 ? 0.17 : sn === 0 ? 0.11 : 0.15) * s, 0, TAU); ctx.fill();
+        }
+        if (gd === 'bloomArbor') {
+          // a climbing-rose arch over the bed
+          const ax0 = c[0] - 0.75 * s, ax1 = c[0] + 0.75 * s, top0 = c[1] - 1.5 * s;
+          ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.6, 0.1 * s);
+          ctx.beginPath(); ctx.moveTo(ax0, c[1] - 0.1 * s); ctx.lineTo(ax0, top0 + 0.4 * s); ctx.quadraticCurveTo(c[0], top0 - 0.35 * s, ax1, top0 + 0.4 * s); ctx.lineTo(ax1, c[1] - 0.1 * s); ctx.stroke();
+          const lush = sn === 3 ? 0.15 : sn === 0 ? 0.55 : 1, leaf = sn === 2 ? mixHex(PAL.moss, PAL.autumn, 0.5) : sn === 3 ? mixHex(PAL.moss, PAL.snow || '#fbf9f6', 0.55) : PAL.moss;
+          for (let i = 0; i < 14; i++) {
+            const u = i / 13, side = u < 0.5 ? 0 : 1, uu = side ? (u - 0.5) * 2 : u * 2;
+            const px = c[0] + (u - 0.5) * 1.5 * s, py = c[1] - 0.1 * s - Math.sin(u * Math.PI) * 1.35 * s - (1 - Math.abs(u - 0.5) * 2) * 0.1 * s + Math.sin(atm.t * 1.4 + i) * 0.02 * s * (0.5 + S.weather.wind);
+            ctx.fillStyle = leaf; ctx.beginPath(); ctx.arc(px, py, 0.1 * s * (0.6 + lush * 0.4), 0, TAU); ctx.fill();
+            if (i % 2 === 0 && sn !== 3) { ctx.fillStyle = sn === 2 ? PAL.gold : PAL.rose; ctx.globalAlpha = lush; ctx.beginPath(); ctx.arc(px + 0.03 * s, py - 0.04 * s, 0.075 * s, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+            else if (sn === 3) { ctx.fillStyle = PAL.snow || '#fbf9f6'; ctx.beginPath(); ctx.ellipse(px, py - 0.07 * s, 0.1 * s, 0.045 * s, 0, 0, TAU); ctx.fill(); }
+          }
         }
       }
     }, -0.2);
@@ -1295,6 +1314,7 @@ function collect(t) {
   const visitor = Gs.visitingActor();
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
+  collectWeathering({ add });
   Gs.collectGuests({ add, light, hit, isHover, hoverRing }, t, night);
   collectVitals({ add, light: lightSignal, hit }, t, night);
   collectWorks({ add, light, hit }, t, night);
@@ -1836,7 +1856,7 @@ function drawRain(ctx, _t) {
   const t = atm.t;
   const r = S.weather.rain;
   if (r < 0.03 || PAL.snow) return;   // in winter it snows instead (moments.js)
-  ctx.strokeStyle = alpha(PAL.mist, 0.32 * r); ctx.lineWidth = 1;
+  ctx.strokeStyle = alpha(mixHex(PAL.mist, '#ffffff', 0.45), 0.4 * r); ctx.lineWidth = 1;
   ctx.beginPath();
   const n = Math.round(cam.W * cam.H / 4800 * r);
   const slant = 2.5 + S.weather.wind * 5;
@@ -2036,6 +2056,23 @@ function drawLens(ctx) {
 }
 
 // ------------------------------------------------------------------ frame
+// Visitors at the glass are painted after the scene's grade, so they would stay bright at dusk, at night and under
+// storm cloud. They are drawn into a scratch layer first and given the same tint, then laid over the painting.
+let sceneGrade = [255, 255, 255], gradeCv = null;
+function inLight(ctx, fn) {
+  const c = sceneGrade, lum = (c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15) / 255;
+  if (lum > 0.985) return fn(ctx);
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  gradeCv = gradeCv || document.createElement('canvas');
+  if (gradeCv.width !== w || gradeCv.height !== h) { gradeCv.width = w; gradeCv.height = h; }
+  const g = gradeCv.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(ctx.getTransform());
+  fn(g);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(${(c[0] * 0.55) | 0},${(c[1] * 0.55) | 0},${(c[2] * 0.62) | 0},${Math.min(0.38, (1 - lum) * 0.6)})`;
+  g.fillRect(0, 0, w, h); g.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(gradeCv, 0, 0); ctx.restore();
+}
 export function renderFrame(ctx, dt, t) {
   buildGroundTex();
   collect(t);
@@ -2056,11 +2093,13 @@ export function renderFrame(ctx, dt, t) {
   drawCameo(ctx, 'sky');
   drawSpectacles(ctx, 'sky', t, night, light);
   drawCloudShadows(ctx);
+  if (!top) drawStormSky(ctx);
   Life.drawGroundShadows(ctx, atm.t);
   drawPastureGround(ctx);
   drawField(ctx, SITES.field1, t, S.farm?.crops?.[0] || 'wheat');
   drawField(ctx, SITES.field2, t, S.farm?.crops?.[1] || 'wheat');
   drawPond(ctx, t, night);
+  drawGroundWeather(ctx);
   corruption(ctx);
   // 2) the diorama, far to near
   for (const it of items) it.fn(ctx);
@@ -2073,6 +2112,7 @@ export function renderFrame(ctx, dt, t) {
   drawCameo(ctx, 'ground', hover);
   drawSpectacles(ctx, 'ground', t, night, light);
   drawParticles(ctx);
+  drawWindStreaks(ctx);
   drawBolts(ctx, t);
   drawBirds(ctx);
   drawMotes(ctx, night);
@@ -2080,6 +2120,7 @@ export function renderFrame(ctx, dt, t) {
   // 3) grade: multiply keeps contrast (no milky haze at night)
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
   const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
+  sceneGrade = gc;
   if (gc[0] < 252 || gc[1] < 252 || gc[2] < 252) {
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = `rgb(${gc[0] | 0},${gc[1] | 0},${gc[2] | 0})`;
@@ -2093,6 +2134,7 @@ export function renderFrame(ctx, dt, t) {
     ctx.fillRect(0, 0, cam.W, cam.H);
     ctx.globalCompositeOperation = 'source-over';
   }
+  drawStormLight(ctx);
   drawSkyEventNight(ctx, atm.t, night, horizonY());
   if (!top) drawNightSky(ctx, t, night);
   Life.drawNightLife(ctx, atm.t, night, horizonY(), gc, light);
@@ -2124,12 +2166,12 @@ export function renderFrame(ctx, dt, t) {
   // Encounters at the glass sit in front of the kingdom and its labels; in watercolor they are
   // painted too, but only where they changed pixels, so the labels beneath stay crisp.
   const wc = isWatercolor();
-  if (!wc) drawWonders(ctx, hover);
+  if (!wc) inLight(ctx, (c) => drawWonders(c, hover));
   drawAdventure(ctx, t);
   const glassArt = wc && (Gs.glassBusy() || wonderOnGlass());
   if (glassArt) beginOverlayPaint(ctx, 0, 0, cam.W, cam.H);
-  if (wc) drawWonders(ctx, hover);
-  Gs.drawGlass(ctx, t, hit);
+  if (wc) inLight(ctx, (c) => drawWonders(c, hover));
+  inLight(ctx, (c) => Gs.drawGlass(c, t, hit));
   if (glassArt) endOverlayPaint(ctx);
   drawWonderLabels(ctx);
   drawHoverCue(ctx, t);

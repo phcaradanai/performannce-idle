@@ -5,11 +5,12 @@
 // The horde: pastel, hunched, mismatched and a little silly. Nothing here is graphic; every hit is a comic
 // starburst, a swirl of dizzy stars or a hat sent spinning into the air.
 import { cam } from './cam.js';
-import { PAL, alpha, clamp, lerp, smooth, TAU } from './util.js';
+import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen } from './util.js';
 import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
 
-const INK = '#4e3e4d', CREAM = '#fff5dc';
+let INK = '#4e3e4d', inkGen = -1;
+const CREAM = '#fff5dc';
 const NAVY = '#44629a', NAVY2 = '#2f4673', SKIN = '#f3c9a8', HAIR = '#6d4a3a', BOOT = '#2b2630', GOLD = '#f2c75a';
 const ZSKIN = '#a9c99b', ZSKIN2 = '#86a67c';
 
@@ -241,6 +242,7 @@ const HORDE = (narrow) => (narrow ? 5 : 8);
 const LAG = [0, 0.8, 1.55, 2.5, 3.2, 4.0, 4.9, 5.7], DZ = [0.12, -0.3, 0.22, -0.16, 0.3, -0.34, 0.1, 0.2], LATE = [0, 0.4, -0.3, 0.6, 0.1, 0.5, -0.2, 0.3];
 
 export function renderLastPatrol(g, flow, hover, layer, K) {
+  if (inkGen !== themeGen) { inkGen = themeGen; INK = mixHex('#4e3e4d', theme.shadeCol, 0.42); }
   const a = flow.age;
   const { center, unit, roadY, narrow } = K.stageMetrics();
   const u = unit * 1.32, W = cam.W;

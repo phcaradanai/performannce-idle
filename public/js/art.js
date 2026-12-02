@@ -88,7 +88,7 @@ export function glow(color) {
 }
 // Glow Intensity (Atelier > Settings): decorative glow follows `fx.glow` (0 = off, 1 = as painted, up to 1.5);
 // signals (telemetry, combat, events) use drawGlowSignal, which keeps a readable floor even when glow is off.
-export const fx = { glow: 1 };
+export const fx = { glow: 1, lean: 0 };   // lean: how far a gale pushes people over (set once per frame by weathering.js)
 const GLOW_KEY = 'coreDefender.glow';
 try { const v = parseFloat(localStorage.getItem(GLOW_KEY)); if (Number.isFinite(v)) fx.glow = Math.max(0, Math.min(1.5, v)); } catch (_) {}
 let glowT = 0;
@@ -1339,7 +1339,7 @@ export function plotSprite() {
 export const TREE_TYPES = ['oak', 'pine', 'blossom', 'birch', 'autumn', 'cypress', 'willow', 'ginkgo', 'silverBirch'];
 export function trunkSprite(type, size, seed) {
   const top = cam.view === 'top';
-  const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' || type === 'moonwillow' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
+  const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' || type === 'moonwillow' || type === 'wisteria' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
   return sprite(`trunk:${type}:${size.toFixed(1)}:${seed % 4}`, 1.4 * size, h + 0.2, (g, view, px) => {
     groundShadow(g, 1.5 * size, 0.33);
     const col = type === 'birch' || type === 'silverBirch' ? PAL.parchment : PAL.wood2;
@@ -1355,9 +1355,10 @@ export function canopySprite(type, size, seed) {
     oak: PAL.treeOak, pine: PAL.treePine, blossom: PAL.treeBlossom, birch: PAL.treeBirch, autumn: PAL.treeAutumn,
     cypress: mixHex(PAL.treePine, PAL.forest, 0.5), willow: mixHex(PAL.treeBirch, PAL.sage, 0.5),
     ginkgo: mixHex(PAL.mustard, PAL.gold, 0.45), silverBirch: mixHex(PAL.treeBirch, PAL.cream, 0.28),
+    plum: mixHex(PAL.treeBlossom, '#fff4f4', 0.38), wisteria: mixHex('#a98fd8', PAL.treeBlossom, 0.12),
     maple: mixHex('#c4553a', PAL.treeAutumn, 0.35), jacaranda: mixHex('#a98fd8', PAL.treeBlossom, 0.3), moonwillow: mixHex('#9ccbe0', PAL.treeBirch, 0.35),
   }[type] || PAL.treeOak;
-  const wil = type === 'willow' || type === 'moonwillow';
+  const wil = type === 'willow' || type === 'moonwillow' || type === 'wisteria';
   const w = (type === 'pine' ? 2.0 : type === 'cypress' ? 1.3 : wil ? 3.2 : 2.6) * size;
   const h = (type === 'pine' ? 3.4 : type === 'cypress' ? 4.2 : wil ? 2.8 : 2.5) * size * (top ? 0.85 : 1);
   return sprite(`canopy:${type}:${size.toFixed(1)}:${seed % 4}`, w + 0.4, h + 0.4, (g, view, px) => {
@@ -1382,7 +1383,7 @@ export function canopySprite(type, size, seed) {
       dabs(g, rng, -w / 2, -h, w, h, 10, tint(base, 0.4), 0.25, 0.12 * size);
       return {};
     }
-    if (type === 'willow' || type === 'moonwillow') {
+    if (type === 'willow' || type === 'moonwillow' || type === 'wisteria') {
       // a soft dome with long curtains of leaves that almost touch the ground
       g.beginPath(); g.ellipse(0, -h * 0.62, w * 0.46, h * 0.34, 0, 0, TAU);
       g.fillStyle = vgrad(g, -h, -h * 0.3, tint(base, 0.25), shade(base, 0.2)); g.fill();
@@ -1806,6 +1807,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   if (p.station && !p.moving && H > 9) drawStation(ctx, p, H, f);
   ctx.translate(0, -bob * H);
   if (p.moving) ctx.rotate(f * 0.05 + walk * 0.03);   // lean into the stride
+  if (fx.lean) ctx.rotate(fx.lean * (p.moving ? 1 : 0.7) + Math.sin(t * 5 + seed) * fx.lean * 0.18);   // a gale pushes everyone the same way, with a little stagger
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const lw = Math.max(1.3, 0.14 * H);
   // legs + boots (a robe hides the legs but not the feet)

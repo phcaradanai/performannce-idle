@@ -56,6 +56,8 @@ body.v #toasts { top: auto; bottom: calc(54px + var(--pane-b, 0px)); max-height:
   body:not(.v) #toasts { top: auto; bottom: 8px; max-height: 37%; }
 }
 .toast {
+  animation: toast-in .55s cubic-bezier(.2, .8, .2, 1) backwards;
+  transition: opacity .6s ease, transform .6s ease;
   overflow-wrap: anywhere;
   border-radius: 11px;
   border-color: var(--rim2);
@@ -63,6 +65,8 @@ body.v #toasts { top: auto; bottom: calc(54px + var(--pane-b, 0px)); max-height:
   line-height: 1.38;
   padding: 6px 12px;
 }
+@keyframes toast-in { from { transform: translateY(7px); opacity: 0; } }
+.toast.out { opacity: 0 !important; transform: translateY(-5px); }
 .toast.win { border-left: 3px solid var(--p-teal); }
 .toast.danger { border-left: 3px solid var(--p-coral); }
 .toast.herald { border-left: 3px solid var(--p-gold); }

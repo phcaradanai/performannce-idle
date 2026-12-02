@@ -263,6 +263,19 @@ police-uniformed survivor sprints from a shambling, cartoon (bloodless) horde, s
 shots that only daze them, takes a radio call, answers it with a shrug and a point while the horde closes in,
 double-takes, and runs on.
 
+## Weather that leaves a mark
+
+Rain soaks the ground: the road darkens, puddles fill one by one holding the colour of the sky, ripple while it falls and
+dry out unevenly afterwards. In winter snow banks up along the road verges, children come out to roll and stack snowmen
+(scarves stir in the wind), and when the season turns the snowmen sag and the thaw leaves puddles behind. Trees shed what
+their season and species suggest — sakura, plum and wisteria petals in spring, maple and ginkgo leaves in autumn — and the
+petals settle on the grass for a while before fading. Now and then a gale (everyone leans into it, wind streaks cross the
+painting) or a thunderstorm (dim light, a soft bolt behind the village, a cool flash, late thunder) passes through; in
+winter the storm is a snow squall. Wisteria and Winter Plum trees and the Blooming Arbor garden (budding, blooming, golden,
+then frosted with the year) are new Atelier pieces. Visitors at the glass, cameos and the staged Easter eggs take the
+scene's grade and a biome-tinted outline, so they dim at dusk and under cloud like everything else. All of it runs on the
+real-time atmosphere clock, is never saved, and costs nothing when the sky is clear.
+
 ## The living world (Atelier)
 
 The Royal Atelier has a **Living World** page next to Architecture, Paths, Nature and Plaza & Folk. It
@@ -378,6 +391,6 @@ one copy at a time; a copy on another port (`PORT=7788`) keeps its own save and 
   `art.js` procedural painterly sprites, `cam.js` side/bird's-eye projection,
   `telemetry.js` live + simulator, `ui.js` HUD/Almanac/window prefs, `moments.js` ambient life and rare moments, `insight.js` Lens data, Chronicle and heralds,
   `vitals.js` machine readings drawn into the world, `works.js` grand works and earned palettes, `atmos.js` the atmosphere clock, golden-hour light and seasonal drift (`sky.js` the painted clouds, `lightpass.js` the light map), `rifts.js` Rift Packs and locations (`mobs.js` their foes),
-  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects, `adv-scenery.js` its landscapes, `adv-cine.js` its camera and acting, `adv-lines.js` its in-character lines), `egg-patrol.js` the Juniper Easter egg, `living.js` companions and ambience (`atelier-text.js` their text), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
+  `adventure.js` the expedition window (`adv-art.js` its cast, guardians and comic effects, `adv-scenery.js` its landscapes, `adv-cine.js` its camera and acting, `adv-lines.js` its in-character lines), `egg-patrol.js` the Juniper Easter egg, `weathering.js` puddles, snow banks, snowmen, shedding trees, gales and storms, `living.js` companions and ambience (`atelier-text.js` their text), `guests.js` visitors, keepsakes, heraldry, statues and the glass moments (`guests-text.js` their text),
   `roster.js` the process roster and professions, `crew.js` the working villagers, `hr.js` the HR Center (`hr-text.js` their text),
   `i18n.js` English/Thai strings, `audio.js` synth (off by default)

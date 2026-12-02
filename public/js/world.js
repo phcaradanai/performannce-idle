@@ -219,7 +219,7 @@ export const S = {
   steward: true,
   smiteCd: 0,
   stats: { kills: 0, elites: 0, waves: 0, smites: 0, dims: 0, built: 0 },
-  weather: { kind: 'clear', t: 70, rain: 0, cloud: 0.2, wind: 0.3 },
+  weather: { kind: 'clear', t: 70, rain: 0, cloud: 0.2, wind: 0.3, storm: 0 },
   lastInput: -999,
 };
 
@@ -1149,13 +1149,18 @@ function updateWeather(dt) {
   w.t -= dt;
   if (w.t <= 0) {
     const r = Math.random();
-    w.kind = r < 0.45 ? 'clear' : r < 0.7 ? 'clouds' : r < 0.88 ? 'rain' : 'breeze';
-    w.t = rand(60, 120);
+    // dramatic weather is rare: roughly one gale and one thunderstorm (a snow squall in winter) in an hour or two
+    w.kind = r < 0.42 ? 'clear' : r < 0.66 ? 'clouds' : r < 0.84 ? 'rain' : r < 0.945 ? 'breeze' : r < 0.975 ? 'gale' : 'storm';
+    w.t = w.kind === 'gale' || w.kind === 'storm' ? rand(45, 80) : rand(60, 120);
     if (w.kind === 'rain') toast(tr('t.rain'), 'info');
+    else if (w.kind === 'gale') toast(tr('t.gale'), 'info');
+    else if (w.kind === 'storm') toast(tr(season() === 3 ? 't.blizzard' : 't.storm'), 'moment', season() === 3 ? '' : tr('t.storm.sub'));
   }
-  w.rain = lerp(w.rain, w.kind === 'rain' ? 1 : 0, 1 - Math.exp(-dt * 0.3));
-  w.cloud = lerp(w.cloud, w.kind === 'clear' ? 0.2 : w.kind === 'breeze' ? 0.35 : 0.8, 1 - Math.exp(-dt * 0.2));
-  w.wind = lerp(w.wind, w.kind === 'breeze' ? 1 : w.kind === 'rain' ? 0.6 : 0.3, 1 - Math.exp(-dt * 0.3));
+  const wet = w.kind === 'rain' || w.kind === 'storm';
+  w.rain = lerp(w.rain, wet ? 1 : 0, 1 - Math.exp(-dt * 0.3));
+  w.storm = lerp(w.storm || 0, w.kind === 'storm' ? 1 : 0, 1 - Math.exp(-dt * 0.25));
+  w.cloud = lerp(w.cloud, w.kind === 'clear' ? 0.2 : w.kind === 'breeze' ? 0.35 : w.kind === 'storm' ? 0.95 : w.kind === 'gale' ? 0.55 : 0.8, 1 - Math.exp(-dt * 0.2));
+  w.wind = lerp(w.wind, w.kind === 'gale' ? 1.7 : w.kind === 'storm' ? 1.35 : w.kind === 'breeze' ? 1 : w.kind === 'rain' ? 0.6 : 0.3, 1 - Math.exp(-dt * 0.3));
   if (w.wind > 0.55 && Math.random() < dt * w.wind * 0.65 * live.atmK) {
     live.particles.push({ type: 'leaf', x: rand(-2, 100), z: rand(-5, 5), y: rand(4, 8), vx: rand(0.35, 0.85) * w.wind, vz: 0, vy: -0.2, t: 0, life: 7, s: 0.14, col: pick([PAL.autumn, PAL.blossom, PAL.mustard, PAL.grass]), ph: rand(0, 6) });
   }

@@ -3,12 +3,14 @@
 // responsive across all dock orientations, and features playful fourth-wall beats.
 import { cam, foregroundY } from './cam.js';
 import { earn, toast, S } from './world.js';
-import { PAL, alpha, clamp, lerp, smooth, TAU } from './util.js';
+import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen } from './util.js';
 import { sfx } from './audio.js';
 import { t as tr } from './i18n.js';
 import { renderLastPatrol } from './egg-patrol.js';
 
-const INK = '#4e3e4d';
+let INK = '#4e3e4d', inkGen = -1;
+// outlines lean toward the biome's shadow hue instead of staying one fixed near-black
+const freshInk = () => { if (inkGen !== themeGen) { inkGen = themeGen; INK = mixHex('#4e3e4d', theme.shadeCol, 0.42); } };
 const CREAM = '#fff5dc';
 
 const oval = (g, x, y, rx, ry, fill, rot = 0) => {
@@ -749,6 +751,7 @@ const RENDERERS = {
 
 let lastBounds = null;
 export function drawStagedRoad(ctx, flow, hover) {
+  freshInk();
   const fn = RENDERERS[flow?.key];
   if (!fn) return;
   const b = fn(ctx, flow, hover, 'road');
@@ -756,6 +759,7 @@ export function drawStagedRoad(ctx, flow, hover) {
 }
 
 export function drawStagedOverlay(ctx, flow, hover) {
+  freshInk();
   const fn = RENDERERS[flow?.key];
   if (!fn) return;
   const b = fn(ctx, flow, hover, 'overlay');
