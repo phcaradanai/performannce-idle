@@ -24,7 +24,7 @@ import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wond
 import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { isArranging, beginDrag, moveDrag, endDrag, undoLayout, layoutDebug } from './layout.js';
-import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, focusWorldX, cycleFocusSpot, focusDebug } from './focus.js';
+import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug } from './focus.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
@@ -202,7 +202,6 @@ function applyLayout(animate) {
   cv.width = Math.max(1, Math.round(r.w * dpr)); cv.height = Math.max(1, Math.round(r.h * dpr));
   Object.assign(STAGE, { w: r.w, h: r.h, dpr, vertical });
   fitKingdom(true);
-  if (edge === 'showcase') cam.camX = cam.targetX = W.live.focusX;
   placeDesk(r);
   if (animate && ghost) {
     const g = ghost;
@@ -259,7 +258,7 @@ document.documentElement.addEventListener('pointerleave', sleepSoon);
 sleepSoon();
 
 // ------------------------------------------------------------------ input
-let manualCamUntil = 0, drag = null, arrangeDrag = false;
+let drag = null, arrangeDrag = false;
 function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
 function sceneHit(x, y) {
   if (!isArranging()) {
@@ -277,12 +276,7 @@ cv.addEventListener('pointermove', (ev) => {
     cv.className = 'pointer';
     return;
   }
-  if (drag && cam.view === 'side' && cam.showcase) {
-    const dx = ev.clientX - drag.x;
-    if (Math.abs(dx) > 4) drag.moved = true;
-    cam.targetX = cam.camX = drag.cam - dx / cam.k;
-    manualCamUntil = performance.now() + 9000;
-  }
+  if (drag && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 4) drag.moved = true;
   pointerAt(x, y);
   const h = sceneHit(x, y);
   hover.item = h;
@@ -302,7 +296,7 @@ cv.addEventListener('pointerdown', (ev) => {
       return;
     }
   }
-  drag = { x: ev.clientX, cam: cam.camX, moved: false };
+  drag = { x: ev.clientX, y: ev.clientY, moved: false };
 });
 addEventListener('pointerup', (ev) => {
   if (arrangeDrag) {
@@ -365,7 +359,6 @@ addEventListener('keydown', (ev) => {
 W.setSfx(sfx);
 W.setLayoutHook(invalidateStatic);
 W.setViewHook(() => cam.view);
-W.setFocusHook((x) => { if (cam.showcase && !isFocused() && performance.now() > manualCamUntil) cam.targetX = x; });
 W.init();
 bindFocusWorld({
   S: W.S, live: W.live, GATE_X: W.GATE_X, CORE_X: W.CORE_X, coreZ: W.coreZ,
@@ -410,7 +403,6 @@ if (!back) {
   } else W.toast(tr('t.back'), 'info');
 }
 setTimeout(() => intro.isConnected && intro.remove(), 5000);
-if (cam.showcase) { cam.camX = 85; cam.targetX = 40; }
 const qaParam = params.get('qa');
 const dayParam = params.get('day');
 if (dayParam != null && dayParam !== '' && Number.isFinite(+dayParam)) W.S.day = clamp(+dayParam, 0, 1);
@@ -482,10 +474,6 @@ function tick() {
     const wonder = currentWonder();
     updateGlass(dt, !!wonder);
     updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
-    if (cam.showcase) {
-      if (isFocused() && focusWorldX() != null) cam.targetX = focusWorldX();
-      else if (now > manualCamUntil) cam.targetX = W.live.focusX;
-    }
     fitKingdom(false);
     updateCam(dt);
     updateFocus(dt);
@@ -535,5 +523,5 @@ window.CD = {
   rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },
   guests: guestDebug, wonders: wonderDebug, works: worksDebug,
   celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug,
-  pin(x) { manualCamUntil = performance.now() + 120000; cam.camX = cam.targetX = x; },
+  pin(x) { cam.camX = x; },
 };

@@ -92,17 +92,15 @@ cooler rays that dissolve upward. The atmosphere clock drives their slow drift, 
 soften the display. The aurora takes the scene grade behind clouds, islands, ridges, and flying visitors.
 Vertical docks look down on the landscape, so the curtains only appear in the side view.
 
-### The event road is a landform
+### The mountainside overlook
 
-Cameos, visitors, wonders and Easter eggs travel a natural earthen path along the crown of a foreground cliff ridge
-overlooking the kingdom below. It is built in `event-land.js` as continuous natural geography, not constructed
-infrastructure: no masonry retaining walls, buttresses, railings, stone ramps, or arched viaducts. A gentle valley
-shadow behind the ridge anchors it above the lower kingdom meadow (`paintBank` in `groundTex`), while the foreground
-cliff itself (`paintTerrace`) carries a rolling grassy overlook crest with shrubs, wildflowers and half-buried fieldstones,
-an undulating earthen trail extending continuously beyond both screen edges, and natural layered rock and earth dropping
-toward the viewer. In vertical dock views, it adapts as a mossy coastal/inland bluff promontory. Everything keys off
-`foregroundY()` (unclamped so travelers enter and exit smoothly across both screen edges). When you add something that
-rides the road, place it on that curve and keep foreground event visibility ahead of background kingdom glow.
+The camera looks downhill from a grassy shoulder. The pond and fields open out below the town road, backed by
+paler ridges. The vertical docks turn to look along the valley, with the castle nearest the viewer. The showcase
+frames the whole kingdom, and point focus still gives close views of individual places.
+
+Cameos, visitors, wonders and Easter eggs use the same projected trail through the nearby turf. Place travelers
+on `foregroundY()`, including beyond the screen edges. The crest in `event-land.js` hides the foot of the slope and
+occludes valley glow. Small exposed patches and close grasses show where the land falls away.
 
 ## Room to be different
 
@@ -130,6 +128,7 @@ All images are real screenshots from the running game (`docs/art/`).
 | Image | What to look at |
 | --- | --- |
 | `kingdom-day-watercolor.jpg` | The baseline: soft volumes, warm key light, restrained greens with small accents, paper grain, no black lines. |
+| `kingdom-overlook.jpg` | The hillside trail, open pond and fields, and lower-contrast ridges behind the kingdom. |
 | `guests.jpg` | Visitors from other worlds sharing one grammar: flat-gradient bodies, dot eyes, a prop each, a ground shadow. The pixel knight is the one intentional departure and still wears the shadow. |
 | `mobs.png` | Mobs as a family: round volumes, big friendly eyes, one trait each (claws, shell, hat). Colours pass through `H()`. |
 | `cameo-dusk.jpg` | A visitor at dusk: it dims with the scene and its windows glow, outline softened and tinted. |

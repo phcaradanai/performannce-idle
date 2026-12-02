@@ -49,7 +49,7 @@ export const SITES = {
 };
 const TOP_SITES = {
   granary: { x: 25.5, z: 3.0 },
-  mill: { x: 34.8, z: 3.2 },
+  mill: { x: 34.8, z: 2.35 },
   mine: { x: 44.0, z: 3.2 },
   stonepile: { x: 41.0, z: 2.5 },
   elder: { x: 16.2, z: 3.2 },
@@ -161,7 +161,7 @@ function buildDecor() {
   add({ kind: 'prop', p: 'sign', x: 45.0, z: -1.6 });
   for (const x of LAMPS) add({ kind: 'lamp', x, z: -1.45 });
   // choppable grove: just inside the wall
-  const grove = [[38.6, -5.6], [42.2, -4.6], [44.2, -5.8], [8.2, 5.3], [9.8, -5.2]];
+  const grove = [[38.6, -5.6], [42.2, -4.6], [44.2, -5.8], [8.2, 5.3], [15.6, 5.5]];
   for (const [x, z] of grove) {
     const t = add({ kind: 'tree', type: rng() < 0.5 ? 'oak' : 'birch', x, z, size: 0.9, seed: (rng() * 1000) | 0, grove: true, growth: 1, fall: 0, claimed: false });
     groveTrees.push(t);

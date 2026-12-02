@@ -1,6 +1,6 @@
 // Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
 // for day/night, additive lights, weather, then readable overlays on top.
-import { cam, P, Pc, depthKey, onScreenX, ZMAX, foregroundY, topShoreZ, TOP_Z_MIN, TOP_Z_MAX } from './cam.js';
+import { cam, P, Pc, depthKey, onScreenX, horizonY, sceneryScale, screenToWorld, topShoreZ } from './cam.js';
 export function invalidateStatic() { backdropKey = ''; foreKey = ''; groundKey = ''; terraceKey = ''; }
 import { S, live, season, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
@@ -24,7 +24,7 @@ import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
 import { equipped } from './cosmetics.js';
 import { drawAurora } from './aurora.js';
-import { paintBank, paintTerrace, drawApproaches, drawRampMouths, rampPosts, roadLanterns, cliffCrestY } from './event-land.js';
+import { paintBank, paintOverlook, paintValleySides, traceOverlook } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
@@ -53,7 +53,6 @@ function skyCols(d) {
   }
   return [theme.sky[0][1], theme.sky[0][2]];
 }
-function horizonY() { return cam.groundY - ZMAX * cam.k * cam.depthF - 6; }
 Life.setHorizon(horizonY);
 
 function drawSky(ctx, t = 0) {
@@ -162,7 +161,7 @@ function drawHills(ctx) {
     for (let x = -14; x <= span + 14; x += 14) {
       const wx = (x + off) / cam.k;
       const n = noise1(wx * L.f, L.seed) * 0.6 + noise1(wx * L.f * 2.7, L.seed + 9) * 0.3;
-      const y = hy + 4 - (L.h + n * L.amp) * Math.min(cam.H * 0.32, hy * 0.75) * 0.6;
+      const y = hy + 4 - (L.h + n * L.amp) * Math.min(cam.H * 0.34, hy * 0.74);
       ctx.lineTo(x, y);
     }
     ctx.lineTo(span + 14, cam.H); ctx.closePath();
@@ -197,10 +196,10 @@ function drawHills(ctx) {
   Rf.drawProvince(ctx, cam.W, hy, true);
 }
 
-// ------------------------------------------------------------------ elevated foreground promenade / terrace
+// ------------------------------------------------------------------ near mountainside
 let terrace = null, terraceKey = '', terraceTop = 0;
 
-function drawEventTerrace(ctx) {
+function drawOverlook(ctx) {
   const key = groundKey + '|' + equipped('road') + '|' + (cam.showcase ? 's' : 'd');
   if (key !== terraceKey) {
     terraceKey = key;
@@ -210,10 +209,9 @@ function drawEventTerrace(ctx) {
     const tg = terrace.getContext('2d');
     tg.setTransform(terrace.width / cam.W, 0, 0, terrace.height / cam.H, 0, 0);
     tg.clearRect(0, 0, cam.W, cam.H);
-    terraceTop = paintTerrace(tg);
+    terraceTop = paintOverlook(tg);
   }
   blitRows(ctx, terrace, terraceTop);
-  drawRampMouths(ctx);
 }
 
 function buildGroundTex() {
@@ -228,7 +226,10 @@ function buildGroundTex() {
   if (cam.view === 'side') {
     const hy = horizonY();
     const gr = g.createLinearGradient(0, hy, 0, cam.H);
-    gr.addColorStop(0, PAL.groundFar); gr.addColorStop(0.35, PAL.grass); gr.addColorStop(1, PAL.groundNear);
+    gr.addColorStop(0, mixHex(PAL.groundFar, PAL.haze, 0.36));
+    gr.addColorStop(0.48, mixHex(PAL.grass, PAL.groundFar, 0.34));
+    gr.addColorStop(0.8, mixHex(PAL.grass, PAL.haze, 0.28));
+    gr.addColorStop(1, PAL.groundNear);
     g.fillStyle = gr; g.fillRect(0, hy, cam.W, cam.H - hy);
     wcGroundWashes(g, r, cam.W, cam.H, hy, PAL.grass, PAL.grassLight, Math.max(14, Math.round(cam.W / 55)));
     const n = (cam.W * (cam.H - hy)) / 90;
@@ -266,8 +267,12 @@ function buildGroundTex() {
     const loc = Rf.location(), farEdge = cam.mirror ? 0 : W;
     // grass speckles & tufts live on the land side only
     const shoreAtScreenY = (sy) => {
-      const wx = clamp((cam.baseY - sy) / cam.k, -4, 108);
-      return P(wx, topShoreZ(wx) - (loc === 'coast' ? 0.55 : loc === 'vale' ? -4 : 0.15), 0)[0];
+      const margin = loc === 'coast' ? 0.55 : 0.15;
+      let [wx] = screenToWorld(W / 2, sy);
+      // At the shore, cross-valley tilt shifts the corresponding world x.
+      const sx = P(wx, topShoreZ(wx) - margin, 0)[0];
+      [wx] = screenToWorld(sx, sy);
+      return P(clamp(wx, -8, 112), topShoreZ(wx) - margin, 0)[0];
     };
     const onLand = (sx, sy) => loc === 'vale' || (cam.mirror ? sx > shoreAtScreenY(sy) : sx < shoreAtScreenY(sy));
     wcGroundWashes(g, r, W, H, 0, warm, cool, Math.max(18, Math.round((W * H) / 14000)), onLand);
@@ -286,9 +291,10 @@ function buildGroundTex() {
     // organic biome band along topShoreZ(x)
     const traceBand = (dz) => {
       g.beginPath();
-      for (let wx = -8; wx <= 112; wx += 3) {
+      const end = Math.ceil(cam.baseY / cam.k) + 15;
+      for (let wx = -32; wx <= end; wx += 3) {
         const q = P(wx, topShoreZ(wx) + dz, 0);
-        wx === -8 ? g.moveTo(q[0], q[1]) : g.lineTo(q[0], q[1]);
+        wx === -32 ? g.moveTo(q[0], q[1]) : g.lineTo(q[0], q[1]);
       }
       g.lineTo(farEdge, 0); g.lineTo(farEdge, H); g.closePath();
     };
@@ -332,8 +338,9 @@ function buildGroundTex() {
       vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.18)); vg.addColorStop(1, alpha(PAL.pineDark, 0.34));
       g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
     }
+    paintValleySides(g, loc);
   }
-  paintBank(g);   // the grassy bank the event road is cut into
+  paintBank(g);
 }
 
 let backdrop = null, backdropKey = '';
@@ -351,7 +358,7 @@ function layerTop(layer) {
   for (const o of decor) {
     if (o.hide || staticLayer(o) !== layer) continue;
     const h = o.kind === 'tree' ? ({ pine: 4.6, cypress: 5.4, willow: 4.8 }[o.type] || 4.3) * o.size : 1.4;
-    top = Math.min(top, P(o.x, o.z, 0)[1] - h * cam.ks - 4);
+    top = Math.min(top, P(o.x, o.z, 0)[1] - h * cam.ks * sceneryScale(o.x, o.z) - 4);
   }
   return top;
 }
@@ -370,17 +377,18 @@ function mapTreeType(t) {
 }
 function drawDecorStatic(ctx, o) {
   const p = Pc(o.x, o.z, 0);
+  const sc = sceneryScale(o.x, o.z);
   if (o.kind === 'tree') {
     const tt = mapTreeType(o.type);
     const tr = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
     ctx.save();
-    ctx.translate(p[0], p[1]); ctx.scale(1, cam.view === 'top' ? 0.56 : 0.31);
+    ctx.translate(p[0], p[1]); ctx.scale(sc, sc * (cam.view === 'top' ? 0.56 : 0.31));
     A.drawGlowPlain(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
     ctx.restore();
-    A.blit(ctx, tr, p[0], p[1]); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks + 2);
-  } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
-  else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);
-  else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1]);
+    A.blit(ctx, tr, p[0], p[1], sc); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks * sc + 2, sc);
+  } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1], sc);
+  else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1], sc);
+  else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1], sc);
 }
 function bakeDecor(ctx, layer) {
   const list = decor.filter((o) => !o.hide && staticLayer(o) === layer).sort((a, b) => depthKey(a.x, a.z) - depthKey(b.x, b.z));
@@ -422,8 +430,6 @@ function drawForeground(ctx) {
   blitRows(ctx, fore, foreTop);
 }
 function drawBackdrop(ctx) {
-  // showcase pans constantly: draw live; strips: cache the static ground once
-  if (cam.showcase) { if (cam.view === 'side') drawHills(ctx); ctx.drawImage(groundTex, 0, 0, cam.W, cam.H); drawRoad(ctx); drawApproaches(ctx); return; }
   const key = groundKey + '|' + cam.camX.toFixed(1) + (cam.mirror ? 'm' : '') + '|' + equipped('tree') + ':' + equipped('flower') + ':' + equipped('road') + ':' + layoutVersion();
   if (key !== backdropKey) {
     backdropKey = key;
@@ -435,7 +441,6 @@ function drawBackdrop(ctx) {
     if (cam.view === 'side') drawHills(b);
     b.drawImage(groundTex, 0, 0, cam.W, cam.H);
     drawRoad(b);
-    drawApproaches(b);
     bakeDecor(b, 'back');
     backTop = cam.view === 'side' ? Math.min(layerTop('back'), horizonY() - Math.min(cam.H * 0.32, horizonY() * 0.75) * 0.95) : 0;
   }
@@ -791,12 +796,13 @@ function treeItem(o, t) {
   if (!onScreenX(gp.x)) return;
   add(gp.x, gp.z, (ctx) => {
     const p = Pc(gp.x, gp.z, 0);
+    const sc = sceneryScale(gp.x, gp.z);
     if (o.grove) {
       const tt = mapTreeType(o.type);
       if (o.fall > 0 && o.fall < 1) {
         // falling tree
         const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
-        ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((o.fallDir || 1) * smooth(o.fall) * 1.45);
+        ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((o.fallDir || 1) * smooth(o.fall) * 1.45); ctx.scale(sc, sc);
         ctx.globalAlpha = 1 - smooth(Math.max(0, o.fall - 0.6) / 0.4);
         A.blit(ctx, tk, 0, 0); A.blit(ctx, cn, 0, -tk.meta.h * cam.ks + 2);
         ctx.restore(); ctx.globalAlpha = 1;
@@ -809,8 +815,8 @@ function treeItem(o, t) {
         if (o.growth > 0.15) {
           const g = o.growth;
           const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
-          const sc = 0.25 + g * 0.75;
-          A.blit(ctx, tk, p[0] + cam.ks * 0.6, p[1], sc); A.blit(ctx, cn, p[0] + cam.ks * 0.6, p[1] - tk.meta.h * cam.ks * sc + 2, sc);
+          const growth = (0.25 + g * 0.75) * sc;
+          A.blit(ctx, tk, p[0] + cam.ks * 0.6, p[1], growth); A.blit(ctx, cn, p[0] + cam.ks * 0.6, p[1] - tk.meta.h * cam.ks * growth + 2, growth);
         }
         return;
       }
@@ -818,14 +824,14 @@ function treeItem(o, t) {
     const tt = mapTreeType(o.type);
     const tk = A.trunkSprite(tt, o.size, o.seed);
     const cn = A.canopySprite(tt, o.size, o.seed);
-    A.blit(ctx, tk, p[0], p[1]);
+    A.blit(ctx, tk, p[0], p[1], sc);
     const sway = Math.sin(atm.t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
     ctx.save();
-    ctx.translate(p[0], p[1] - tk.meta.h * cam.ks + 2);
+    ctx.translate(p[0], p[1] - tk.meta.h * cam.ks * sc + 2);
     ctx.transform(1, 0, sway * 0.02, 1, 0, 0);
-    A.blit(ctx, cn, sway, 0);
+    A.blit(ctx, cn, sway, 0, sc);
     ctx.restore();
-    if (o.grove) spriteHit(cn, p[0], p[1], 'lumber', 'lumber', tr('lbl.grove'));
+    if (o.grove) spriteHit(cn, p[0], p[1], 'lumber', 'lumber', tr('lbl.grove'), sc);
   });
 }
 
@@ -1219,8 +1225,8 @@ function collect(t) {
       const s = A.windmillSprite();
       A.blit(ctx, s, p[0], p[1]);
       if (isHover('mill')) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'farm', 'mill', tr('lbl.mill'));
       const hx = p[0] + s.meta.hub[0] * cam.ks, hy = p[1] + s.meta.hub[1] * cam.ks;
+      hit(hx - cam.ks * 1.18, hy - cam.ks * 0.7, hx + cam.ks * 1.18, p[1], 'farm', 'mill', tr('lbl.mill'));
       ctx.save(); ctx.translate(hx, hy);
       if (top) ctx.scale(1, 0.75);
       ctx.rotate(live.millAngle);
@@ -1284,8 +1290,9 @@ function collect(t) {
   }
   // fields: hit regions (drawn on the ground pass)
   for (const f of [SITES.field1, SITES.field2]) {
-    const a = Pc(f.x0, f.z0, 0), b = P(f.x1, f.z1, 0);
-    hit(Math.min(a[0], b[0]), Math.min(a[1], b[1]) - cam.ks * 0.8, Math.max(a[0], b[0]), Math.max(a[1], b[1]), 'farm', 'farm', tr('lbl.field'));
+    const corners = [Pc(f.x0, f.z0), Pc(f.x1, f.z0), Pc(f.x1, f.z1), Pc(f.x0, f.z1)];
+    const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
+    hit(Math.min(...xs), Math.min(...ys) - cam.ks * 0.8, Math.max(...xs), Math.max(...ys), 'farm', 'farm', tr('lbl.field'));
   }
   // gate
   add(GATE_X, 0, (ctx) => {
@@ -1875,7 +1882,7 @@ export function renderFrame(ctx, dt, t) {
   drawForeground(ctx);
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
-  drawEventTerrace(ctx);
+  drawOverlook(ctx);
   drawParticles(ctx);
   drawWindStreaks(ctx);
   drawBolts(ctx, t);
@@ -1908,9 +1915,9 @@ export function renderFrame(ctx, dt, t) {
   if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.15, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.55, 0.72); } }
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(-16, -16);
-  ctx.lineTo(cam.W + 16, -16);
-  for (let x = cam.W + 16; x >= -16; x -= 12) ctx.lineTo(x, cliffCrestY(x) + 8);
+  traceOverlook(ctx);
+  ctx.lineTo(cam.W + 64, -16);
+  ctx.lineTo(-64, -16);
   ctx.closePath();
   ctx.clip();
   paintLights(ctx, lights, night, { snowy });
@@ -1996,7 +2003,7 @@ export function hitTest(x, y) {
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     if (outside && h.kind !== 'adventure') continue;
-    const prio = HIT_PRIO[h.kind] || 1;
+    const prio = h.ref === 'mill' ? HIT_PRIO.house : HIT_PRIO[h.kind] || 1;
     const minBox = prio >= 3 ? 24 : 18;
     const w = h.x1 - h.x0, hh = h.y1 - h.y0;
     const px = Math.max(0, (minBox - w) * 0.5);

@@ -1,7 +1,7 @@
 // Camera: one persistent world (x = along the kingdom road, z = depth across it,
-// y = height) projected either as an upright side view (top/bottom screen edges)
-// or as an angled bird's-eye view (left/right screen edges).
-import { clamp, lerp } from './util.js';
+// y = height) projected from the overlook. Vertical docks turn the view to
+// look along the valley, with the castle at the foot of the frame.
+import { clamp } from './util.js';
 
 export const LANE = { min: -2, max: 101 };
 export const ZMAX = 6.5;
@@ -21,8 +21,9 @@ export const cam = {
   kz: 12,             // px per unit across depth (top view)
   ks: 12,             // sprite px per unit
   depthF: 0.22,       // side view: how much depth lifts things up the screen
-  camX: 50, targetX: 50,
+  camX: 50,
   groundY: 160, baseY: 900,
+  pitch: 0,          // vertical dock: cross-valley slope in the image
   showcase: false,
   mirror: false,      // right edge mirrors depth so the road hugs the screen edge
   shake: 0,
@@ -32,51 +33,56 @@ export const cam = {
 export function configure(view, W, H, dpr, showcase = false, mirror = false, edge = 'bottom') {
   cam.view = view; cam.edge = edge; cam.W = W; cam.H = H; cam.dpr = dpr; cam.showcase = showcase; cam.mirror = mirror;
   if (view === 'side') {
-    const fit = W / 104;
-    cam.k = showcase ? Math.max(fit, H / 25) : fit;
-    cam.ks = Math.min(cam.k, H / 16.7);
-    // depth band scales with strip height so the diorama fills the strip
-    cam.depthF = Math.min(showcase ? 0.34 : 0.42, H * 0.32 / (2 * ZMAX * cam.k));
-    cam.groundY = showcase ? H * 0.70 : H * 0.66;
-    cam.camX = cam.targetX = 50;
-    clampCam();
+    cam.k = W / 108;
+    const skylineRoom = 16.7 + 3.3 * clamp((W / H - 8) / 4);
+    cam.ks = Math.min(showcase ? clamp(H / 45, cam.k, cam.k * 1.38) : cam.k, H / skylineRoom);
+    // The town sits above the foreground in the image, with room to see down
+    // onto the pond and the fields between the town road and the hillside.
+    cam.depthF = H * 0.023 / cam.k;
+    cam.groundY = H * (showcase ? 0.55 : 0.54);
+    cam.camX = 50;
   } else {
-    const head = Math.min(H * 0.28, Math.max(144, W * 0.55));
-    const foot = Math.min(H * 0.14, Math.max(35, W * 0.23));
+    const head = Math.min(H * 0.25, Math.max(108, W * 0.45));
+    const foot = Math.min(H * 0.22, Math.max(W * 0.33, H * 0.117));
     cam.k = (H - foot - head) / LANE.max;
     cam.kz = Math.max(1, (W - 14) / (TOP_Z_MAX - TOP_Z_MIN));
     cam.ks = Math.min(cam.kz * 0.76, cam.k * 1.85);
     cam.baseY = H - foot;
+    cam.pitch = Math.min(0.18, H / (W * 5));
   }
 }
 
-// The event route winds across the grassy crown of a natural foreground cliff overlooking the kingdom.
-// Kept continuous (unclamped u) beyond both screen edges so characters and vehicles enter and exit seamlessly.
+export function horizonY() {
+  return cam.groundY - ZMAX * cam.k * cam.depthF - 6;
+}
+
+// Cross-sections of the same near slope, viewed from its uphill side. Depth
+// foreshortens the trail and the turf as they turn away from the viewer.
+export function overlookY(u, cross = 0) {
+  const top = cam.view === 'top';
+  const q = top && cam.mirror ? 1 - u : u;
+  const rise = top ? cam.H - cam.baseY : cam.H * 0.265;
+  const vanishingY = cam.H - rise * 2.55;
+  const depth = Math.sin(q * 7.5 - 1.05) * 0.44 + Math.sin(q * 12.1 + 1.2) * 0.16 + cross;
+  const lift = 0.085 * Math.sin(q * 5.2 + 0.75)
+    + cross * (0.2 + 0.11 * Math.cos(q * 8.2 - 0.5));
+  return vanishingY + rise * (1.98 - lift) / (1 + depth * 0.13);
+}
+
+// The route is continuous outside the frame as well as inside it.
 export function foregroundY(u) {
-  if (cam.view === 'top') {
-    const verge = Math.max(24, (cam.H - cam.baseY) * 0.50);
-    return cam.H - verge * (1.0 + 0.055 * Math.sin(u * 4.2 - 0.35) + 0.025 * Math.cos(u * 7.8));
-  }
-  const f = cam.edge === 'top' ? 0.145 : cam.showcase ? 0.145 : 0.165;
-  const verge = cam.H * f;
-  return cam.H - verge * (1.02 + 0.065 * Math.sin(u * 4.8 - 0.55) + 0.03 * Math.cos(u * 9.2 + 0.4));
+  return overlookY(u);
+}
+
+export function sceneryScale(x, z) {
+  return cam.view === 'side' ? 1 / (1 + z * 0.013) : 1 / (1 + x * 0.0028);
 }
 
 export function visibleSpan() {
   return cam.view === 'side' ? cam.W / cam.k : 102;
 }
 
-function clampCam() {
-  const half = cam.W / cam.k / 2;
-  const lo = LANE.min + half, hi = LANE.max - half;
-  cam.camX = lo > hi ? 50 : clamp(cam.camX, lo, hi);
-}
-
 export function updateCam(dt) {
-  if (cam.view === 'side' && cam.showcase) {
-    cam.camX = lerp(cam.camX, cam.targetX, 1 - Math.exp(-dt * 0.9));
-    clampCam();
-  }
   if (cam.shake > 0) {
     cam.shake = Math.max(0, cam.shake - dt * 2.5);
     const m = cam.shake * cam.shake * 6;
@@ -88,13 +94,14 @@ export function updateCam(dt) {
 // world -> screen (CSS px). Returns a reused array: copy if you keep it.
 const out = [0, 0];
 export function P(x, z, y = 0) {
+  const scale = sceneryScale(x, z);
   if (cam.view === 'side') {
-    out[0] = cam.W / 2 + (x - cam.camX) * cam.k + cam.sx;
-    out[1] = cam.groundY - z * cam.k * cam.depthF - y * cam.ks + cam.sy;
+    out[0] = cam.W / 2 + ((x - cam.camX) * scale + z * 0.12) * cam.k + cam.sx;
+    out[1] = cam.groundY - (z * cam.k * cam.depthF + y * cam.ks) * scale + cam.sy;
   } else {
-    const zz = (z - TOP_Z_CENTER) * (cam.mirror ? -1 : 1);
-    out[0] = cam.W / 2 + zz * cam.kz + cam.sx;
-    out[1] = cam.baseY - x * cam.k - y * cam.ks * 0.8 + cam.sy;
+    const across = (z - TOP_Z_CENTER) * cam.kz * scale;
+    out[0] = cam.W / 2 + across * (cam.mirror ? -1 : 1) + cam.sx;
+    out[1] = cam.baseY - x * cam.k + across * cam.pitch - y * cam.ks * 0.8 * scale + cam.sy;
   }
   return out;
 }
@@ -102,13 +109,14 @@ export function Pc(x, z, y = 0) { const p = P(x, z, y); return [p[0], p[1]]; }
 
 export function screenToWorld(sx, sy) {
   if (cam.view === 'side') {
-    const x = cam.camX + (sx - cam.sx - cam.W / 2) / Math.max(0.01, cam.k);
-    const z = (cam.groundY + cam.sy - sy) / Math.max(0.01, cam.k * cam.depthF);
+    const depth = (cam.groundY + cam.sy - sy) / (cam.k * cam.depthF);
+    const z = depth / Math.max(0.01, 1 - depth * 0.013);
+    const x = cam.camX + ((sx - cam.sx - cam.W / 2) / cam.k - z * 0.12) / sceneryScale(0, z);
     return [x, z];
   }
-  const zz = ((sx - cam.sx - cam.W / 2) / Math.max(0.01, cam.kz)) * (cam.mirror ? -1 : 1);
-  const z = TOP_Z_CENTER + zz;
-  const x = (cam.baseY + cam.sy - sy) / Math.max(0.01, cam.k);
+  const across = (sx - cam.sx - cam.W / 2) * (cam.mirror ? -1 : 1);
+  const x = (cam.baseY + cam.sy - sy + across * cam.pitch) / cam.k;
+  const z = TOP_Z_CENTER + across / (cam.kz * sceneryScale(x, 0));
   return [x, z];
 }
 

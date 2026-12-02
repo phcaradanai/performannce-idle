@@ -84,7 +84,7 @@ function stageMetrics() {
   const narrow = cam.W < 420;
   const center = cam.W * (narrow ? 0.5 : cam.view === 'top' ? 0.52 : 0.48);
   const unit = clamp(Math.min(cam.ks * 1.15, cam.H * 0.13, cam.W * 0.075), 11, 22);
-  const roadY = (px) => foregroundY(clamp(px / Math.max(1, cam.W), 0, 1)) - unit * 0.18;
+  const roadY = (px) => foregroundY(px / cam.W) - unit * 0.18;
   return { narrow, center, unit, roadY };
 }
 
