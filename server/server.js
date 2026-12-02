@@ -11,15 +11,17 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const { randomUUID } = require('crypto');
+const saveFormat = import('../public/js/save-format.mjs');
 
 const PORT = Number(process.env.PORT) || 7777;
 const ROOT = path.join(__dirname, '..');
 const PUB = path.join(ROOT, 'public');
 // a second copy on another port (development) keeps its own save
 // Everything personal (save, chronicle, photos, preferences, log) lives in one data folder. An installed copy sets
-// CORE_DEFENDER_DATA to %LOCALAPPDATA%\Core Defender so updates and uninstalls never touch it; a development
+// CORE_DEFENDER_DATA to %LOCALAPPDATA%\CoreDefender\data so updates and uninstalls never touch it; a development
 // checkout keeps its files beside the server.
-const VERSION = '0.9.0-beta.1';
+const VERSION = '0.9.0-beta.4';
 const DATA = process.env.CORE_DEFENDER_DATA ? path.resolve(process.env.CORE_DEFENDER_DATA) : __dirname;
 try { fs.mkdirSync(DATA, { recursive: true }); } catch (_) {}
 const SAVE_FILE = path.join(DATA, PORT === 7777 ? 'save.json' : `save-${PORT}.json`);
@@ -235,11 +237,12 @@ function shortcut(where, create) {
 
 // ------------------------------------------------------------------ HTTP
 const MIME = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
 };
 const clients = new Set();
 let lastPerf = '';
+let quitRequested = false;
 function readBody(req, cb, max = 400000) {
   let body = '', dead = false;
   req.on('data', (c) => { if (dead) return; body += c; if (body.length > max) { dead = true; req.destroy(); } });
@@ -263,6 +266,87 @@ function allowed(req) {
   if (site && site !== 'same-origin' && site !== 'none') return false;
   return true;
 }
+
+const TRANSFER_LIMIT = 1024 * 1024;
+let importing = false, importedAt = 0, importEpoch = null;
+
+async function legacySaves() {
+  const { parseTransfer } = await saveFormat;
+  const home = os.homedir();
+  const roots = [path.dirname(ROOT), ROOT, DATA, process.cwd(), path.join(DATA, 'legacy-import')];
+  for (const base of [home, process.env.OneDrive].filter(Boolean)) {
+    roots.push(...['Desktop','Documents','Downloads','เดสก์ท็อป','เอกสาร'].map(name => path.join(base, name)));
+  }
+  if (process.env.LOCALAPPDATA) {
+    roots.push(...['Core Defender','CoreDefender','Programs/Core Defender'].map(name => path.join(process.env.LOCALAPPDATA, name)));
+  }
+  const folders = new Set(roots.map(dir => path.resolve(dir)));
+  for (const root of [...folders]) {
+    if (root === path.resolve(DATA) || root === process.cwd()) continue;
+    const items = await fs.promises.readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const item of items.filter(e => e.isDirectory()).slice(0, 100)) folders.add(path.join(root, item.name));
+  }
+  const found = [];
+  const seen = new Set();
+  for (const root of folders) for (const dir of [root, path.join(root, 'server'), path.join(root, 'app/server')]) {
+    const file = path.join(dir, 'save.json');
+    if (dir === path.resolve(DATA) || seen.has(file)) continue;
+    seen.add(file);
+    try {
+      const stat = await fs.promises.stat(file);
+      if (!stat.isFile() || stat.size > TRANSFER_LIMIT) continue;
+      const { save } = parseTransfer(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+      const win = await fs.promises.readFile(path.join(dir, 'prefs.json'), 'utf8')
+        .then(raw => JSON.parse(raw), () => ({})).catch(() => ({}));
+      found.push({ label: dir, modified: save.savedAt || stat.mtimeMs,
+        bundle: { format: 'core-defender-save', version: 1, kingdom: save, window: win } });
+    } catch (_) {}
+  }
+  return found.sort((a, b) => b.modified - a.modified).slice(0, 8);
+}
+
+async function importKingdom(body, res) {
+  if (importing) return json(res, 409);
+  let transfer, incoming;
+  try {
+    const { parseTransfer } = await saveFormat;
+    incoming = JSON.parse(body);
+    transfer = parseTransfer(incoming.transfer);
+  } catch (_) { return json(res, 400); }
+  if (importing) return json(res, 409);
+  importing = true;
+  const temporary = SAVE_FILE + '.' + randomUUID() + '.tmp';
+  try {
+    await flushWrites();
+    const backup = path.join(DATA, 'save-backups', new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID());
+    await fs.promises.mkdir(backup, { recursive: true });
+    for (const file of [SAVE_FILE, SAVE_FILE + '.bak', PREFS_FILE, LEDGER_FILE, ALBUM_FILE]) {
+      try { await fs.promises.copyFile(file, path.join(backup, path.basename(file))); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    if (incoming.previous) await fs.promises.writeFile(path.join(backup, 'browser-save.json'), JSON.stringify(incoming.previous), { flag: 'wx' });
+    const stamp = Date.now();
+    const saved = { ...transfer.save, savedAt: stamp, importEpoch: randomUUID() };
+    await fs.promises.writeFile(temporary, JSON.stringify(saved), { flag: 'wx' });
+    await fs.promises.rename(temporary, SAVE_FILE);
+    importedAt = stamp;
+    importEpoch = saved.importEpoch;
+    prefs = { ...prefs, ...sanitize(transfer.prefs) };
+    savePrefs();
+    agentConfig();
+    await flushWrites();
+    json(res, 200, saved);
+    const event = 'event: ui\ndata: {"saveImported":true}\n\n';
+    for (const client of clients) client.write(event);
+  } catch (error) {
+    log('Save import failed:', error.message);
+    json(res, 500);
+  } finally {
+    importing = false;
+    await fs.promises.unlink(temporary).catch(() => {});
+  }
+}
+
 const server = http.createServer((req, res) => {
   if (!allowed(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('Forbidden'); return; }
   let url;
@@ -340,6 +424,12 @@ const server = http.createServer((req, res) => {
       });
     }
   }
+  if (p === '/api/save/legacy' && req.method === 'GET') {
+    return legacySaves().then(list => json(res, 200, list), () => json(res, 500));
+  }
+  if (p === '/api/save/import' && req.method === 'POST') {
+    return readBody(req, body => importKingdom(body, res), 2 * TRANSFER_LIMIT);
+  }
   if (p === '/api/save') {
     if (req.method === 'GET') {
       fs.readFile(SAVE_FILE, 'utf8', (err, data) => {
@@ -358,6 +448,7 @@ const server = http.createServer((req, res) => {
         try {
           const d = JSON.parse(body);
           if (!d || d.v !== 1 || !d.res || typeof d.res !== 'object') return json(res, 400);
+          if (importing || (importedAt && (d.importEpoch !== importEpoch || (d.savedAt || 0) < importedAt))) return json(res, 409);
           atomicWrite(SAVE_FILE, body, true);
           json(res, 204);
         }
@@ -365,6 +456,7 @@ const server = http.createServer((req, res) => {
       });
     }
     if (req.method === 'DELETE') {
+      importedAt = 0; importEpoch = null;
       fs.unlink(SAVE_FILE, () => {});
       fs.unlink(SAVE_FILE + '.bak', () => {});
       return json(res, 204);
@@ -396,7 +488,16 @@ const server = http.createServer((req, res) => {
       // local scripting/testing: drive the page (open the Almanac on a tab, switch language)
       else if (c.op === 'ui') { const msg = 'event: ui' + String.fromCharCode(10) + 'data: ' + JSON.stringify(c) + String.fromCharCode(10, 10); for (const r of clients) { try { r.write(msg); } catch (_) {} } }
       else if (c.op === 'desktopShortcut') shortcut('desktop', true);
-      else if (c.op === 'quit') { json(res, 204); setTimeout(() => shutdown('quit from app'), 150); return; }
+      else if (c.op === 'quit') {
+        json(res, 204);
+        if (!quitRequested) {
+          quitRequested = true;
+          // Give the dock time to send its current save while its page is still running.
+          for (const client of clients) client.write('event: ui\ndata: {"saveForQuit":true}\n\n');
+          setTimeout(() => shutdown('quit from app'), clients.size ? 600 : 0);
+        }
+        return;
+      }
       json(res, 204);
     });
   }

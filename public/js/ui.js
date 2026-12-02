@@ -9,6 +9,7 @@ import { audio, setSound } from './audio.js';
 import { clamp, THEMES, themeId, applyTheme, PAL } from './util.js';
 import { clearSprites, drawEnemy, fx, setGlow } from './art.js';
 import './atmosphere-text.js';
+import { chooseSave, exportSave, offerLegacySave } from './save-transfer.js';
 import { artMode, setArtMode } from './watercolor.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
 import { toggleFollow } from './adventure.js';
@@ -554,6 +555,7 @@ function buildAlmanac() {
       <div class="links"><button class="link" id="deskBtn">${tr('alm.shortcut')}</button><button class="link warn" id="quitBtn">${tr('alm.quit')}</button></div></div>` : ''}
     <div><div class="sec">${tr('alm.insight')}</div>${tg('heraldBtn', 'opt.heralds')}${tg('lensTog', 'opt.lens')}<div class="scen">${tr('alm.insightNote')}</div></div>
     <div><div class="sec">${tr('alm.cost')}</div><div class="stats" id="cost"></div>
+      <div class="links"><button class="link" id="exportSaveBtn">${tr('save.export')}</button><button class="link" id="importSaveBtn">${tr('save.import')}</button><button class="link" id="findSaveBtn">${tr('save.find')}</button></div>
       <div class="links"><button class="link warn" id="resetBtn">${tr('alm.reset')}</button></div></div>
   </section>`;
   $('almX').onclick = () => toggleAlmanac(false);
@@ -596,6 +598,9 @@ function buildAlmanac() {
     $('deskBtn').onclick = () => { app.op('desktopShortcut'); $('deskBtn').textContent = tr('alm.shortcutDone'); };
     $('quitBtn').onclick = () => { app.op('quit'); document.body.style.opacity = 0.4; };
   }
+  $('exportSaveBtn').onclick = exportSave;
+  $('importSaveBtn').onclick = chooseSave;
+  $('findSaveBtn').onclick = () => offerLegacySave(true);
   $('resetBtn').onclick = () => { if (confirm(tr('alm.resetAsk'))) { resetSave(); location.reload(); } };
   // delegated buttons inside live-rendered panes
   el.addEventListener('click', (e) => {

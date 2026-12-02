@@ -364,22 +364,23 @@ launch it follows the system language.
 Heavy load swaps two small foes for one elite (never more units), and every wave
 pays a fixed bounty, so earnings don't depend on how hard your PC is working.
 
-## Installing (Windows 10 / 11)
+## Installing (Windows 10 / 11, x64)
 
-Run `CoreDefenderSetup-<version>.exe`. It installs for your user account only (no administrator rights), bundles its own
-Node.js runtime (nothing else to install) and adds a Start Menu shortcut, plus optional desktop and *Start with Windows*
-shortcuts. The kingdom opens docked to the bottom of your screen; the window uses Microsoft Edge WebView2, which ships with
-Windows 11 and current Windows 10 (without it the game opens in your default browser instead).
+Run `CoreDefenderSetup-<version>.exe`. Setup installs for your Windows account and includes the Node.js
+runtime, a Start Menu shortcut, and optional desktop and *Start with Windows* shortcuts. If WebView2 is
+missing, setup runs Microsoft's included bootstrapper. An internet connection is needed to download the
+runtime. Core Defender opens in your default browser if WebView2 is still unavailable.
 
-- **Updating:** run a newer setup over the old one. It stops the running copy, swaps the program folder (the old one is put
-  back if anything fails) and leaves your kingdom alone.
-- **Your kingdom** (save, chronicle, photos, preferences, log) lives in `%LOCALAPPDATA%\CoreDefender\data`, apart from the
-  program, so updates and uninstalls never touch it. Uninstall from *Settings → Apps* (or `Uninstall.exe`); it asks whether
-  to keep the kingdom. Silent forms: `CoreDefenderSetup.exe /S [/nodesktop] [/startup] [/nolaunch]`, `Uninstall.exe /S [/purge]`.
-- **One copy at a time:** starting it again just brings the existing window forward. Quit from the in-game menu, or close the
-  window; everything it started ends with it.
-- Building the installer yourself: `npm run build` (or `powershell -File build/build.ps1`) needs only Windows and a Node.js
-  to bundle; the output is `dist/CoreDefenderSetup-<version>.exe` with a SHA-256 file.
+- **Updating:** run the new setup. It finds your existing install, closes it cleanly, and backs up the kingdom
+  and desktop app preferences to `%LOCALAPPDATA%\CoreDefender\backups` before swapping the program files.
+  Setup keeps the existing program location and shortcut choices.
+- **Data:** saves, Chronicle, photos, and window preferences live in `%LOCALAPPDATA%\CoreDefender\data`.
+  Language and other presentation settings live in the WebView2 profile alongside it. The Chronicle still
+  keeps its rolling five-hour window.
+- **Uninstalling:** use *Settings > Apps* or `Uninstall.exe`. Setup offers to keep your kingdom.
+  Silent forms: `CoreDefenderSetup.exe /S [/nodesktop] [/startup] [/nolaunch]`, `Uninstall.exe /S [/purge]`.
+- **Building:** `npm run build` uses the Windows C# compiler, your Node.js runtime, and Microsoft's signed
+  WebView2 bootstrapper. Look in `dist` for the versioned installer and `SHA256SUMS.txt`.
 
 ## Privacy and security
 

@@ -2,6 +2,7 @@
 import { tele, connectLive, updateTelemetry } from './telemetry.js';
 import { cam, configure, updateCam } from './cam.js';
 import * as W from './world.js';
+import { offerLegacySave, transferInProgress } from './save-transfer.js';
 import { renderFrame, hitTest, hover, invalidateStatic } from './render.js';
 import { clearSprites } from './art.js';
 import * as UI from './ui.js';
@@ -26,7 +27,7 @@ import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { isArranging, beginDrag, moveDrag, endDrag, undoLayout, layoutDebug } from './layout.js';
 import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug } from './focus.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
-import { startInsight, loadLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
+import { startInsight, loadLedger, saveLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
 import { tickAtmos } from './atmos.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
@@ -91,6 +92,8 @@ addEventListener('cd-prefs', (ev) => {
 });
 addEventListener('cd-ui', (ev) => {
   const d = ev.detail || {};
+  if (d.saveImported && !transferInProgress) { W.pauseSaving(); location.reload(); return; }
+  if (d.saveForQuit) { W.pushToServer(W.save()); saveLedger(); }
   if (d.lang) setLang(d.lang);
   if (d.almanac != null) UI.toggleAlmanac(!!d.almanac);
   if (d.tab) UI.showTab(d.tab);
@@ -367,6 +370,7 @@ bindFocusWorld({
 initGuests();
 startRoster();   // the village's working citizens come from the machine's apps
 await W.syncFromServer();
+await offerLegacySave();
 const back = W.load();
 initGuests();
 if (back) setAway(back.away * 1000);

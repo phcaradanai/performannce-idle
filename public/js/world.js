@@ -1374,11 +1374,13 @@ function coreDims() {
 
 // ------------------------------------------------------------------ save / load
 const KEY = 'coreDefender.save.v1';
-let noSave = false;
+let noSave = false, importEpoch;
+export function pauseSaving() { noSave = true; }
+export function resumeSaving() { noSave = false; }
 export function save() {
   if (noSave) return;
   const data = {
-    v: 1, savedAt: Date.now(), t: S.t, day: S.day, res: S.res, total: S.total, wave: S.wave,
+    v: 1, importEpoch, savedAt: Date.now(), t: S.t, day: S.day, res: S.res, total: S.total, wave: S.wave,
     houses: S.houses.map((h) => h.lvl), towers: S.towers.map((t) => [t.type, t.lvl]), econ: S.econ,
     gate: S.gate.lvl, guards: S.guards, steward: S.steward, stats: S.stats, rank: S.rank, seen: S.seen,
     proj: S.proj, build: S.build, pin: S.pin, exp: S.exp, expN: S.expN, expDest: S.expDest, relics: S.relics, adv: S.adv, profSeen: S.profSeen, fest: S.fest, festN: S.festN,
@@ -1415,6 +1417,7 @@ export function load() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
   if (!d || d.v !== 1) return null;
+  importEpoch = d.importEpoch;
   S.t = d.t || 0; S.day = d.day ?? 0.3; Object.assign(S.res, d.res); Object.assign(S.total, d.total || {});
   S.wave = d.wave || 0; S.econ = { ...S.econ, ...d.econ };
   d.houses?.forEach((l, i) => S.houses[i] && (S.houses[i].lvl = l));
