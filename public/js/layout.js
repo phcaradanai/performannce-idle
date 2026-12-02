@@ -30,17 +30,27 @@ export const PLACEABLE_PROPS = [
 const SITE_DEFAULTS = {
   granary: { x: 25.5, z: 4.6 },
   mill: { x: 34.8, z: 5.3 },
+  forge: { x: 25.0, z: -3.3 },
   mine: { x: 44.0, z: 5.6 },
-  barn: { x: 19.8, z: -4.4 },
+  barn: { x: 19.4, z: -4.8 },
+  well: { x: 19.2, z: -1.75 },
 };
 const PROJ_KEYS = ['fountain', 'gardens', 'market', 'bell', 'conservatory', 'library', 'amphitheater', 'observatory', 'skyharbor', 'spire'];
+const OUTER_PROJS = new Set(['observatory', 'skyharbor', 'spire']);
 
 let version = 1;
 let arranging = false;
 let tool = 'move'; // 'move' | 'erase' | 'place:<propId>'
-let dragging = null; // { key, propRef, ox, oz, startX, startZ, moved }
+let dragging = null; // { key, propRef, ox, oz, startX, startZ, prevPos, curX, curZ, label, eval, moved }
 let nextPropId = 1;
+let keepProvider = null; // { ids, spot, shown }
+let placeConfirm = null; // { x, z, rx, rz, offX, t, dur, label }
+let rejectFlash = null;  // { x, z, rx, rz, offX, t, dur, reason }
+let lastOverlayAt = 0;
 const undoStack = [];
+
+export function registerKeepProvider(provider) { keepProvider = provider; }
+export const isDraggingLayout = () => !!dragging;
 
 export const layoutVersion = () => version;
 export const canUndo = () => undoStack.length > 0;
@@ -108,115 +118,198 @@ export function layoutPos(key, defX, defZ) {
   return { x: defX, z: defZ };
 }
 
+function entityFootprint(key) {
+  const top = cam.view === 'top';
+  if (key.startsWith('house:')) return { rx: 1.4, rz: 0.44, colR: 2.35, offX: 0, offZ: 0, zone: 'village', minX: 8.5, maxX: 43.5, minZ: -5.4, maxZ: 5.2 };
+  if (key.startsWith('tower:')) return { rx: 1.15, rz: 0.38, colR: 2.05, offX: 0, offZ: 0, zone: 'defense', minX: 49.0, maxX: 76.5, minZ: -4.8, maxZ: 4.8 };
+  if (key === 'site:granary') return { rx: top ? 1.85 : 2.25, rz: top ? 0.95 : 0.52, colR: 2.4, offX: top ? 0.95 : 1.15, offZ: top ? 0.15 : 0, zone: 'village', minX: 9.0, maxX: 40.5, minZ: -5.2, maxZ: 5.3 };
+  if (key === 'site:mine') return { rx: 1.45, rz: 0.45, colR: 2.3, offX: 0, offZ: 0, zone: 'village', minX: 11.5, maxX: 44.3, minZ: -5.0, maxZ: 5.8 };
+  if (key === 'site:well') return { rx: 0.85, rz: 0.30, colR: 1.5, offX: 0, offZ: 0, zone: 'village', minX: 8.0, maxX: 44.0, minZ: -5.4, maxZ: 5.4 };
+  if (key.startsWith('site:')) return { rx: 1.35, rz: 0.42, colR: 2.2, offX: 0, offZ: 0, zone: 'village', minX: 8.5, maxX: 43.8, minZ: -5.4, maxZ: 5.5 };
+  if (key.startsWith('proj:')) {
+    const pk = key.slice(5);
+    if (OUTER_PROJS.has(pk)) return { rx: 1.35, rz: 0.42, colR: 2.2, offX: 0, offZ: 0, zone: 'defense', minX: 49.0, maxX: 76.5, minZ: -5.0, maxZ: 6.4 };
+    return { rx: 1.35, rz: 0.42, colR: 2.2, offX: 0, offZ: 0, zone: 'village', minX: pk === 'gardens' ? 4.4 : 7.5, maxX: 44.0, minZ: -5.6, maxZ: 6.2 };
+  }
+  if (key.startsWith('keep:')) return { rx: 0.85, rz: 0.30, colR: 1.3, offX: 0, offZ: 0, zone: 'realm', minX: 6.5, maxX: 86.0, minZ: -5.8, maxZ: 5.8, isKeep: true };
+  return { rx: 0.80, rz: 0.28, colR: 1.15, offX: 0, offZ: 0, zone: 'realm', minX: 6.5, maxX: 86.0, minZ: -5.8, maxZ: 5.8, isProp: true, isArch: key.includes('Arch') };
+}
+
 function obstacleList(excludeKey) {
   const list = [];
   if (!W) return list;
-  const isProp = excludeKey.startsWith('prop:');
+  const fpSelf = entityFootprint(excludeKey);
+  const smallSelf = fpSelf.isProp || fpSelf.isKeep || excludeKey === 'site:well';
   W.S.houses.forEach((h, i) => {
     const k = `house:${i}`;
-    if (k !== excludeKey && h.lvl > 0) {
-      const p = layoutPos(k, h.x, h.z);
-      list.push({ x: p.x, z: p.z, r: isProp ? 1.85 : 2.5 });
-    }
+    if (k === excludeKey) return;
+    const p = layoutPos(k, h.x, h.z);
+    const rr = smallSelf ? 1.55 : (h.lvl > 0 ? 2.3 : 1.9);
+    list.push({ key: k, x: p.x, z: p.z, r: rr, rx: 1.35, rz: 0.42, label: tr(h.lvl ? 'lbl.cottage' : 'lbl.plot') });
   });
   W.S.towers.forEach((tw, i) => {
     const k = `tower:${i}`;
-    if (k !== excludeKey && tw.type) {
-      const p = layoutPos(k, tw.x, tw.z);
-      list.push({ x: p.x, z: p.z, r: isProp ? 1.5 : 2.1 });
-    }
+    if (k === excludeKey) return;
+    const p = layoutPos(k, tw.x, tw.z);
+    const rr = smallSelf ? 1.35 : (tw.type ? 2.0 : 1.75);
+    list.push({ key: k, x: p.x, z: p.z, r: rr, rx: 1.1, rz: 0.36, label: tr(tw.type ? 'lbl.' + tw.type : 'lbl.towerPlot') });
   });
   for (const sk of Object.keys(SITE_DEFAULTS)) {
+    if (sk === 'barn' && !(W.S.farm?.barn > 0)) continue;
     const k = `site:${sk}`;
     if (k === excludeKey) continue;
-    const def = SITE_DEFAULTS[sk];
-    const p = layoutPos(k, def.x, def.z);
-    list.push({ x: p.x, z: p.z, r: isProp ? 1.85 : 2.4 });
+    const s = W.siteAt(sk);
+    if (!s) continue;
+    const rad = smallSelf ? (sk === 'well' ? 1.05 : 1.7) : (sk === 'well' ? 1.5 : 2.25);
+    list.push({ key: k, x: s.x, z: s.z, r: rad, rx: sk === 'well' ? 0.85 : 1.3, rz: sk === 'well' ? 0.3 : 0.4, label: tr(sk === 'mill' ? 'lbl.mill' : 'lbl.' + sk) });
+    if (sk === 'granary') {
+      const top = cam.view === 'top';
+      list.push({ key: `${k}:silos`, x: s.x + (top ? 2.2 : 2.75), z: s.z + (top ? 0.2 : 0.3), r: smallSelf ? 1.25 : 1.75, rx: 1.1, rz: top ? 0.85 : 0.35, label: tr('lbl.granary') });
+    }
+    if (sk === 'mine') {
+      const sp = W.siteAt('stonepile');
+      if (sp) list.push({ key: `${k}:stones`, x: sp.x, z: sp.z, r: smallSelf ? 1.05 : 1.45, rx: 0.9, rz: 0.3, label: tr('lbl.stones') });
+    }
   }
   for (const pk of PROJ_KEYS) {
     const k = `proj:${pk}`;
-    if (k === excludeKey || !W.S.proj?.[pk]) continue;
+    const building = W.S.build?.k === pk;
+    if (k === excludeKey || (!W.S.proj?.[pk] && !building)) continue;
     const pj = W.projDef?.(pk);
     if (!pj) continue;
     const p = layoutPos(k, pj.x, pj.z);
-    list.push({ x: p.x, z: p.z, r: isProp ? 1.7 : 2.3 });
+    list.push({ key: k, x: p.x, z: p.z, r: smallSelf ? 1.5 : 2.15, rx: 1.25, rz: 0.38, label: tr('proj.' + pk) });
   }
-  if (!isProp) {
-    // Keep buildings clear of Core & Gate
-    list.push({ x: 4.0, z: 0.6, r: 3.4 });
-    list.push({ x: 46.5, z: roadOffset(46.5), r: 2.8 });
+  if (keepProvider) {
+    for (const id of keepProvider.ids) {
+      const k = `keep:${id}`;
+      if (k === excludeKey || !keepProvider.shown(id)) continue;
+      const sp = keepProvider.spot(id);
+      if (sp) list.push({ key: k, x: sp.x, z: sp.z, r: smallSelf ? 0.95 : 1.35, rx: 0.8, rz: 0.28, label: tr('k.' + id) });
+    }
   }
+  const props = ensureLayout().props || [];
+  for (const pr of props) {
+    const k = `prop:${pr.id}`;
+    if (k === excludeKey) continue;
+    list.push({ key: k, x: pr.x, z: pr.z, r: smallSelf ? 0.9 : 1.25, rx: 0.8, rz: 0.28, label: tr('prop.' + pr.kind) });
+  }
+  const cz = W.coreZ ? W.coreZ() : 0.6;
+  const gateX = W.GATE_X ?? 46.5;
+  list.push({ key: 'fixed:core', x: W.CORE_X ?? 4.0, z: cz, r: smallSelf ? 2.6 : 3.35, rx: 2.4, rz: 0.85, label: tr('lbl.castle') });
+  list.push({ key: 'fixed:gate', x: gateX, z: roadOffset(gateX), r: smallSelf ? 1.9 : 2.65, rx: 1.5, rz: 0.7, label: tr('lbl.gate') });
   return list;
 }
 
-export function clampPlacement(key, rawX, rawZ) {
-  let x = rawX, z = rawZ;
-  if (key.startsWith('house:')) {
-    x = clamp(x, 8.5, 43.5);
-    z = clamp(z, -5.6, 5.2);
-  } else if (key.startsWith('tower:')) {
-    x = clamp(x, 49.0, 76.0);
-    z = clamp(z, -4.8, 4.8);
-  } else if (key.startsWith('prop:')) {
-    x = clamp(x, 6.5, 86.0);
-    z = clamp(z, -6.0, 6.0);
-  } else {
-    x = clamp(x, 7.5, 76.0);
-    z = clamp(z, -5.6, 6.2);
-  }
-
-  let adjusted = false;
-  // Keep clear of the main road strip (unless it's an arch spanning it)
-  const rz = roadOffset(x);
-  if (!key.startsWith('prop:') || !key.includes('Arch')) {
-    const dz = z - rz;
-    if (Math.abs(dz) < 1.55) {
-      z = rz + (dz >= 0 ? 1.55 : -1.55);
-      adjusted = true;
+function snapCoords(key, rawX, rawZ) {
+  let x = clamp(Math.round(rawX * 4) / 4, 4.2, 90.0);
+  let z = clamp(Math.round(rawZ * 4) / 4, -6.2, 6.4);
+  let snapGuideZ = null;
+  if (!key.startsWith('prop:') && !key.startsWith('keep:')) {
+    const peers = [];
+    if (key.startsWith('house:')) W.S?.houses?.forEach((h, i) => { if (`house:${i}` !== key) peers.push(layoutPos(`house:${i}`, h.x, h.z)); });
+    else if (key.startsWith('tower:')) W.S?.towers?.forEach((t, i) => { if (`tower:${i}` !== key) peers.push(layoutPos(`tower:${i}`, t.x, t.z)); });
+    else if (key.startsWith('site:')) Object.keys(SITE_DEFAULTS).forEach((sk) => { if (`site:${sk}` !== key && (sk !== 'barn' || W.S?.farm?.barn > 0)) { const s = W.siteAt?.(sk); if (s) peers.push(s); } });
+    let bestDz = 0.28;
+    for (const p of peers) {
+      if (Math.abs(p.x - x) > 18) continue;
+      const dz = Math.abs(p.z - z);
+      if (dz < bestDz) { bestDz = dz; z = +p.z.toFixed(2); snapGuideZ = z; }
     }
   }
-  // Keep clear of the duck pond
-  const pdx = (x - 5.2) / 3.5, pdz = (z + 4.6) / 1.65;
-  if (pdx * pdx + pdz * pdz < 1) {
-    z = z >= -4.6 ? -2.9 : -6.2;
-    adjusted = true;
-  }
+  return { x: +x.toFixed(2), z: +z.toFixed(2), snapGuideZ };
+}
 
-  // Soft collision push-out against existing buildings/structures
-  const obs = obstacleList(key);
-  for (let pass = 0; pass < 2; pass++) {
-    for (const o of obs) {
-      const dx = x - o.x, dz = (z - o.z) * 1.15;
-      const d = Math.hypot(dx, dz);
-      if (d < o.r) {
-        adjusted = true;
-        const nx = d > 0.01 ? dx / d : 1;
-        const nz = d > 0.01 ? dz / d : 0;
-        x += nx * (o.r - d + 0.15);
-        z += (nz * (o.r - d + 0.15)) / 1.15;
+export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
+  const fp = entityFootprint(key);
+  const sn = snap ? snapCoords(key, rawX, rawZ) : { x: +clamp(rawX, 4.2, 90.0).toFixed(2), z: +clamp(rawZ, -6.2, 6.4).toFixed(2), snapGuideZ: null };
+  const x = sn.x, z = sn.z;
+  const reasons = [];
+  const gateX = W?.GATE_X ?? 46.5;
+
+  // 1. Zone constraints
+  if (fp.zone === 'village' && x > gateX - 2.2) reasons.push('zone_village');
+  else if (fp.zone === 'defense' && x < gateX + 2.0) reasons.push('zone_defense');
+  else if (x < fp.minX || x > fp.maxX || z < fp.minZ || z > fp.maxZ) reasons.push('zone_bounds');
+
+  // 2. Coastal shore / water
+  const loc = W?.S?.loc || 'vale';
+  if ((cam.view === 'top' || loc !== 'vale') && z > topShoreZ(x) - 1.25) reasons.push('water');
+
+  // 3. Duck pond (5.2, -4.6)
+  const pdx = (x - 5.2) / (3.15 + fp.rx * 0.35), pdz = (z + 4.6) / (1.35 + fp.rz * 0.4);
+  if (pdx * pdx + pdz * pdz < 1) reasons.push('pond');
+
+  // 4. Main road clearance (arches span the road)
+  const rz = roadOffset(x);
+  const roadPad = (fp.isProp || fp.isKeep || key === 'site:well') ? 1.15 : 1.55;
+  if (!fp.isArch && Math.abs(z - rz) < roadPad) reasons.push('road');
+
+  // 5. Crop fields clearance
+  if (!fp.isArch && W?.SITES) {
+    for (const f of [W.SITES.field1, W.SITES.field2]) {
+      if (!f) continue;
+      if (x >= f.x0 - 0.2 && x <= f.x1 + 0.2 && z >= f.z1 - 0.2 && z <= f.z0 + 0.2) {
+        reasons.push('field');
+        break;
       }
     }
   }
 
-  // Keep inside lane bounds and dry in non-vale biomes / top-view coastal margin
-  x = clamp(x, key.startsWith('tower:') ? 49.0 : 6.5, key.startsWith('house:') ? 43.5 : 86.0);
-  z = clamp(z, -6.0, 6.2);
-  const loc = W?.S?.loc || 'vale';
-  if (cam.view === 'top' || loc !== 'vale') {
-    const maxShore = topShoreZ(x) - 1.25;
-    if (z > maxShore) { z = maxShore; adjusted = true; }
+  // 6. Obstacle overlaps
+  const obs = obstacleList(key);
+  const overlaps = [];
+  for (const o of obs) {
+    const d = Math.hypot(x - o.x, (z - o.z) * 1.15);
+    if (d < o.r) overlaps.push(o);
   }
-  return { x: +x.toFixed(2), z: +z.toFixed(2), adjusted };
+  if (overlaps.length) reasons.push('overlap');
+
+  // 7. Compound footprints: granary silos & mine linked stonepile
+  if (key === 'site:granary') {
+    const top = cam.view === 'top';
+    const sx = x + (top ? 2.2 : 2.75), sz = z + (top ? 0.2 : 0.3), maxRx = x + (top ? 2.5 : 3.85);
+    const siloBad = maxRx > gateX - 2.0
+      || ((top || loc !== 'vale') && (z + (top ? 1.05 : 0.3)) > topShoreZ(maxRx) - 1.2)
+      || Math.abs(sz - roadOffset(sx)) < 1.35
+      || obs.some((o) => Math.hypot(sx - o.x, (sz - o.z) * 1.15) < Math.min(o.r, 1.6));
+    if (siloBad) reasons.push('granary_silos');
+  } else if (key === 'site:mine') {
+    const dx = x < 14 ? 3.2 : -3.0;
+    let spx = clamp(x + dx, 8.2, gateX - 2.0);
+    const spz = z >= rz ? Math.max(rz + 1.45, z - (cam.view === 'top' ? 0.7 : 2.2)) : Math.min(rz - 1.45, z + (cam.view === 'top' ? 0.7 : 1.8));
+    if (((spx - 5.2) / 3.4) ** 2 + ((spz + 4.6) / 1.6) ** 2 < 1) spx = clamp(x + 3.2, 8.2, gateX - 2.0);
+    const defMine = Math.abs(x - 44) < 0.25 && Math.abs(z - 5.6) < 0.25;
+    const mineBad = obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
+    if (mineBad) reasons.push('mine_rail');
+  }
+
+  return { x, z, valid: reasons.length === 0, reason: reasons[0] || null, overlaps, snapGuideZ: sn.snapGuideZ, zone: fp.zone, fp };
+}
+
+export function clampPlacement(key, rawX, rawZ) {
+  const ev = evaluatePlacement(key, rawX, rawZ, { snap: true });
+  if (ev.valid) return { x: ev.x, z: ev.z, adjusted: false };
+  // Search outward spiral for nearest valid fallback spot (used only by legacy callers)
+  for (let rad = 0.5; rad <= 8.0; rad += 0.5) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      const cand = evaluatePlacement(key, rawX + Math.cos(a) * rad, rawZ + Math.sin(a) * rad * 0.65, { snap: false });
+      if (cand.valid) return { x: cand.x, z: cand.z, adjusted: true };
+    }
+  }
+  return { x: ev.x, z: ev.z, adjusted: true };
 }
 
 // ------------------------------------------------------------------ Arrange mode controls
 export const isArranging = () => arranging;
 export const arrangeTool = () => tool;
 export function setArranging(on) {
+  if (!on && dragging) cancelDrag();
   arranging = !!on;
   if (!arranging) { dragging = null; tool = 'move'; }
 }
-export function setArrangeTool(t) { tool = t || 'move'; dragging = null; }
+export function setArrangeTool(t) { if (dragging) cancelDrag(); tool = t || 'move'; dragging = null; }
 
 export function movableKeyForHit(h) {
   if (!h || !W) return null;
@@ -233,11 +326,36 @@ export function movableKeyForHit(h) {
     return `proj:${h.ref}`;
   }
   if (h.kind === 'barn') return 'site:barn';
-  if (h.kind === 'quarry') return 'site:mine';
+  if (h.kind === 'quarry' && h.ref === 'mine') return 'site:mine';
   if (h.kind === 'farm' && h.ref === 'mill') return 'site:mill';
-  if (h.kind === 'farm' && h.ref === 'farm') return 'site:granary';
+  if (h.kind === 'farm' && h.ref === 'granary') return 'site:granary';
+  if (h.kind === 'info' && (h.ref === 'forge' || h.ref === 'well')) return `site:${h.ref}`;
+  if (h.kind === 'keep' && keepProvider?.ids?.includes(h.ref)) return `keep:${h.ref}`;
   if (h.kind === 'layoutProp') return `prop:${h.ref.id}`;
   return null;
+}
+
+function restoreDraggedOrigin(d) {
+  if (!d || !W) return;
+  if (d.propRef) {
+    d.propRef.x = d.startX;
+    d.propRef.z = d.startZ;
+  } else {
+    const lay = ensureLayout();
+    if (d.prevPos) lay.pos[d.key] = { ...d.prevPos };
+    else delete lay.pos[d.key];
+  }
+}
+
+export function cancelDrag() {
+  if (!dragging) return false;
+  restoreDraggedOrigin(dragging);
+  undoStack.pop();
+  dragging = null;
+  bumpLayout();
+  W?.toast?.(tr('lay.cancelled'), 'info');
+  W?.sfx?.('pop');
+  return true;
 }
 
 export function beginDrag(h, sx, sy) {
@@ -270,22 +388,35 @@ export function beginDrag(h, sx, sy) {
   } else if (key.startsWith('site:')) {
     const site = W.siteAt(key.split(':')[1]);
     if (site) { cx = site.x; cz = site.z; }
+  } else if (key.startsWith('keep:')) {
+    const sp = keepProvider?.spot(key.slice(5));
+    if (sp) { cx = sp.x; cz = sp.z; }
   }
+  const prevRaw = ensureLayout().pos[key];
+  const prevPos = prevRaw ? { ...prevRaw } : null;
   pushUndo();
-  dragging = { key, propRef: key.startsWith('prop:') ? h.ref : null, ox: cx - wx, oz: cz - wz, startX: cx, startZ: cz, moved: false };
+  dragging = {
+    key, propRef: key.startsWith('prop:') ? h.ref : null,
+    ox: cx - wx, oz: cz - wz, startX: cx, startZ: cz, prevPos,
+    curX: cx, curZ: cz, label: h.label || key,
+    eval: evaluatePlacement(key, cx, cz, { snap: false }), moved: false,
+  };
   return true;
 }
 
 export function moveDrag(sx, sy) {
   if (!dragging || !W) return false;
   const [wx, wz] = screenToWorld(sx, sy);
-  const clamped = clampPlacement(dragging.key, wx + dragging.ox, wz + dragging.oz);
-  if (Math.hypot(clamped.x - dragging.startX, clamped.z - dragging.startZ) > 0.08) dragging.moved = true;
+  const ev = evaluatePlacement(dragging.key, wx + dragging.ox, wz + dragging.oz, { snap: true });
+  dragging.curX = ev.x;
+  dragging.curZ = ev.z;
+  dragging.eval = ev;
+  if (Math.hypot(ev.x - dragging.startX, ev.z - dragging.startZ) > 0.08) dragging.moved = true;
   if (dragging.propRef) {
-    dragging.propRef.x = clamped.x;
-    dragging.propRef.z = clamped.z;
+    dragging.propRef.x = ev.x;
+    dragging.propRef.z = ev.z;
   } else {
-    ensureLayout().pos[dragging.key] = { x: clamped.x, z: clamped.z };
+    ensureLayout().pos[dragging.key] = { x: ev.x, z: ev.z };
   }
   bumpLayout();
   return true;
@@ -293,14 +424,29 @@ export function moveDrag(sx, sy) {
 
 export function endDrag() {
   if (!dragging) return false;
-  const moved = dragging.moved;
+  const d = dragging;
   dragging = null;
-  if (!moved) {
+  if (!d.moved) {
+    restoreDraggedOrigin(d);
     undoStack.pop();
+    bumpLayout();
     return true;
   }
+  if (!d.eval?.valid) {
+    const fp = d.eval?.fp || entityFootprint(d.key);
+    rejectFlash = { x: d.curX, z: d.curZ, rx: fp.rx, rz: fp.rz, offX: fp.offX || 0, t: 0, dur: 0.9, reason: d.eval?.reason || 'overlap' };
+    restoreDraggedOrigin(d);
+    undoStack.pop();
+    bumpLayout();
+    W?.toast?.(tr('lay.cantPlace', { reason: tr('lay.err.' + (d.eval?.reason || 'overlap')) }), 'danger');
+    W?.sfx?.('pop');
+    return false;
+  }
+  const fp = d.eval.fp || entityFootprint(d.key);
+  placeConfirm = { x: d.curX, z: d.curZ, rx: fp.rx, rz: fp.rz, offX: fp.offX || 0, t: 0, dur: 0.95, label: d.label };
+  W?.burst?.(d.curX, d.curZ, 0.5, 8, 'spark', PAL.gold);
   W?.note?.('layout', 'rearrange');
-  W?.sfx?.('pop');
+  W?.sfx?.('build');
   W?.saveNow?.();
   return true;
 }
@@ -314,11 +460,20 @@ export function placeProp(kind, wx, wz) {
     return false;
   }
   if (!W.canAfford(def.cost)) return false;
+  const ev = evaluatePlacement(`prop:${kind}`, wx, wz, { snap: true });
+  if (!ev.valid) {
+    const fp = ev.fp;
+    rejectFlash = { x: ev.x, z: ev.z, rx: fp.rx, rz: fp.rz, offX: 0, t: 0, dur: 0.9, reason: ev.reason };
+    W.toast(tr('lay.cantPlace', { reason: tr('lay.err.' + ev.reason) }), 'danger');
+    W.sfx('pop');
+    return false;
+  }
   pushUndo();
   W.pay(def.cost);
-  const pos = clampPlacement(`prop:${kind}`, wx, wz);
-  lay.props.push({ id: nextPropId++, kind, x: pos.x, z: pos.z, seed: Math.floor(Math.random() * 1000) });
+  lay.props.push({ id: nextPropId++, kind, x: ev.x, z: ev.z, seed: Math.floor(Math.random() * 1000) });
+  placeConfirm = { x: ev.x, z: ev.z, rx: ev.fp.rx, rz: ev.fp.rz, offX: 0, t: 0, dur: 0.95, label: tr('prop.' + kind) };
   bumpLayout();
+  W.burst(ev.x, ev.z, 0.5, 8, 'spark', PAL.gold);
   W.toast(tr('lay.placed', { name: tr('prop.' + kind) }), 'build');
   W.sfx('build');
   W.saveNow?.();
@@ -443,61 +598,203 @@ export function collectLayoutProps({ add, light, hit }, t, night) {
   }
 }
 
-export function drawArrangeOverlay(ctx, t, hover) {
-  if (!arranging || !W) return;
+function drawBandQuad(ctx, x0, x1, z0, z1, fill, stroke) {
+  const pts = [Pc(x0, z0, 0), Pc(x1, z0, 0), Pc(x1, z1, 0), Pc(x0, z1, 0)];
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
+}
+
+function drawStatusPill(ctx, sx, sy, text, ok) {
   ctx.save();
-  ctx.strokeStyle = alpha(PAL.gold, 0.65);
+  ctx.font = '600 11px "Segoe UI", "Leelawadee UI", sans-serif';
+  const tw = ctx.measureText(text).width;
+  const pw = Math.min(cam.W - 16, tw + 18), ph = 22;
+  const px = clamp(sx - pw / 2, 8, cam.W - pw - 8);
+  const py = clamp(sy, 44, cam.H - ph - 8);
+  ctx.fillStyle = alpha(ok ? PAL.cream : '#fff3f0', 0.95);
+  ctx.strokeStyle = alpha(ok ? (PAL.sage || PAL.gold) : PAL.coral, 0.85);
+  ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = ok ? PAL.ink : '#7d2f2b';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, px + pw / 2, py + ph / 2 + 0.5, pw - 10);
+  ctx.restore();
+}
+
+export function drawArrangeOverlay(ctx, t, hover) {
+  const now = performance.now();
+  const dt = lastOverlayAt ? Math.min(0.1, (now - lastOverlayAt) / 1000) : 0.033;
+  lastOverlayAt = now;
+  if (placeConfirm) { placeConfirm.t += dt; if (placeConfirm.t >= placeConfirm.dur) placeConfirm = null; }
+  if (rejectFlash) { rejectFlash.t += dt; if (rejectFlash.t >= rejectFlash.dur) rejectFlash = null; }
+  if (!arranging || !W) return;
+
+  ctx.save();
+  ctx.strokeStyle = alpha(PAL.gold, 0.6);
   ctx.lineWidth = 2;
   ctx.strokeRect(2, 2, cam.W - 4, cam.H - 4);
   const pulse = 0.5 + 0.5 * Math.sin(t * 4);
-  const ring = (x, z, rx, rz, key) => {
-    const p = Pc(x, z, 0);
+  const hoverKey = hover?.item ? movableKeyForHit(hover.item) : null;
+
+  // Allowed-zone subtle wash + gate border cue while dragging or placing
+  const activeEv = dragging ? dragging.eval : (tool.startsWith('place:') && hover && hover.x >= 0 ? evaluatePlacement('prop:' + tool.slice(6), ...screenToWorld(hover.x, hover.y), { snap: true }) : null);
+  if (activeEv) {
+    const gateX = W.GATE_X ?? 46.5;
+    if (activeEv.zone === 'village') {
+      drawBandQuad(ctx, 8.0, gateX - 2.0, -5.6, 5.8, alpha(PAL.sage, 0.07), alpha(PAL.sage, 0.28));
+    } else if (activeEv.zone === 'defense') {
+      drawBandQuad(ctx, gateX + 2.0, 77.0, -5.0, 6.2, alpha(PAL.sage, 0.07), alpha(PAL.sage, 0.28));
+    }
+    // Local snap grid dots around the cursor
+    const gx0 = Math.round(activeEv.x) - 3, gz0 = Math.round(activeEv.z) - 2;
+    ctx.fillStyle = alpha(PAL.cream, 0.42);
+    for (let gx = gx0; gx <= gx0 + 6; gx++) {
+      for (let gz = gz0; gz <= gz0 + 4; gz++) {
+        const gp = Pc(gx, gz, 0);
+        ctx.fillRect(gp[0] - 1, gp[1] - 1, 2, 2);
+      }
+    }
+    if (activeEv.snapGuideZ != null) {
+      const a = Pc(activeEv.x - 10, activeEv.snapGuideZ, 0), b = Pc(activeEv.x + 10, activeEv.snapGuideZ, 0);
+      ctx.strokeStyle = alpha(PAL.gold, 0.65); ctx.lineWidth = 1.1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+  }
+
+  const ring = (x, z, rx, rz, key, offX = 0, offZ = 0) => {
+    const p = Pc(x + offX, z + offZ, 0);
     const active = dragging?.key === key;
-    ctx.strokeStyle = active ? PAL.gold : alpha(PAL.core, 0.45 + 0.3 * pulse);
-    ctx.lineWidth = active ? 2.2 : 1.4;
-    ctx.setLineDash(active ? [] : [4, 3]);
-    ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * rx, cam.ks * rz, 0, 0, TAU); ctx.stroke();
+    const hov = hoverKey === key;
+    const erx = Math.max(8, cam.ks * rx), ery = Math.max(4, cam.ks * rz);
+    ctx.setLineDash(active ? [] : [5, 3]);
+    // Soft ink under-stroke keeps footprint rings crisp on bright snow, sand, coast, or meadow
+    ctx.strokeStyle = alpha(PAL.ink, active || hov ? 0.36 : 0.24);
+    ctx.lineWidth = active || hov ? 3.2 : 2.3;
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], erx, ery, 0, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = active ? PAL.gold : hov ? PAL.cream : alpha(PAL.gold, 0.72 + 0.24 * pulse);
+    ctx.lineWidth = active || hov ? 2.0 : 1.4;
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], erx, ery, 0, 0, TAU); ctx.stroke();
   };
+
   W.S.houses.forEach((h, i) => {
-    if (!h.lvl) return;
-    const lp = layoutPos(`house:${i}`, h.x, h.z);
-    ring(lp.x, lp.z, 1.35, 0.42, `house:${i}`);
+    const hs = W.houseSpot ? W.houseSpot(h) : layoutPos(`house:${i}`, h.x, h.z);
+    ring(hs.x, hs.z, 1.35, 0.42, `house:${i}`);
   });
   W.S.towers.forEach((tw, i) => {
-    if (!tw.type) return;
-    const lp = layoutPos(`tower:${i}`, tw.x, tw.z);
-    ring(lp.x, lp.z, 1.1, 0.36, `tower:${i}`);
+    const ts = W.towerSpot ? W.towerSpot(tw) : layoutPos(`tower:${i}`, tw.x, tw.z);
+    ring(ts.x, ts.z, 1.1, 0.36, `tower:${i}`);
   });
   for (const sk of Object.keys(SITE_DEFAULTS)) {
     if (sk === 'barn' && !(W.S.farm?.barn > 0)) continue;
     const s = W.siteAt(sk);
-    if (s) ring(s.x, s.z, 1.3, 0.4, `site:${sk}`);
+    if (!s) continue;
+    if (sk === 'granary') {
+      const fp = entityFootprint('site:granary');
+      ring(s.x, s.z, fp.rx, fp.rz, 'site:granary', fp.offX, fp.offZ);
+    }
+    else if (sk === 'well') ring(s.x, s.z, 0.85, 0.3, 'site:well');
+    else ring(s.x, s.z, 1.3, 0.4, `site:${sk}`);
   }
   for (const pk of PROJ_KEYS) {
-    if (!W.S.proj?.[pk]) continue;
+    if (!W.S.proj?.[pk] && W.S.build?.k !== pk) continue;
     const pj = W.projDef?.(pk);
     if (!pj) continue;
-    const lp = layoutPos(`proj:${pk}`, pj.x, pj.z);
+    const lp = W.projSpot ? W.projSpot(pj) : layoutPos(`proj:${pk}`, pj.x, pj.z);
     ring(lp.x, lp.z, 1.25, 0.38, `proj:${pk}`);
   }
-  if (tool.startsWith('place:') && hover && hover.x >= 0 && hover.y >= 0) {
+  if (keepProvider) {
+    for (const id of keepProvider.ids) {
+      if (!keepProvider.shown(id)) continue;
+      const sp = keepProvider.spot(id);
+      if (sp) ring(sp.x, sp.z, 0.85, 0.3, `keep:${id}`);
+    }
+  }
+
+  // Active drag feedback: footprint, origin tether, overlap rings & status reason pill
+  if (dragging && activeEv) {
+    const fp = activeEv.fp;
+    const p = Pc(activeEv.x + (fp.offX || 0), activeEv.z + (fp.offZ || 0), 0);
+    const sp0 = Pc(dragging.startX + (fp.offX || 0), dragging.startZ + (fp.offZ || 0), 0);
+    const ok = activeEv.valid;
+    // Tether back to start spot
+    if (dragging.moved) {
+      ctx.strokeStyle = alpha(ok ? PAL.sage : PAL.coral, 0.6);
+      ctx.lineWidth = 1.4; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(sp0[0], sp0[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = alpha(PAL.cream, 0.65);
+      ctx.beginPath(); ctx.arc(sp0[0], sp0[1], 3, 0, TAU); ctx.fill();
+    }
+    // Footprint preview fill + ring
+    ctx.setLineDash([]);
+    ctx.fillStyle = alpha(ok ? PAL.sage : PAL.coral, 0.24);
+    ctx.strokeStyle = ok ? PAL.sage : PAL.coral;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * fp.rx, cam.ks * fp.rz, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    // Linked stonepile highlight when dragging the mine
+    if (dragging.key === 'site:mine') {
+      const stp = W.siteAt('stonepile');
+      if (stp) {
+        const qp = Pc(stp.x, stp.z, 0);
+        ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.85);
+        ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.ellipse(qp[0], qp[1], cam.ks * 1.0, cam.ks * 0.34, 0, 0, TAU); ctx.stroke();
+      }
+    }
+    // Highlight overlapping obstacles in coral
+    for (const o of activeEv.overlaps) {
+      const op = Pc(o.x, o.z, 0);
+      ctx.strokeStyle = alpha(PAL.coral, 0.72 + 0.28 * pulse);
+      ctx.fillStyle = alpha(PAL.coral, 0.14);
+      ctx.lineWidth = 2; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.ellipse(op[0], op[1], cam.ks * (o.rx || 1.2), cam.ks * (o.rz || 0.38), 0, 0, TAU); ctx.fill(); ctx.stroke();
+    }
+    const statusText = ok ? `✓ ${dragging.label}` : `✕ ${tr('lay.err.' + (activeEv.reason || 'overlap'))}`;
+    drawStatusPill(ctx, p[0], p[1] - cam.ks * 2.5 - 26, statusText, ok);
+  } else if (tool.startsWith('place:') && hover && hover.x >= 0 && hover.y >= 0 && activeEv) {
     const kind = tool.slice(6);
-    const [wx, wz] = screenToWorld(hover.x, hover.y);
-    const cp = clampPlacement(`prop:${kind}`, wx, wz);
-    const p = Pc(cp.x, cp.z, 0);
+    const p = Pc(activeEv.x, activeEv.z, 0);
+    const ok = activeEv.valid;
     ctx.save();
-    ctx.globalAlpha = 0.62;
+    ctx.globalAlpha = ok ? 0.72 : 0.42;
     drawPropVisual(ctx, kind, p[0], p[1], cam.ks, 42, t, 0, null, W.S.loc || 'vale');
     ctx.restore();
-    ctx.strokeStyle = cp.adjusted ? PAL.coral : PAL.gold;
-    ctx.fillStyle = alpha(cp.adjusted ? PAL.coral : PAL.gold, 0.2);
-    ctx.setLineDash([]);
+    ctx.strokeStyle = ok ? PAL.sage : PAL.coral;
+    ctx.fillStyle = alpha(ok ? PAL.sage : PAL.coral, 0.22);
+    ctx.lineWidth = 2; ctx.setLineDash([]);
     ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * 0.8, cam.ks * 0.28, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    for (const o of activeEv.overlaps) {
+      const op = Pc(o.x, o.z, 0);
+      ctx.strokeStyle = alpha(PAL.coral, 0.8); ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.ellipse(op[0], op[1], cam.ks * (o.rx || 1.1), cam.ks * (o.rz || 0.34), 0, 0, TAU); ctx.stroke();
+    }
+    const statusText = ok ? `✓ ${tr('prop.' + kind)}` : `✕ ${tr('lay.err.' + (activeEv.reason || 'overlap'))}`;
+    drawStatusPill(ctx, p[0], p[1] - cam.ks * 1.9 - 26, statusText, ok);
   }
+
+  // Placement confirmation & invalid reject feedback
+  if (placeConfirm) {
+    const u = clamp(placeConfirm.t / placeConfirm.dur);
+    const p = Pc(placeConfirm.x + (placeConfirm.offX || 0), placeConfirm.z, 0);
+    ctx.strokeStyle = alpha(PAL.gold, (1 - u) * 0.9);
+    ctx.lineWidth = 2.4; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * placeConfirm.rx * (1 + u * 0.45), cam.ks * placeConfirm.rz * (1 + u * 0.45), 0, 0, TAU); ctx.stroke();
+  }
+  if (rejectFlash) {
+    const u = clamp(rejectFlash.t / rejectFlash.dur);
+    const p = Pc(rejectFlash.x + (rejectFlash.offX || 0), rejectFlash.z, 0);
+    ctx.strokeStyle = alpha(PAL.coral, (1 - u) * 0.92);
+    ctx.lineWidth = 2.2; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * rejectFlash.rx * (1 + u * 0.3), cam.ks * rejectFlash.rz * (1 + u * 0.3), 0, 0, TAU); ctx.stroke();
+  }
+
   ctx.setLineDash([]);
   ctx.restore();
 }
 
 export const layoutDebug = {
-  ensureLayout, setArranging, setRoadStyle, placeProp, removeProp, undoLayout, canUndo, resetLayout, clampPlacement,
+  ensureLayout, setArranging, setRoadStyle, placeProp, removeProp, undoLayout, canUndo, resetLayout, clampPlacement, evaluatePlacement, cancelDrag,
 };

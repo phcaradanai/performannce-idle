@@ -10,7 +10,7 @@
 // Hover any of them for its name in words. Everything eases, and the states have a little
 // hysteresis so a reading on the edge does not flicker.
 import { atm } from './atmos.js';
-import { cam, P, Pc, onScreenX, ZMAX } from './cam.js';
+import { cam, P, Pc, onScreenX, ZMAX, topShoreZ } from './cam.js';
 import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
@@ -73,7 +73,7 @@ const tag = (hit, k, x0, y0, x1, y1) => hit && hit(x0, y0, x1, y1, 'vital', k, v
 
 // ------------------------------------------------------------------ GPU: the forge
 function forge(add, light, hit, t, dt) {
-  const f = SITES.forge, g = smooth(clamp(V.gpu)), tier = V.tier.gpu, s0 = A.forgeSprite();
+  const f = siteAt('forge'), g = smooth(clamp(V.gpu)), tier = V.tier.gpu, s0 = A.forgeSprite();
   const cx = f.x + s0.meta.chimney[0], cy = -s0.meta.chimney[1];
   const rate = tier === 0 ? 0 : tier === 1 ? 10 + g * 30 : 60 + g * 80;
   V.sAcc = (V.sAcc || 0) + rate * dt;
@@ -203,8 +203,13 @@ function storm(add, light, hit, _t, dt, night) {
 
 // ------------------------------------------------------------------ RAM: four silos by the granary
 function siloSpots() {
-  const top = cam.view === 'top';
-  return [0, 1, 2, 3].map((i) => top ? [27.7, 2.35 + i * 0.56] : [27.45 + i * 0.62, 4.9]);
+  const top = cam.view === 'top', g = siteAt('granary');
+  return [0, 1, 2, 3].map((i) => {
+    const x = top ? g.x + 2.2 : g.x + 1.95 + i * 0.62;
+    let z = top ? g.z - 0.65 + i * 0.56 : g.z + 0.3;
+    if (top || S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 1.2);
+    return [x, z];
+  });
 }
 function silos(add, light, hit, t) {
   const r = clamp(V.ram), tier = V.tier.ram, hot = tier === 2;
@@ -249,10 +254,11 @@ function silos(add, light, hit, t) {
 // ------------------------------------------------------------------ Disk: the mine rail
 function mine(add, light, hit, t, dt) {
   const m = siteAt('mine'), sp = siteAt('stonepile'), d = smooth(clamp(V.disk)), tier = V.tier.disk;
-  if (!onScreenX(m.x, 10)) return;
-  const A0 = [m.x + 1.4, m.z - 0.7], B0 = [sp.x - 1.6, sp.z - 0.4];   // rail from the mine mouth down past the stone pile
+  if (!onScreenX(m.x, 10) && !onScreenX(sp.x, 6)) return;
+  const dir = sp.x >= m.x ? 1 : -1;
+  const A0 = [m.x - dir * 1.4, m.z - 0.7], B0 = [sp.x + dir * 1.6, sp.z - 0.4];   // rail from the mine mouth past the stone pile
   V.cartU = ((V.cartU || 0) + dt * (tier === 0 ? 0 : tier === 1 ? 0.08 + d * 0.12 : 0.3 + d * 0.25)) % 1;
-  add(m.x - 2, m.z - 1.4, (ctx) => {
+  add(Math.min(m.x, sp.x) - 1, Math.min(m.z, sp.z) - 1.4, (ctx) => {
     const k = cam.ks, a = Pc(A0[0], A0[1], 0), b = Pc(B0[0], B0[1], 0);
     const cw = mx(8, k * 0.85), ch = mx(5, k * 0.5);
     // the rail
@@ -336,8 +342,8 @@ function hearths(add, light, hit, _t, night) {
   const on = tier === 2 ? homes.length : Math.max(1, Math.round(homes.length * (tier === 0 ? Math.min(0.3, p) : 0.35 + p * 0.5)));
   const order = homes.slice().sort((a, b) => (a.seed || 0) - (b.seed || 0));
   order.forEach((h, idx) => {
-    if (idx >= on || !onScreenX(h.x)) return;
     const hs = houseSpot(h);
+    if (idx >= on || !onScreenX(hs.x)) return;
     add(hs.x, hs.z - 0.01, (ctx) => {
       const k = cam.ks, puffs = tier === 0 ? 2 : tier === 1 ? 4 : 6, thick = tier === 2;
       const sc = A.houseSprite(h).meta.chimney, base = Pc(hs.x, hs.z, 0);

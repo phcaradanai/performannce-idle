@@ -21,7 +21,7 @@ import {
 import { invalidateStatic } from './render.js';
 import { t as tr, tl as tl_, lang, LANGS, setLang, onLang, nameOf, applyStatic } from './i18n.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
-import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf } from './guests.js';
+import { GUESTS, GUEST_KEYS, KEEPS, metCount, greet, portrait, statueCost, STATUE_MAX, EMBLEMS, EMBLEM_KEYS, BANNER_COLS, emblemsOpen, eraOfDay, requestPhoto, setAlbumHook, captionOf, pingKeepsake, keepsakeSpot, getLastUnlockedKeep, clearLastUnlockedKeep } from './guests.js';
 import { lens, setLens, story, timelineSVG, chronicleEvents, eventMarkers, chronRanges, ledger, heraldsOn, setHeralds, escapeHTML as esc } from './insight.js';
 import { CELEBRATIONS, activeCelebration, celebCost, startCelebration, interactCelebration } from './celebrations.js';
 import {
@@ -32,7 +32,8 @@ import {
   ROAD_STYLES, PLACEABLE_PROPS, MAX_PROPS, ensureLayout,
   isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
 } from './layout.js';
-import { FOCUS_SPOTS, isFocused, activeFocusId, setFocusSpot, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
+import { FOCUS_SPOTS, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus } from './focus.js';
+import { cam } from './cam.js';
 import {
   SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
   startSpectacle, setSkyCharm, interactSpectacle,
@@ -169,7 +170,7 @@ export function showTip(x, y, h) {
   else if (h.kind === 'guard') hint = tr('role.short.guard');
   else if (h.kind === 'lens') hint = tr('tip.lens');
   else if (h.kind === 'guest') hint = tr('tip.greet');
-  else if (h.kind === 'keep' || h.kind === 'statue') hint = tr('tip.keep');
+  else if (h.kind === 'keep' || h.kind === 'statue' || h.kind === 'keepBeacon') hint = tr('tip.keep');
   else if (h.kind === 'vital') hint = tr('tip.vital');
   else if (h.kind === 'work') hint = tr('wk.tip');
   else if (h.kind === 'animal') hint = tr('tip.pet');
@@ -239,7 +240,9 @@ export function openFor(x, y, h) {
   if (k === 'guest') {
     const g = greet(ref), id = KEEPS[ref], era = GUESTS.find((e) => e.k === ref).era;
     openCard(x, y, `<h3>${tr('g.' + ref)}</h3>${sub(`<span class="era">${tr('era.' + era)}</span> ${g.visits > 1 ? tr('gc.visit', { n: g.visits }) : tr('gc.first')}`)}
-      <p class="gline">“${g.line}”</p>${sub(tr(g.first ? 'gc.keep' : 'gc.kept', { k: tr('k.' + id) }))}`);
+      <p class="gline">“${g.line}”</p>${sub(tr(g.first ? 'gc.keep' : 'gc.kept', { k: tr('k.' + id) }))}
+      <div class="acts"><button class="act" data-a="locateKeep"><div><b>${tr('gc.locateKeep')}</b><span class="d">${tr('k.' + id)}</span></div></button></div>`,
+      (el) => wire(el, { locateKeep: () => { revealKeepsake(id); return false; } }));
     if (g.first && almanacOpen && tab === 'guests') updateAlmanacLive();
     return;
   }
@@ -363,6 +366,7 @@ export function clickWorld(x, y, h) {
   if (h.kind === 'spectacle') { interactSpectacle(h.ref, x, y); closeCard(); return; }
   if (h.kind === 'easter') { interactWonder(x, y); closeCard(); return; }
   if (h.kind === 'focusEco') { interactFocus(h); closeCard(); return; }
+  if (h.kind === 'keepBeacon') { revealKeepsake(h.ref); return; }
   if (h.kind === 'spot') { closeCard(); toggleFocusUI(h.ref); return; }
   if (h.kind === 'barn') { closeCard(); tab = 'farm'; toggleAlmanac(true); showTab('farm'); return; }
   if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
@@ -391,6 +395,7 @@ export function clickWorld(x, y, h) {
 
 // ------------------------------------------------------------------ almanac
 let almanacOpen = false, tab = 'kingdom';
+let pendingRevealKeep = null;
 const TABS = ['kingdom', 'farm', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
 let atelierGrp = 'arch', atelierSlot = 'buildingStyle';
 let carvePick = null, album = null, albumAt = 0;
@@ -653,7 +658,11 @@ function buildAlmanac() {
     else if (d === 'coseq') { const it = itemOf(arg); if (it) equipCosmetic(it.slot, it.id); }
     else if (d === 'coseqset') equipCollection(arg);
     else if (d === 'cosprevset') previewCollection(arg);
-    else if (d === 'keep') S.keepOff[arg] = !S.keepOff[arg];
+    else if (d === 'keep') {
+      S.keepOff[arg] = !S.keepOff[arg];
+      if (!S.keepOff[arg]) { pendingRevealKeep = arg; pingKeepsake(arg, { dur: 5.5, kind: 'locate', burstNow: true }); }
+    }
+    else if (d === 'locateKeep') { revealKeepsake(arg); return; }
     else if (d === 'bcol') S.banner.c = arg === 'auto' ? null : arg;
     else if (d === 'em') S.banner.e = S.banner.e === arg ? null : arg;
     else if (d === 'pick') carvePick = arg;
@@ -969,7 +978,10 @@ function updateAlmanacLive() {
     }).join(''));
     setHTML('gbEra', (met ? '' : tr('gb.howto') + ' ') + tr('gb.era', { era: tr('era.' + eraOfDay()) }));
     const kept = GUEST_KEYS.filter((k) => S.guests[k]?.met);
-    setHTML('gbKeeps', kept.length ? kept.map((k) => { const id = KEEPS[k]; return `<button class="chip${S.keepOff[id] ? '' : ' got'}" data-do="keep:${id}" title="${esc(tr('kd.' + id))}">${S.keepOff[id] ? '○' : '✦'} ${tr('k.' + id)}</button>`; }).join('') : `<span class="scen">${tr('gb.noKeeps')}</span>`);
+    setHTML('gbKeeps', kept.length ? kept.map((k) => {
+      const id = KEEPS[k], off = !!S.keepOff[id], nm = tr('k.' + id);
+      return `<span class="keep-pill${off ? ' off' : ''}"><button class="chip${off ? '' : ' got'}" data-do="keep:${id}" title="${esc(tr('kd.' + id))}">${off ? '○' : '✦'} ${nm}</button><button class="keep-loc" data-do="locateKeep:${id}" title="${esc(tr('gb.locateTip', { k: nm }))}" aria-label="${esc(tr('gb.locateTip', { k: nm }))}">◎</button></span>`;
+    }).join('') : `<span class="scen">${tr('gb.noKeeps')}</span>`);
     // statues: choose a greeted visitor, then commission one (gold and a little stone)
     const can = kept.filter((k) => !S.statues.includes(k));
     if (carvePick && !can.includes(carvePick)) carvePick = null;
@@ -1118,6 +1130,29 @@ export function placeAlmanac(r, edge, fallback = false) {
   el.className = 'open dock from-' + edge + (w < 600 ? ' vv' : ' h');
   el.style.visibility = constrained ? 'hidden' : 'visible';
 }
+export function revealKeepsake(id) {
+  if (!id || !keepsakeSpot(id)) return false;
+  if (S.keepOff?.[id]) S.keepOff[id] = false;
+  pendingRevealKeep = null;
+  clearLastUnlockedKeep();
+  closeCard();
+  if (almanacOpen) toggleAlmanac(false);
+  if (isArranging()) { setArranging(false); syncArrangeUI(); }
+  focusWorldTarget({
+    id: 'keep:' + id,
+    anchor: () => {
+      const sp = keepsakeSpot(id);
+      return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7];
+    },
+    label: tr('k.' + id),
+    desc: tr('kd.' + id),
+    zoom: cam.view === 'top' ? 1.9 : 2.15,
+  });
+  syncFocusUI();
+  pingKeepsake(id, { dur: 6.5, kind: 'locate', burstNow: true });
+  return true;
+}
+
 export function toggleAlmanac(force) {
   const was = almanacOpen;
   almanacOpen = force ?? !almanacOpen;
@@ -1130,6 +1165,10 @@ export function toggleAlmanac(force) {
     closeCard();
     if (!was && app.prefs) resizeAlmanac(stripEdge);
     placeAlmanac(stripRect, stripEdge);
+    const recentKeep = getLastUnlockedKeep();
+    if (!was && tab === 'guests' && recentKeep && !S.keepOff?.[recentKeep]) {
+      pingKeepsake(recentKeep, { dur: 4.8, kind: 'locate', burstNow: false });
+    }
   } else {
     clearPreview();
     hrOpen(false);
@@ -1137,6 +1176,12 @@ export function toggleAlmanac(force) {
     el.className = '';
     if (was && el.contains(document.activeElement)) $('almanacBtn').focus({ preventScroll: true });
     if (app.prefs && was) app.expand(0);
+    if (was) {
+      const rev = pendingRevealKeep || getLastUnlockedKeep();
+      pendingRevealKeep = null;
+      clearLastUnlockedKeep();
+      if (rev && !S.keepOff?.[rev]) pingKeepsake(rev, { dur: 5.8, kind: 'new', burstNow: true });
+    }
   }
 }
 export function isAlmanacOpen() { return almanacOpen; }
@@ -1169,6 +1214,7 @@ export function syncArrangeUI() {
     const costTxt = ['gold', 'wood', 'stone'].filter((k) => pr.cost[k]).map((k) => `${pr.cost[k]}${k[0].toUpperCase()}`).join(' ');
     return `<button data-arr="tool:place:${pr.id}" class="${active ? 'on' : ''}" ${propsCount >= MAX_PROPS || !canAfford(pr.cost) ? 'disabled' : ''} title="${esc(costTxt)}">${tr('prop.' + pr.id)}</button>`;
   }).join('');
+  const hintKey = curTool === 'erase' ? 'lay.hint.erase' : curTool.startsWith('place:') ? 'lay.hint.place' : 'lay.hint.move';
   bar.innerHTML = `<div class="ab-row">
       <span class="ab-grp">
         <button data-arr="tool:move" class="${curTool === 'move' ? 'on' : ''}">${tr('lay.move')}</button>
@@ -1182,7 +1228,8 @@ export function syncArrangeUI() {
         <button class="done" data-arr="done">${tr('lay.done')}</button>
       </span>
     </div>
-    <div class="ab-row"><span class="ab-grp">${propBtns}</span></div>`;
+    <div class="ab-row"><span class="ab-grp">${propBtns}</span></div>
+    <div class="ab-hint">${esc(tr(hintKey))}</div>`;
   if (!bar._bound) {
     bar._bound = true;
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1223,15 +1270,18 @@ export function syncFocusUI() {
   if (!bar) return;
   bar.hidden = !on;
   if (!on) return;
+  const custom = activeCustomFocus();
   const sp = FOCUS_SPOTS.find((s) => s.id === id) || FOCUS_SPOTS[0];
   const pills = FOCUS_SPOTS.map((s) => `<button data-foc="spot:${s.id}" class="${s.id === id ? 'on' : ''}">${tr(s.labelKey)}</button>`).join('');
+  const customPill = custom ? `<span class="fb-custom">✦ ${esc(custom.label)}</span>` : '';
+  const desc = custom ? custom.desc : tr(sp.descKey);
   bar.innerHTML = `<div class="fb-row">
       <button data-foc="prev" title="${esc(tr('focus.prev'))}">◀</button>
-      ${pills}
+      ${customPill}${pills}
       <button data-foc="next" title="${esc(tr('focus.next'))}">▶</button>
       <button class="fb-close" data-foc="close">${tr('focus.close')}</button>
     </div>
-    <div class="fb-desc">${esc(tr(sp.descKey))}</div>`;
+    <div class="fb-desc">${esc(desc)}</div>`;
   if (!bar._bound) {
     bar._bound = true;
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());

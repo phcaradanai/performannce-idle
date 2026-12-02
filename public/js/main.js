@@ -20,11 +20,11 @@ import { applyQaAdventure } from './adventure-rpg.js';
 import { updateSkyEvents, skyEventDebug } from './sky-events.js';
 import { updateRifts, applyLook, setTravelHook, summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS } from './rifts.js';
 import './guests-text.js';
-import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest } from './guests.js';
+import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest, pingKeepsake, keepsakeSpot } from './guests.js';
 import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wonders.js';
 import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
-import { isArranging, beginDrag, moveDrag, endDrag, undoLayout, layoutDebug } from './layout.js';
+import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
 import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug } from './focus.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, saveLedger, setHeraldHook, peekLens, lens, setLens } from './insight.js';
@@ -292,14 +292,28 @@ let touchT = 0;
 document.addEventListener('pointermove', () => { const n = performance.now(); if (n - touchT > 1000) { touchT = n; touch(); } });
 cv.addEventListener('pointerdown', (ev) => {
   if (isArranging()) {
+    if (ev.button === 2) {
+      if (isDraggingLayout()) { cancelDrag(); arrangeDrag = false; }
+      else if (arrangeTool() !== 'move') { setArrangeTool('move'); }
+      UI.syncArrangeUI();
+      return;
+    }
     const [x, y] = localXY(ev);
-    if (beginDrag(hitTest(x, y), x, y)) {
+    const [sx, sy] = screenToScene(x, y);
+    if (beginDrag(hitTest(sx, sy), sx, sy)) {
       arrangeDrag = true;
       UI.syncArrangeUI();
       return;
     }
   }
   drag = { x: ev.clientX, y: ev.clientY, moved: false };
+});
+cv.addEventListener('contextmenu', (ev) => {
+  if (!isArranging()) return;
+  ev.preventDefault();
+  if (isDraggingLayout()) { cancelDrag(); arrangeDrag = false; }
+  else if (arrangeTool() !== 'move') { setArrangeTool('move'); }
+  UI.syncArrangeUI();
 });
 addEventListener('pointerup', (ev) => {
   if (arrangeDrag) {
@@ -339,7 +353,10 @@ addEventListener('keydown', (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.repeat) return;
   if (ev.key === 'Escape') {
-    if (isArranging()) { UI.toggleArrangeUI(false); return; }
+    if (isArranging()) {
+      if (isDraggingLayout()) { cancelDrag(); arrangeDrag = false; UI.syncArrangeUI(); return; }
+      UI.toggleArrangeUI(false); return;
+    }
     if (isFocused()) { UI.toggleFocusUI(false); return; }
     if (!UI.closeCard()) UI.toggleAlmanac(false);
     return;
@@ -370,8 +387,8 @@ bindFocusWorld({
 initGuests();
 startRoster();   // the village's working citizens come from the machine's apps
 await W.syncFromServer();
-await offerLegacySave();
 const back = W.load();
+await offerLegacySave();
 initGuests();
 if (back) setAway(back.away * 1000);
 // the machine's history and the heralds (a gentle notice, the readings peek out for a moment)
@@ -527,5 +544,6 @@ window.CD = {
   rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },
   guests: guestDebug, wonders: wonderDebug, works: worksDebug,
   celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug,
+  revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
   pin(x) { cam.camX = x; },
 };

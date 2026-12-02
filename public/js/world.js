@@ -67,6 +67,21 @@ const TOP_PROJ = {
   keep: { x: CORE_X, z: 0.0 },
 };
 export function siteAt(k) {
+  if (k === 'stonepile' && S.layout?.pos?.['site:mine']) {
+    const m = siteAt('mine'), top = cam.view === 'top';
+    const rz = roadOffset(m.x);
+    let dx = m.x < 14 ? 3.2 : -3.0;
+    let x = clamp(m.x + dx, 8.2, GATE_X - 2.0);
+    let z = m.z >= rz
+      ? Math.max(rz + 1.45, m.z - (top ? 0.7 : 2.2))
+      : Math.min(rz - 1.45, m.z + (top ? 0.7 : 1.8));
+    // keep derived stonepile clear of the duck pond
+    if (((x - 5.2) / 3.4) ** 2 + ((z + 4.6) / 1.6) ** 2 < 1) {
+      x = clamp(m.x + 3.2, 8.2, GATE_X - 2.0);
+    }
+    if (cam.view === 'top' || S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 1.25);
+    return { x: +x.toFixed(2), z: +z.toFixed(2) };
+  }
   const base = (cam.view === 'top' && TOP_SITES[k]) ? TOP_SITES[k] : (k === 'elder' ? ELDER : SITES[k]);
   if (!base || k === 'field1' || k === 'field2') return base;
   const p = layoutPos('site:' + k, base.x, base.z);
@@ -608,7 +623,8 @@ function syncWorkers() {
   for (const role of Object.keys(want)) {
     const have = live.villagers.filter((v) => v.role === role);
     for (let i = have.length; i < want[role]; i++) {
-      const home = S.houses.find((h) => h.lvl > 0) || { x: 12, z: 3 };
+      const h = S.houses.find((x) => x.lvl > 0);
+      const home = h ? houseSpot(h) : { x: 12, z: 3 };
       const v = newPerson(role, home.x + rand(-1, 1), home.z - 0.6);
       live.villagers.push(v);
     }
@@ -695,12 +711,17 @@ function updateVillager(v, dt) {
 }
 function nearestHouse(x) {
   let best = null, bd = 1e9;
-  for (const h of S.houses) if (h.lvl > 0 && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = houseSpot(h); }
+  for (const h of S.houses) {
+    if (h.lvl <= 0) continue;
+    const hs = houseSpot(h);
+    if (Math.abs(hs.x - x) < bd) { bd = Math.abs(hs.x - x); best = hs; }
+  }
   return best || { x: CORE_X + 2, z: 0 };
 }
 // the working citizens (crew.js) live on top of the villagers; this is everything they may touch
 function spawnFolk() {
-  const hs = S.houses.filter((h) => h.lvl > 0), h = hs.length ? pick(hs) : { x: 12, z: 3.4 };
+  const hs = S.houses.filter((h) => h.lvl > 0);
+  const h = hs.length ? houseSpot(pick(hs)) : { x: 12, z: 3.4 };
   const v = newPerson('townsfolk', h.x - 0.9, h.z - 0.5);
   v.emerge = 0.6; live.villagers.push(v);
   return v;
@@ -759,7 +780,7 @@ function minerAI(v, dt) {
   }
 }
 function smithAI(v, dt) {
-  const f = SITES.forge;
+  const f = siteAt('forge');
   if (v.state === 'idle') { v.state = 'go'; pathTo(v, f.x + 1.6, f.z + 0.4); }
   else if (v.state === 'go') { if (followPath(v, dt)) { v.state = 'work'; v.action = 'hammer'; v.facing = -1; } }
   else if (v.state === 'work') {
@@ -782,9 +803,9 @@ function lampAI(v, dt, night) {
   folkAI(v, dt, night);
 }
 const SPOTS = () => {
-  const gr = siteAt('granary');
+  const gr = siteAt('granary'), wl = siteAt('well');
   return [
-    [SITES.well.x + 0.9, SITES.well.z + 0.2], [SITES.well.x - 1.0, SITES.well.z - 0.1], [22.5, -0.9], [14, -1.0], [29, 1.2],
+    [wl.x + 0.9, wl.z + 0.2], [wl.x - 1.0, wl.z - 0.1], [22.5, -0.9], [14, -1.0], [29, 1.2],
     [CORE_X + 6, -1.2], [gr.x - 1.5, gr.z - 1.2], [37, -1.1], [43.5, -1.5],
   ];
 };
@@ -1083,19 +1104,34 @@ function updateAmbient(dt) {
   // CPU: windmill turns faster, Rift churns
   live.millAngle += dt * (0.25 + s.cpu * 4.5);
   live.riftPulse = Math.max(0, live.riftPulse - dt * 0.5);
-  // Disk: ore carts roll out of the mine
+  // Disk: ore carts roll along the actual mine ↔ stonepile rail
   const minePos = siteAt('mine'), stonePos = siteAt('stonepile');
+  const mDir = stonePos.x >= minePos.x ? 1 : -1;
+  const railAx = minePos.x + mDir * 0.4, railAz = minePos.z - 0.65;
+  const railBx = stonePos.x - mDir * 0.8, railBz = stonePos.z - 0.35;
+  const railLen = Math.max(1.5, Math.hypot(railBx - railAx, railBz - railAz));
   live.cartAcc += dt * (s.disk * 0.55 + 0.01);
   if (live.cartAcc > 1 && live.carts.length < 3) {
     live.cartAcc = 0;
-    live.carts.push({ x: minePos.x - 0.4, z: minePos.z - 0.9, dir: -1, speed: 1.4 + s.disk * 2.5, wait: 0, load: true, phase: 0 });
+    live.carts.push({ x: railAx, z: railAz, u: 0, dir: 1, speed: 1.4 + s.disk * 2.5, wait: 0, load: true, phase: 0 });
     burst(minePos.x, minePos.z - 0.6, 0.6, 4, 'dust');
   }
   for (const c of live.carts) {
-    if (c.wait > 0) { c.wait -= dt; if (c.wait <= 0) { c.dir = 1; c.load = false; } continue; }
-    c.x += c.dir * c.speed * dt; c.phase += dt * c.speed * 3;
-    if (c.dir < 0 && c.x < stonePos.x + 1.0) { c.wait = 1.2; burst(c.x - 0.6, c.z, 0.4, 3, 'dust'); }
-    if (c.dir > 0 && c.x > minePos.x - 0.4) c.done = true;
+    if (c.u == null) c.u = 0.5;
+    if (c.wait > 0) {
+      c.wait -= dt;
+      c.x = lerp(railAx, railBx, c.u);
+      c.z = lerp(railAz, railBz, c.u);
+      if (c.wait <= 0) { c.dir = -1; c.load = false; }
+      continue;
+    }
+    const spdU = (c.speed * dt) / railLen;
+    c.u += (c.dir >= 0 ? 1 : -1) * spdU;
+    c.phase += dt * c.speed * 3;
+    if (c.dir >= 0 && c.u >= 1) { c.u = 1; c.wait = 1.2; burst(railBx - mDir * 0.4, railBz, 0.4, 3, 'dust'); }
+    else if (c.dir < 0 && c.u <= 0) { c.u = 0; c.done = true; }
+    c.x = lerp(railAx, railBx, clamp(c.u, 0, 1));
+    c.z = lerp(railAz, railBz, clamp(c.u, 0, 1));
   }
   live.carts = live.carts.filter((c) => !c.done);
   // Network: messenger birds cross the sky
@@ -1113,7 +1149,11 @@ function updateAmbient(dt) {
   live.fog = lerp(live.fog, smooth(invLerp(0.7, 0.95, s.ram)), 1 - Math.exp(-dt * 0.5));
   // GPU: forge chimney smoke + sparks
   live.sparksAcc += dt * (0.3 + s.gpu * 6);
-  if (live.sparksAcc > 1) { live.sparksAcc = 0; live.particles.push({ type: 'spark', x: SITES.forge.x + 0.9, z: SITES.forge.z + 0.1, y: 4.3, vx: rand(-0.4, 0.6), vz: 0, vy: rand(1, 2.5), t: 0, life: rand(0.6, 1.2), s: 0.08, col: PAL.emberHot }); }
+  if (live.sparksAcc > 1) {
+    live.sparksAcc = 0;
+    const fg = siteAt('forge');
+    live.particles.push({ type: 'spark', x: fg.x + 0.9, z: fg.z + 0.1, y: 4.3, vx: rand(-0.4, 0.6), vz: 0, vy: rand(1, 2.5), t: 0, life: rand(0.6, 1.2), s: 0.08, col: PAL.emberHot });
+  }
   // Processes: townsfolk come and go with process churn
   while (tele.procEvents.length) {
     const d = tele.procEvents.shift();
@@ -1457,8 +1497,8 @@ export function resetSave() { noSave = true; try { localStorage.removeItem(KEY);
 function bindSubsystems() {
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   const shared = {
-    S, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
-    siteAt, projDef, isNight, feedScatter,
+    S, SITES, GATE_X, CORE_X, coreZ, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
+    siteAt, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter,
     saveNow: () => pushToServer(save()),
     seen: (id, kind = 'spec') => {
       const k = `${kind}:${id}`;

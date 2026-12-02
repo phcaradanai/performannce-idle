@@ -117,7 +117,8 @@ export function upgradeBarn() {
   W.pay(cost);
   f.barn++;
   W.refreshBonus();
-  W.burst(19.8, -4.4, 1.5, 16, 'dust');
+  const bp = W.siteAt('barn') || { x: 19.4, z: -4.8 };
+  W.burst(bp.x, bp.z, 1.5, 16, 'dust');
   W.note('farm', 'barn');
   W.sfx('build');
   return true;
@@ -196,6 +197,11 @@ export function feedScatter(x, z) {
   }
 }
 
+function troughSpot(barnPos = W?.siteAt('barn') || { x: 19.4, z: -4.8 }) {
+  const dx = barnPos.x > 39.5 ? -3.4 : 4.2;
+  return { x: clamp(barnPos.x + dx, 9.0, 43.0), z: clamp(barnPos.z, -5.2, 5.2) };
+}
+
 // ------------------------------------------------------------------ simulation
 export function updatePasture(dt) {
   if (!W) return;
@@ -204,7 +210,8 @@ export function updatePasture(dt) {
   const rainy = (W.S.weather?.rain || 0) > 0.35;
   const flowersFest = W.S.celeb?.active && W.S.t < W.S.celeb.active.until && W.S.celeb.active.id === 'flowers';
   const barnPos = W.siteAt('barn') || { x: 19.4, z: -4.8 };
-  const troughPos = { x: 23.6, z: -4.8 };
+  const movedBarn = Math.hypot(barnPos.x - 19.4, barnPos.z + 4.8) > 1.0;
+  const troughPos = troughSpot(barnPos);
 
   for (const a of f.animals) {
     if (a.happy > 0) a.happy = Math.max(0, a.happy - dt);
@@ -234,7 +241,13 @@ export function updatePasture(dt) {
         if ((night || rainy) && f.barn > 0 && Math.random() < 0.7) {
           a.tx = barnPos.x + rand(-1.8, 1.8); a.tz = clamp(barnPos.z + rand(0.6, 1.4), -5.1, -2.3);
         } else if (f.upgrades.trough && Math.random() < 0.25) {
-          a.tx = troughPos.x + rand(-1.2, 1.2); a.tz = clamp(troughPos.z + rand(-0.3, 0.7), -5.1, -2.3);
+          a.tx = troughPos.x + rand(-1.2, 1.2); a.tz = clamp(troughPos.z + rand(-0.4, 0.7), -5.1, 4.9);
+        } else if (movedBarn && Math.random() < 0.72) {
+          const rz = W.roadZ ? W.roadZ(barnPos.x) : 0;
+          a.tx = clamp(barnPos.x + rand(-3.5, 3.5), 9.5, 42.0);
+          a.tz = barnPos.z >= rz
+            ? clamp(barnPos.z + rand(-1.1, 0.9), rz + 1.35, 4.9)
+            : clamp(barnPos.z + rand(-0.9, 1.1), -5.1, rz - 1.35);
         } else if (Math.random() < 0.75) {
           // keep most grazing in the open central paddock so livestock read clearly
           a.tx = rand(15.6, 26.8); a.tz = rand(-4.9, -2.5);
@@ -445,7 +458,8 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
 
   // Water Trough
   if (f.upgrades.trough) {
-    const tx = 23.6, tz = safeZ(tx, -4.8);
+    const tp = troughSpot();
+    const tx = tp.x, tz = safeZ(tx, tp.z);
     if (onScreenX(tx, 3)) add(tx, tz, (ctx) => {
       const p = Pc(tx, tz, 0), s = cam.ks;
       ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);

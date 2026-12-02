@@ -31,9 +31,9 @@ const fade = (u, a = 0.12) => Math.min(1, u / a, (1 - u) / a);
 
 // ------------------------------------------------------------------ the cat
 const CAT_SPOTS = () => {
-  const gr = siteAt('granary'), el = siteAt('elder');
+  const gr = siteAt('granary'), el = siteAt('elder'), wl = siteAt('well'), fg = siteAt('forge');
   return [
-    { x: SITES.well.x + 1.1, z: SITES.well.z - 0.5 }, { x: SITES.forge.x + 1.9, z: SITES.forge.z - 0.3, warm: true },
+    { x: wl.x + 1.1, z: wl.z - 0.5 }, { x: fg.x + 1.9, z: fg.z - 0.3, warm: true },
     { x: 23.4, z: 1.4 }, { x: 8.6, z: -0.9 }, { x: gr.x - 1.4, z: gr.z - 0.6 }, { x: el.x + 1.2, z: el.z - 1.4 },
   ];
 };

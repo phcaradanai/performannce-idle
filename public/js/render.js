@@ -29,7 +29,7 @@ import { crewLabel, spotlit } from './crew.js';
 import { companionPose, drawCompanion, drawAmbience } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
-import { collectLayoutProps, drawArrangeOverlay, layoutVersion } from './layout.js';
+import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout } from './layout.js';
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen } from './focus.js';
 
@@ -1119,11 +1119,12 @@ function collect(t) {
         if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 1.9, PAL.emberHot, 0.55 * Math.max(night, 0.2), 0.82);
       } else if (o.kind === 'prop') {
         const s = A.propSprite(o.p);
-        const pos = o.p === 'stones' ? siteAt('stonepile') : o;
+        const pos = o.p === 'stones' ? siteAt('stonepile') : o.p === 'well' ? siteAt('well') : o;
         const q = Pc(pos.x, pos.z, 0);
         A.blit(ctx, s, q[0], q[1]);
+        if (o.p === 'well' && isHover('well')) hoverRing(ctx, q[0], q[1], cam.ks * 1.1, PAL.cream, t);
         if (o.p === 'logs') spriteHit(s, q[0], q[1], 'lumber', 'lumber', tr('lbl.logs'));
-        if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'quarry', tr('lbl.stones'));
+        if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'stones', tr('lbl.stones'));
         if (o.p === 'hay' || o.p === 'well') spriteHit(s, q[0], q[1], o.p === 'hay' ? 'farm' : 'info', o.p, tr(o.p === 'hay' ? 'lbl.hay' : 'lbl.well'));
       }
     });
@@ -1212,8 +1213,8 @@ function collect(t) {
       const p = Pc(g.x, g.z, 0);
       const s = A.granarySprite();
       A.blit(ctx, s, p[0], p[1]);
-      if (isHover('farm')) hoverRing(ctx, p[0], p[1], cam.ks * 1.8, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'farm', 'farm', tr('lbl.granary'));
+      if (isHover('granary')) hoverRing(ctx, p[0], p[1], cam.ks * 1.8, PAL.cream, t);
+      spriteHit(s, p[0], p[1], 'farm', 'granary', tr('lbl.granary'));
       // memory is read from the four silos beside it (vitals.js)
     });
   }
@@ -1246,11 +1247,12 @@ function collect(t) {
   }
   // forge (GPU)
   {
-    const f = SITES.forge;
+    const f = siteAt('forge');
     add(f.x, f.z, (ctx) => {
       const p = Pc(f.x, f.z, 0);
       const s = A.forgeSprite();
       A.blit(ctx, s, p[0], p[1]);
+      if (isHover('forge')) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'));
       const g = tele.s.gpu;
       const fx = p[0] + s.meta.fire[0] * cam.ks, fy = p[1] + s.meta.fire[1] * cam.ks;
@@ -1269,8 +1271,8 @@ function collect(t) {
       const p = Pc(m.x, m.z, 0);
       const s = A.mineSprite();
       A.blit(ctx, s, p[0], p[1], top ? 0.86 : 1);
-      if (isHover('quarry')) hoverRing(ctx, p[0], p[1], cam.ks * 1.7, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'quarry', 'quarry', tr('lbl.mine'), top ? 0.86 : 1);
+      if (isHover('mine')) hoverRing(ctx, p[0], p[1], cam.ks * 1.7, PAL.cream, t);
+      spriteHit(s, p[0], p[1], 'quarry', 'mine', tr('lbl.mine'), top ? 0.86 : 1);
       const sc = top ? 0.86 : 1;
       const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
       ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
@@ -1292,7 +1294,7 @@ function collect(t) {
   for (const f of [SITES.field1, SITES.field2]) {
     const corners = [Pc(f.x0, f.z0), Pc(f.x1, f.z0), Pc(f.x1, f.z1), Pc(f.x0, f.z1)];
     const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
-    hit(Math.min(...xs), Math.min(...ys) - cam.ks * 0.8, Math.max(...xs), Math.max(...ys), 'farm', 'farm', tr('lbl.field'));
+    hit(Math.min(...xs), Math.min(...ys) - cam.ks * 0.8, Math.max(...xs), Math.max(...ys), 'farm', 'field', tr('lbl.field'));
   }
   // gate
   add(GATE_X, 0, (ctx) => {
@@ -1725,11 +1727,11 @@ function drawBubbles(ctx) {
 // busiest process. Shown on demand only (toggle, hover on its button, or a herald's peek).
 const LENS = [
   { k: 'cpu', col: 'coral', at: () => [RIFT_X - 2, cam.view === 'top' ? roadZ(RIFT_X) : 0, 3.6] },
-  { k: 'gpu', col: 'lavender', at: () => [SITES.forge.x - 0.4, SITES.forge.z, 3.2] },
+  { k: 'gpu', col: 'lavender', at: () => { const f = siteAt('forge'); return [f.x - 0.4, f.z, 3.2]; } },
   { k: 'ram', col: 'sage', at: () => { const g = siteAt('granary'); return [g.x + 0.4, g.z, 4.4]; } },
   { k: 'disk', col: 'peach', at: () => { const m = siteAt('mine'); return [m.x, m.z, 3.0]; } },
   { k: 'net', col: 'teal', at: () => [CORE_X + 3.4, coreZ(), cam.view === 'top' ? 5 : 9.5] },
-  { k: 'procs', col: 'gold', at: () => [SITES.well.x, SITES.well.z, 2.2] },
+  { k: 'procs', col: 'gold', at: () => { const w = siteAt('well'); return [w.x, w.z, 2.2]; } },
 ];
 let lensA = 0;
 const pct = (v) => Math.round(v * 100) + '%';
@@ -1945,6 +1947,7 @@ export function renderFrame(ctx, dt, t) {
   drawFocusOverlay(ctx, t);
   drawTexts(ctx);
   drawBubbles(ctx);
+  if (!isDraggingLayout()) Gs.drawKeepsakeBeacons(ctx, t, hit);
   drawLens(ctx);
   drawArrangeOverlay(ctx, t, hover);
   // Encounters at the glass sit in front of the kingdom and its labels; in watercolor they are
@@ -1963,7 +1966,7 @@ export function renderFrame(ctx, dt, t) {
 
 const HIT_PRIO = {
   focusEco: 7,
-  adventure: 6, lens: 6, enemy: 6,
+  adventure: 6, keepBeacon: 6, lens: 6, enemy: 6,
   guest: 5, celeb: 5,
   animal: 4, spot: 4,
   villager: 3, guard: 3, keep: 3, statue: 3,
@@ -1973,10 +1976,10 @@ const HIT_PRIO = {
 
 function drawHoverCue(ctx, t) {
   const h = hover.item;
-  if (!h || !['animal', 'guest', 'celeb', 'spot', 'easter', 'spectacle', 'focusEco'].includes(h.kind)) return;
+  if (!h || !['animal', 'guest', 'celeb', 'spot', 'easter', 'spectacle', 'focusEco', 'keepBeacon'].includes(h.kind)) return;
   const rawX = h.x0 != null && h.x1 != null ? (h.x0 + h.x1) / 2 : hover.x;
   const rawY = h.y0 != null ? h.y0 - 6 : hover.y - 10;
-  const screenAnchored = h.kind === 'focusEco' || h.kind === 'adventure' || h.kind === 'lens';
+  const screenAnchored = h.kind === 'focusEco' || h.kind === 'adventure' || h.kind === 'lens' || h.kind === 'keepBeacon';
   const pt = screenAnchored ? [rawX, rawY] : sceneToScreen(rawX, rawY);
   const tx = clamp(pt[0], 12, cam.W - 12);
   const ty = clamp(pt[1], 12, cam.H - 12);

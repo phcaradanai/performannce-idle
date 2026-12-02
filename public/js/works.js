@@ -7,7 +7,7 @@
 // put away and brought back. Palette families are earned along the same road (THEME_REQ).
 // None of it touches defence or earnings.
 import { cam, P, Pc, onScreenX } from './cam.js';
-import { S, live, canAfford, pay, toast, roadZ, CORE_X, GATE_X } from './world.js';
+import { S, live, canAfford, pay, toast, roadZ, CORE_X, GATE_X, houseSpot } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
@@ -94,7 +94,7 @@ export const worksDebug = { finish: (k) => { if (S.showpieces.build === k || !st
 // ------------------------------------------------------------------ where each one stands
 function site(k) {
   if (k === 'lanterns') return [30, roadZ(30) + 1.4];
-  if (k === 'gardens') { const h = S.houses.find((v) => v.lvl > 0); return h ? [h.x + 1.6, h.z - 0.8] : [12, -1]; }
+  if (k === 'gardens') { const h = S.houses.find((v) => v.lvl > 0); const hs = h && houseSpot(h); return hs ? [hs.x + 1.6, hs.z - 0.8] : [12, -1]; }
   if (k === 'kites') return [11.5, -4.2];
   if (k === 'waterway') return [5.2, -4.6];
   if (k === 'archways') return [24.0, roadZ(24.0)];
@@ -150,11 +150,13 @@ function lanterns(add, light, t, night) {
 function gardens(add, t) {
   const cs = styleOf('gardens').map(col);
   for (const h of S.houses) {
-    if (!h.lvl || !onScreenX(h.x)) continue;
-    const z = h.z - 1.15;
-    add(h.x, z, (ctx) => {
+    if (!h.lvl) continue;
+    const hs = houseSpot(h);
+    if (!onScreenX(hs.x)) continue;
+    const z = hs.z - 1.15;
+    add(hs.x, z, (ctx) => {
       const k = cam.ks, top = cam.view === 'top', n = 7, r = mx(1.8, k * 0.2), fh = mx(3, k * 0.4);
-      const L = Pc(h.x - 1.3, z, 0), R = Pc(h.x + 1.3, z, 0);
+      const L = Pc(hs.x - 1.3, z, 0), R = Pc(hs.x + 1.3, z, 0);
       for (let i = 0; i < n; i++) {
         const u = (i + 0.5) / n, x = lerp(L[0], R[0], u), y = lerp(L[1], R[1], u) - (top ? 0 : 1);
         ctx.fillStyle = PAL.moss; ell(ctx, x, y - r * 0.6, r * 1.3, r * 0.8);

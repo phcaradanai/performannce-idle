@@ -85,6 +85,7 @@ export function getFocusSpot(id) {
 const F = {
   activeId: null,
   lastId: 'pond',
+  custom: null,     // optional { id, x, z, y, anchor, label, desc, zoom } for keepsakes / transient jumps
   mix: 0,           // 0 = normal view, 1 = full focus
   zoom: 1,
   curX: 0,
@@ -100,23 +101,52 @@ const F = {
 
 export function isFocused() { return !!F.activeId; }
 export function activeFocusId() { return F.activeId; }
+export function activeCustomFocus() { return F.activeId === '__custom__' ? F.custom : null; }
 export function lastFocusId() { return F.lastId; }
+function activeTarget() {
+  if (F.activeId === '__custom__' && F.custom) {
+    return {
+      id: '__custom__',
+      anchor: F.custom.anchor || (() => [F.custom.x, F.custom.z, F.custom.y || 0.6]),
+      zoom: F.custom.zoom,
+      ecosystem: null,
+    };
+  }
+  return getFocusSpot(F.activeId || F.lastId);
+}
 export function focusWorldX() {
-  const sp = getFocusSpot(F.activeId);
+  if (!F.activeId) return null;
+  const sp = activeTarget();
   return sp ? sp.anchor()[0] : null;
 }
 
 export function setFocusSpot(id) {
   if (!id) {
     F.activeId = null;
+    F.custom = null;
     return false;
   }
   const sp = getFocusSpot(id);
   if (!sp) return false;
+  F.custom = null;
   F.activeId = sp.id;
   F.lastId = sp.id;
   if (!F.inited) {
     const [wx, wz, wy] = sp.anchor();
+    const p = Pc(wx, wz, wy);
+    F.curX = p[0]; F.curY = p[1];
+    F.inited = true;
+  }
+  return true;
+}
+
+export function focusWorldTarget(target) {
+  if (!target) return setFocusSpot(null);
+  F.custom = target;
+  F.activeId = '__custom__';
+  const anchor = target.anchor || (() => [target.x, target.z, target.y || 0.6]);
+  if (!F.inited) {
+    const [wx, wz, wy] = anchor();
     const p = Pc(wx, wz, wy);
     F.curX = p[0]; F.curY = p[1];
     F.inited = true;
@@ -130,6 +160,7 @@ export function toggleFocusSpot(id) {
 }
 
 export function cycleFocusSpot(step = 1) {
+  if (F.activeId === '__custom__') return setFocusSpot(FOCUS_SPOTS[step >= 0 ? 0 : FOCUS_SPOTS.length - 1].id);
   const curIdx = FOCUS_SPOTS.findIndex((s) => s.id === (F.activeId || F.lastId));
   const nextIdx = ((curIdx < 0 ? 0 : curIdx) + step + FOCUS_SPOTS.length) % FOCUS_SPOTS.length;
   return setFocusSpot(FOCUS_SPOTS[nextIdx].id);
@@ -138,7 +169,7 @@ export function cycleFocusSpot(step = 1) {
 function targetZoomFor(sp) {
   if (!sp) return 1;
   const key = cam.view === 'top' ? 'top' : cam.showcase ? 'showcase' : 'side';
-  const base = sp.zoom?.[key] || 2.05;
+  const base = typeof sp.zoom === 'number' ? sp.zoom : (sp.zoom?.[key] || 2.05);
   const minDim = Math.min(cam.W, cam.H);
   return clamp(base * (minDim < 170 ? 0.88 : 1), 1.45, 2.5);
 }
@@ -156,10 +187,10 @@ export function updateFocus(dt) {
     if (F.ripples[i].t >= F.ripples[i].life) F.ripples.splice(i, 1);
   }
 
-  const sp = getFocusSpot(F.activeId || F.lastId);
+  const sp = activeTarget();
   const tZoom = F.activeId ? targetZoomFor(sp) : 1;
   const eMix = smooth(clamp(F.mix));
-  F.zoom = F.mix <= 0.001 ? 1 : lerp(1, targetZoomFor(sp), eMix);
+  F.zoom = F.mix <= 0.001 ? 1 : lerp(1, tZoom, eMix);
 
   if (sp && F.mix > 0.001) {
     const [wx, wz, wy] = sp.anchor();

@@ -5,13 +5,15 @@
 //  * a few moments break the glass: a villager peeks out at you, a window-washer cleans
 //    the screen, a paper plane brings a letter, a tourist takes your picture
 // Nothing here touches the economy and nothing depends on what the computer is doing.
-import { cam, P, Pc, onScreenX, foregroundY } from './cam.js';
+import { cam, P, Pc, onScreenX, foregroundY, topShoreZ } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen, theme } from './util.js';
 import { t as tr, tl, nameOf, lang } from './i18n.js';
 import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
+import { layoutPos, registerKeepProvider } from './layout.js';
+import { sceneToScreen } from './focus.js';
 
 // ------------------------------------------------------------------ small drawing helpers
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -727,6 +729,11 @@ function start(e) {
 // the market road must be clear of the caravan
 const roadFree = () => !lifeDebug.M.caravan;
 export function updateGuests(dt) {
+  const rdt = dt * (live.atmK || 1);
+  for (let i = KEEP_PINGS.length - 1; i >= 0; i--) {
+    KEEP_PINGS[i].t += rdt;
+    if (KEEP_PINGS[i].t >= KEEP_PINGS[i].dur) KEEP_PINGS.splice(i, 1);
+  }
   const v = V.cur;
   if (v) {
     v.u += dt / v.dur;
@@ -755,7 +762,10 @@ export function greet(k) {
   const r = rec(k), first = !r.met;
   if (first) {
     r.met = Date.now();
-    toast(tr('t.keep', { who: tr('g.' + k), k: tr('k.' + KEEPS[k]) }), 'win', tr('kd.' + KEEPS[k]));
+    const kid = KEEPS[k];
+    lastUnlockedKeep = kid;
+    pingKeepsake(kid, { dur: 7.0, kind: 'new', burstNow: true });
+    toast(tr('t.keep', { who: tr('g.' + k), k: tr('k.' + kid) }), 'win', tr('kd.' + kid));
   }
   if (V.cur && V.cur.k === k) {
     V.cur.st.greeted = 1;
@@ -778,7 +788,46 @@ const SPOT = {
   easel: [16.2, 1.5], terrarium: [13.8, 2.6], clockpost: [29.8, 1.4], teaPavilion: [24.2, -1.7], jukebox: [33.8, 1.4],
   orrery: [22.2, 2.7], breadOven: [26.0, 1.7], craneTree: [17.8, -1.9], anchorBell: [10.8, -2.5], chargePad: [35.6, -1.3],
 };
+export const MOVABLE_KEEPS = Object.keys(SPOT);
+const KEEP_OWNER = Object.fromEntries(Object.entries(KEEPS).map(([k, id]) => [id, k]));
 export const STATUE_SPOTS = [[17.6, -6.0], [20.0, -6.0], [22.4, -6.0], [24.8, -6.0], [27.2, -6.0], [29.6, -6.0]];
+
+export function keepShownById(id) {
+  const owner = KEEP_OWNER[id];
+  return !!(owner && keepShown(owner));
+}
+
+export function keepsakeSpot(id) {
+  if (id === 'cropCircle') return { x: 11.5, z: -3.8, y: 0.25, movable: false };
+  if (id === 'lilyLamps') return { x: POND.x, z: POND.z, y: 0.25, movable: false };
+  if (id === 'garland') return { x: 42.85, z: -1.45, y: 1.55, movable: false };
+  const base = SPOT[id];
+  if (!base) return null;
+  const [sx0, sz0] = base;
+  const lp = layoutPos('keep:' + id, sx0, sz0);
+  let z = cam.view === 'top' && !S.layout?.pos?.['keep:' + id] && sz0 > 3.8 ? 3.5 : lp.z;
+  if (cam.view === 'top' || S.loc !== 'vale') z = Math.min(z, topShoreZ(lp.x) - 1.2);
+  const y = id === 'mechaTree' ? 1.4 : id === 'tinPup' ? 0.5 : 0.9;
+  return { x: lp.x, z, y, movable: true };
+}
+
+const KEEP_PINGS = [];
+let lastUnlockedKeep = null;
+export function getLastUnlockedKeep() { return lastUnlockedKeep; }
+export function clearLastUnlockedKeep() { lastUnlockedKeep = null; }
+export function pingKeepsake(id, { dur = 5.8, kind = 'locate', burstNow = true } = {}) {
+  if (!id || !keepsakeSpot(id)) return false;
+  for (let i = KEEP_PINGS.length - 1; i >= 0; i--) {
+    if (KEEP_PINGS[i].id === id) KEEP_PINGS.splice(i, 1);
+  }
+  KEEP_PINGS.push({ id, t: 0, dur, kind });
+  if (burstNow) {
+    const sp = keepsakeSpot(id);
+    if (sp) burst(sp.x, sp.z, sp.y + 0.35, 10, 'spark', PAL.gold);
+  }
+  return true;
+}
+
 export function initGuests() {
   const spots = Object.values(SPOT).concat(STATUE_SPOTS);
   for (let i = decor.length - 1; i >= 0; i--) {
@@ -787,6 +836,7 @@ export function initGuests() {
     if (spots.some(([x, z]) => Math.hypot(o.x - x, (o.z - z) * 1.4) < (o.kind === 'tree' ? 1.6 : 1.1))) decor.splice(i, 1);
   }
   S.guests ||= {}; S.keepOff ||= {}; S.statues ||= []; S.letters ||= []; S.glass ||= {}; S.banner ||= {};
+  registerKeepProvider({ ids: MOVABLE_KEEPS, spot: keepsakeSpot, shown: keepShownById });
 }
 function groundRing(ctx, x, z, R, col, w) {
   const c = Pc(x, z, 0), a = P(x + R, z, 0), ax = [a[0] - c[0], a[1] - c[1]];
@@ -957,14 +1007,19 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
     if (!keepShown(k)) continue;
     const id = KEEPS[k];
     if (id === 'cropCircle') {
+      if (!onScreenX(11.5, 4)) continue;
       add(11.5, -3.8, (ctx) => {
         const col = alpha(PAL.wheatHead, 0.95), w = cam.k * 0.22;
         groundRing(ctx, 11.5, -3.8, 1.3, col, w); groundRing(ctx, 11.5, -3.8, 0.7, col, w);
         for (const [dx, dz, r] of [[-2.2, 0.6, 0.35], [2.1, -0.5, 0.3], [0, 1.45, 0.2]]) groundRing(ctx, 11.5 + dx, -3.8 + dz, r, col, w);
+        const q = Pc(11.5, -3.8, 0);
+        if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.4, PAL.gold, t);
+        hit(q[0] - cam.ks * 1.4, q[1] - cam.ks * 0.7, q[0] + cam.ks * 1.4, q[1] + cam.ks * 0.7, 'keep', id, tr('k.' + id));
       }, -1e5);
       continue;
     }
     if (id === 'lilyLamps') {
+      if (!onScreenX(POND.x, 4)) continue;
       add(POND.x, POND.z, (ctx) => {
         for (let i = 0; i < 5; i++) {
           const a = i * 1.26 + t * 0.03, q = Pc(POND.x + Math.cos(a) * POND.rx * 0.6, POND.z + Math.sin(a) * POND.rz * 0.55, 0), s = cam.ks;
@@ -972,27 +1027,37 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
           ctx.fillStyle = night > 0.3 ? PAL.emberHot : PAL.blossom; circ(ctx, q[0], q[1] - 0.12 * s, 0.11 * s);
           if (night > 0.2) light(q[0], q[1] - 0.12 * s, s * 1.2, PAL.emberHot, night * 0.7);
         }
+        const q = Pc(POND.x, POND.z, 0);
+        if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.4, PAL.gold, t);
+        hit(q[0] - cam.ks * 1.3, q[1] - cam.ks * 0.65, q[0] + cam.ks * 1.3, q[1] + cam.ks * 0.65, 'keep', id, tr('k.' + id));
       }, 0.1);
       continue;
     }
     if (id === 'garland') {
+      if (!onScreenX(42.85, 3)) continue;
       add(42.85, -1.45, (ctx) => {
         const q = Pc(42.85, -1.45, 1.55), s = cam.ks;
         for (let i = 0; i <= 8; i++) { const a = Math.PI * (i / 8); ctx.fillStyle = i === 4 ? PAL.mustard : PAL.cream; circ(ctx, q[0] + Math.cos(a) * 0.22 * s, q[1] + Math.sin(a) * 0.32 * s, (i === 4 ? 0.09 : 0.06) * s); }
         line(ctx, [[q[0], q[1] + 0.38 * s], [q[0] + Math.sin(t * 1.5) * 0.04 * s, q[1] + 0.62 * s]], PAL.rose, s * 0.06);
+        if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1] + 0.2 * s, s * 0.6, PAL.gold, t);
+        hit(q[0] - s * 0.45, q[1] - s * 0.2, q[0] + s * 0.45, q[1] + s * 0.75, 'keep', id, tr('k.' + id));
       }, 0.05);
       continue;
     }
+    const sp = keepsakeSpot(id);
+    if (!sp || !onScreenX(sp.x)) continue;
     if (id === 'tinPup') {
-      const [x, z] = SPOT.tinPup;
-      if (onScreenX(x)) add(x, z, (ctx) => { const q = Pc(x, z, 0); drawTinPupAt(ctx, q[0], q[1], cam.ks * 0.85, t, -1, false, true); hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id)); });
+      add(sp.x, sp.z, (ctx) => {
+        const q = Pc(sp.x, sp.z, 0);
+        if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.75, PAL.gold, t);
+        drawTinPupAt(ctx, q[0], q[1], cam.ks * 0.85, t, -1, false, true);
+        hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id));
+      });
       continue;
     }
-    const [sx0, sz0] = SPOT[id];
-    const x = sx0, z = cam.view === 'top' && sz0 > 3.8 ? 3.5 : sz0;
-    if (!onScreenX(x)) continue;
-    add(x, z, (ctx) => {
-      const q = Pc(x, z, 0);
+    add(sp.x, sp.z, (ctx) => {
+      const q = Pc(sp.x, sp.z, 0);
+      if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.9, PAL.gold, t);
       drawKeepsake(id, ctx, q[0], q[1], cam.ks, t, night, light);
       hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 2.0, q[0] + cam.ks * 0.7, q[1], 'keep', id, tr('k.' + id));
     });
@@ -1406,5 +1471,103 @@ export function captionOf(p) {
   return d + ' · ' + tr('hud.season', { s: tr('season.' + (c.s ?? 0)), n: c.d ?? 1 }) + (c.g ? ' · ' + tr('g.' + c.g) : '');
 }
 
+// ------------------------------------------------------------------ keepsake beacons (temporary gentle pop & pointer)
+export function drawKeepsakeBeacons(ctx, t, hit) {
+  if (!KEEP_PINGS.length) return;
+  const W = cam.W, H = cam.H, s = cam.ks;
+  const aspect = cam.view === 'side' ? 0.34 : 0.58;
+  for (const ping of KEEP_PINGS) {
+    if (!keepShownById(ping.id)) continue;
+    const sp = keepsakeSpot(ping.id);
+    if (!sp) continue;
+    const fadeIn = smooth(clamp(ping.t / 0.22));
+    const fadeOut = smooth(clamp((ping.dur - ping.t) / 1.1));
+    const vis = fadeIn * fadeOut;
+    if (vis <= 0.02) continue;
+
+    const rawTop = Pc(sp.x, sp.z, sp.y + 0.5);
+    const rawBase = Pc(sp.x, sp.z, 0);
+    const [sx, sy] = sceneToScreen(rawTop[0], rawTop[1]);
+    const [bx, by] = sceneToScreen(rawBase[0], rawBase[1]);
+    const label = tr('k.' + ping.id);
+    const inView = sx >= 14 && sx <= W - 14 && sy >= 12 && sy <= H - 8;
+
+    ctx.save();
+    if (inView) {
+      // 1) Soft initial warm flash attached to the keepsake (never an opaque white patch)
+      if (ping.t < 0.85) {
+        const fu = 1 - ping.t / 0.85;
+        const fr = Math.max(16, s * (1.15 + (1 - fu) * 0.8));
+        const g = ctx.createRadialGradient(sx, (sy + by) * 0.5, 1, sx, (sy + by) * 0.5, fr);
+        g.addColorStop(0, alpha('#fff8e6', 0.36 * fu));
+        g.addColorStop(0.55, alpha(PAL.gold, 0.2 * fu));
+        g.addColorStop(1, alpha(PAL.gold, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(sx, (sy + by) * 0.5, fr, 0, TAU); ctx.fill();
+      }
+      // 2) Two gentle concentric pulse rings underfoot
+      for (let i = 0; i < 2; i++) {
+        const u = (ping.t * 0.85 + i * 0.5) % 1;
+        const r = Math.max(10, s * (0.75 + u * 1.45));
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(1, aspect);
+        ctx.strokeStyle = alpha(i === 0 ? PAL.gold : PAL.cream, (1 - u) * 0.72 * vis);
+        ctx.lineWidth = Math.max(1.2, 2.1 - u);
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+        ctx.restore();
+      }
+      // 3) Soft orbiting star sparkles
+      for (let i = 0; i < 4; i++) {
+        const a = t * 1.6 + i * (TAU / 4);
+        const rx = sx + Math.cos(a) * Math.max(10, s * 0.85);
+        const ry = (sy + by) * 0.5 + Math.sin(a * 1.3) * Math.max(5, s * 0.36) - Math.sin(ping.t * 2.5 + i) * 3;
+        drawStarSparkle(ctx, rx, ry, clamp(s * 0.24, 3, 5.5), i % 2 ? PAL.cream : PAL.gold, (0.55 + 0.35 * Math.sin(t * 4 + i)) * vis);
+      }
+      // 4) Cozy floating parchment pointer tag
+      ctx.font = '600 11px "Segoe UI", "Leelawadee UI", sans-serif';
+      const txt = '✦ ' + label;
+      const tw = ctx.measureText(txt).width;
+      const pw = Math.min(W - 16, tw + 18), ph = 22;
+      const bob = Math.sin(t * 3.2) * 2.5;
+      const px = clamp(sx - pw / 2, 8, W - pw - 8);
+      const py = clamp(sy - s * 1.2 - ph - 6 + bob, Math.min(H - ph - 8, 40), H - ph - 8);
+      ctx.globalAlpha = vis;
+      ctx.fillStyle = alpha(PAL.cream, 0.94);
+      ctx.strokeStyle = alpha(PAL.goldDark || PAL.gold, 0.75);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 10); ctx.fill(); ctx.stroke();
+      // pointer nib toward the keepsake
+      const nx = clamp(sx, px + 10, px + pw - 10);
+      ctx.fillStyle = alpha(PAL.cream, 0.94);
+      ctx.beginPath(); ctx.moveTo(nx - 4, py + ph - 0.5); ctx.lineTo(nx, py + ph + 4.5); ctx.lineTo(nx + 4, py + ph - 0.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = PAL.ink;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, px + pw / 2, py + ph / 2 + 0.5, pw - 10);
+      hit?.(px, py, px + pw, py + ph + 5, 'keepBeacon', ping.id, label);
+    } else {
+      // Off-screen gentle directional beacon pill pinned to nearest edge
+      const arrow = cam.view === 'top' ? (sy < 12 ? '↑' : '↓') : (sx < 14 ? '←' : '→');
+      const txt = sx < 14 || sy < 12 ? `${arrow} ✦ ${label}` : `✦ ${label} ${arrow}`;
+      ctx.font = '600 11px "Segoe UI", "Leelawadee UI", sans-serif';
+      const tw = ctx.measureText(txt).width;
+      const pw = Math.min(W - 16, tw + 18), ph = 24;
+      const px = cam.view === 'top' ? clamp(sx - pw / 2, 8, W - pw - 8) : (sx < 14 ? 8 : W - pw - 8);
+      const py = cam.view === 'top' ? (sy < 12 ? 46 : H - ph - 10) : clamp(sy - ph / 2, 46, H - ph - 10);
+      const pulse = 0.65 + 0.35 * Math.sin(t * 4);
+      ctx.globalAlpha = vis;
+      ctx.fillStyle = alpha(PAL.cream, 0.94);
+      ctx.strokeStyle = alpha(PAL.gold, pulse);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 11); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = PAL.ink;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, px + pw / 2, py + ph / 2 + 0.5, pw - 10);
+      hit?.(px, py, px + pw, py + ph, 'keepBeacon', ping.id, label);
+    }
+    ctx.restore();
+  }
+}
+
 // console testing: CD.guests.start('saucer'), CD.guests.glass('peek')
-export const guestDebug = { V, G, start(k) { V.cur = null; V.force = k; V.next = 0; }, glass: glassDebug, meet(k) { greet(k); } };
+export const guestDebug = { V, G, KEEP_PINGS, keepsakeSpot, pingKeepsake, start(k) { V.cur = null; V.force = k; V.next = 0; }, glass: glassDebug, meet(k) { return greet(k); } };
