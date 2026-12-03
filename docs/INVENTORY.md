@@ -237,6 +237,7 @@ Bible §9). The previous flat painters remain for Inkwell and Original and for t
 | Bat noble: the Velvet Count and his bat form | The bow blends in; the bat flies, gets dizzy and goes splat | `egg-batNoble-*` |
 | Rival duel: Sorrel and Ember | New original designs: stance, punch, kick, clash, uppercut, KO and spin | `egg-rivalDuel-*` |
 | Last patrol: Constable Juniper and the Shamblers | The constable runs, skids, aims, radios and shrugs; each Shambler is tinted, has one hat and shambles, trips or is dazed | `egg-lastPatrol-*` |
+| All catalog items | — | `LAB.sweep` in Living Ink, bottom dock (Normal), after the renderer speedup: `416/416`, `0` errors |
 | Renderer cost (`rig.js`) | Exact ellipse and capsule outlines, size-based cylinder detail, tiny parts left unshaded | Mean about 0.19 ms per model at game scale, against 0.02–0.1 ms for the old painters (Model Bible §9) |
 
 ## 10. Open issues
