@@ -111,6 +111,7 @@ const F = {
   zoom: 1,
   insT: 0, insB: 0, // screen space taken by the focus bar / HUD: the subject is framed in what is left
   zoomTo: 1,        // eased target so hopping between places glides instead of snapping
+  fx: 0.5, sx: null, // where across the pane the subject sits (0.5 = centre; staged events use the golden section)
   slow: false,      // the ambient tour pans lazily; a followed resident is tracked softly
   dT: 0, dS: '',    // refresh clock for a followed subject's live description
   curX: 0,
@@ -149,7 +150,7 @@ function activeTarget() {
     return {
       id: '__custom__',
       anchor: F.custom.anchor || (() => [F.custom.x, F.custom.z, F.custom.y || 0.6]),
-      zoom: F.custom.zoom, subject: F.custom.subject,
+      zoom: F.custom.zoom, subject: F.custom.subject, frameX: F.custom.frameX,
       half: F.custom.half || [2.6, 1.8],
       rise: F.custom.rise ?? 2.0,
       ecosystem: null,
@@ -171,8 +172,8 @@ export function fitFocusBounds(box) {
   const y0 = clamp(box[1], 0, cam.H), y1 = clamp(box[3], 0, cam.H);
   if (x1 <= x0 || y1 <= y0) return;
   F.zoom = Math.max(1, Math.min(F.zoom, (cam.W - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0)));
-  const z = F.zoom, half = cam.W / (2 * z);
-  F.cx = clamp(clamp(F.cx, x1 - half + pad / z, x0 + half - pad / z), half, cam.W - half);
+  const z = F.zoom, sx = F.sx ?? cam.W / 2, hl = sx / z, hr = (cam.W - sx) / z;
+  F.cx = clamp(clamp(F.cx, x1 - hr + pad / z, x0 + hl - pad / z), hl, cam.W - hr);
   F.cy = clamp(clamp(F.cy, y1 - (h / 2 - pad) / z, y0 + (h / 2 - pad) / z), cy / z, cam.H - (cam.H - cy) / z);
   F.sy = cy;
 }
@@ -245,7 +246,8 @@ function targetZoomFor(sp) {
   // a resident being followed: frame them at a comfortable size (about a third of the free height), however small the pane
   if (sp.subject) return clamp(Math.min(frame().h * 0.34, 135) / (sp.subject * cam.ks), 1.6, 3.1);
   const key = cam.view === 'top' ? 'top' : cam.showcase ? 'showcase' : 'side';
-  let base = typeof sp.zoom === 'number' ? sp.zoom : (sp.zoom?.[key] || 2.05);
+  const zv = typeof sp.zoom === 'function' ? sp.zoom() : sp.zoom;
+  let base = typeof zv === 'number' ? zv : (zv?.[key] || 2.05);
   const minDim = Math.min(cam.W, cam.H);
   if (minDim < 170) base *= 0.88;
   const [hx, hz] = sp.half || [3.5, 2.2], rise = sp.rise ?? 2.4, top = cam.view === 'top';
@@ -301,17 +303,24 @@ export function updateFocus(dt) {
       }
     }
   }
-  if (F.zoom <= 1.001 && !F.activeId) { F.zoom = 1; F.cx = cam.W / 2; F.cy = cam.H / 2; F.sy = cam.H / 2; F.inited = false; return; }
-  const fr = frame(), halfW = cam.W / (2 * F.zoom);
-  // the view never leaves the painted scene: above the subject there are fr.cy/zoom pixels, below there are (H - fr.cy)/zoom
-  F.cx = clamp(F.curX, halfW, cam.W - halfW);
+  if (F.zoom <= 1.001 && !F.activeId) { F.zoom = 1; F.cx = cam.W / 2; F.cy = cam.H / 2; F.sy = cam.H / 2; F.fx = 0.5; F.sx = cam.W / 2; F.inited = false; return; }
+  // a staged subject can sit off-centre (a performer on the golden section, with the room it moves into ahead of it);
+  // the vertical dock's strip is too narrow for that, so it stays centred there
+  const fv = sp && cam.view !== 'top' ? (typeof sp.frameX === 'function' ? sp.frameX() : sp.frameX) : null;
+  const fxT = F.activeId && fv ? clamp(fv, 0.2, 0.8) : 0.5;
+  F.fx = reduced ? fxT : lerp(F.fx, fxT, 1 - Math.exp(-dt * 2.4));
+  const fr = frame(), sx = cam.W * F.fx;
+  // the view never leaves the painted scene: left of the subject there are sx/zoom pixels, right (W - sx)/zoom;
+  // above it fr.cy/zoom, below (H - fr.cy)/zoom
+  F.cx = clamp(F.curX, sx / F.zoom, cam.W - (cam.W - sx) / F.zoom);
+  F.sx = sx;
   F.cy = clamp(F.curY, fr.cy / F.zoom, cam.H - (cam.H - fr.cy) / F.zoom);
   F.sy = fr.cy;
 }
 
 export function applyFocusTransform(ctx) {
   if (F.zoom <= 1.001) return false;
-  ctx.translate(cam.W / 2, F.sy ?? cam.H / 2);
+  ctx.translate(F.sx ?? cam.W / 2, F.sy ?? cam.H / 2);
   ctx.scale(F.zoom, F.zoom);
   ctx.translate(-F.cx, -F.cy);
   return true;
@@ -324,19 +333,19 @@ export const zoomK = () => (F.zoom > 1.001 ? F.zoom : 1);
 export function screenSpace(ctx, fn) {
   if (F.zoom <= 1.001) { fn(); return; }
   ctx.save();
-  ctx.translate(F.cx, F.cy); ctx.scale(1 / F.zoom, 1 / F.zoom); ctx.translate(-cam.W / 2, -(F.sy ?? cam.H / 2));
+  ctx.translate(F.cx, F.cy); ctx.scale(1 / F.zoom, 1 / F.zoom); ctx.translate(-(F.sx ?? cam.W / 2), -(F.sy ?? cam.H / 2));
   fn();
   ctx.restore();
 }
 
 export function screenToScene(sx, sy) {
   if (F.zoom <= 1.001) return [sx, sy];
-  return [F.cx + (sx - cam.W / 2) / F.zoom, F.cy + (sy - (F.sy ?? cam.H / 2)) / F.zoom];
+  return [F.cx + (sx - (F.sx ?? cam.W / 2)) / F.zoom, F.cy + (sy - (F.sy ?? cam.H / 2)) / F.zoom];
 }
 
 export function sceneToScreen(sx, sy) {
   if (F.zoom <= 1.001) return [sx, sy];
-  return [cam.W / 2 + (sx - F.cx) * F.zoom, (F.sy ?? cam.H / 2) + (sy - F.cy) * F.zoom];
+  return [(F.sx ?? cam.W / 2) + (sx - F.cx) * F.zoom, (F.sy ?? cam.H / 2) + (sy - F.cy) * F.zoom];
 }
 
 // ------------------------------------------------------------------ local ecosystems
@@ -801,7 +810,7 @@ export function acceptSuggestion() {
   SUG.cur = null;
   const spot = sg.spot && getFocusSpot(sg.spot);
   if (spot && !(spot.when && !spot.when())) setFocusSpot(sg.spot);
-  else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, get label() { return sg.label; }, get desc() { return sg.sub || ''; }, zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject });
+  else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, get label() { return sg.label; }, get desc() { return sg.sub || ''; }, zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject, frameX: sg.frameX });
   else { changed(); return false; }
   sg.onAccept?.();
   return true;

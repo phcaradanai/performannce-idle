@@ -6,6 +6,8 @@ import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, lerp, rand, pick, TAU } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import './celebrations-text.js';
+import { IW } from './artdir.js';
+import { collectConcertIW, concertState, concertFocusTarget } from './iw-concert.js';
 
 let W = null; // bound { S, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B }
 export function bindCelebWorld(ctx) { W = ctx; }
@@ -393,6 +395,8 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
       }
       hit(p[0] - 1.6 * s, p[1] - 2.6 * s, tp[0] + 0.6 * s, p[1] + 2, 'celeb', 'tournament', tr('celeb.tourneyTip'));
     }, 0, eventActor(act, 0, tx, tz, top ? 3.15 : 5.2, top ? 7.0 : 3.5, top ? 5 : 1));
+  } else if (id === 'concert' && IW) {
+    collectConcertIW({ add, light, hit, isHover, hoverRing }, t, night, act, { W, safeZ: SAFE_Z, eventActor });
   } else if (id === 'concert') {
     const cx = 24.5, cz = SAFE_Z(cx, -1.9);
     if (onScreenX(cx, 6)) add(cx, cz, (ctx) => {
@@ -504,6 +508,12 @@ export function drawCelebrationAir(ctx, t, night, light) {
   }
 }
 
+// Inkwell: where the touring concert stage is right now (null when no concert plays), and the staged camera that follows it
+export function concertStageNow() {
+  const act = activeCelebration();
+  return IW && act?.id === 'concert' ? concertState(act, W.S, W.roadZ, SAFE_Z) : null;
+}
+export const concertFocus = () => concertFocusTarget(concertStageNow);
 export const celebrationDebug = {
   start: (id) => startCelebration(id, true),
   stop: () => { if (W?.S?.celeb) { W.S.celeb.active = null; W.refreshBonus(); } },

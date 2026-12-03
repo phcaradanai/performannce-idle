@@ -36,6 +36,7 @@ import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, wor
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
 import { SB, IW } from './artdir.js';
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFraming } from './iw-land.js';
+import { iwLaundry } from './iw-build.js';
 import { foregroundY } from './cam.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
@@ -1412,6 +1413,7 @@ function collect(t) {
       const pop = h.flash > 0 ? 1 + Math.sin(h.flash * Math.PI) * 0.08 : 1;
       castShadow(ctx, p[0], p[1], h.style === 'thatch' ? 3.8 : 3.0, h.style === 'tall' ? 4.4 : 3.2, sc * pop, night);
       A.blit(ctx, s, p[0], p[1], sc * pop);
+      if (s.meta.wash != null) iwLaundry(ctx, p[0], p[1], k * pop, s.meta.wash, h.seed || 0, atm.t, atm.wind);   // Inkwell: washing that flaps
       spriteHit(s, p[0], p[1], 'house', h, tr('lbl.cottage'), sc * pop);
       if (isHover(h)) hoverRing(ctx, p[0], p[1], k * 2, PAL.cream, t);
       const winOn = night > 0.25 || S.weather.rain > 0.5;

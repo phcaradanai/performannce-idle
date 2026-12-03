@@ -62,7 +62,7 @@ export function iwDrawPerson(ctx, sx, sy, s, p, t) {
   const seed = p.seed || 0;
   const f = p.facing || 1;
   // picture-book folk stand a little taller than the classic ones at dock size, so a face and a gesture carry; close-ups keep their framing
-  const H0 = (p.h || 1) * s, H = H0 * (H0 < 16 ? 1.3 : H0 < 32 ? 1.3 - ((H0 - 16) / 16) * 0.3 : 1);
+  const H0 = (p.h || 1) * s, H = p.sit ? H0 : H0 * (H0 < 16 ? 1.3 : H0 < 32 ? 1.3 - ((H0 - 16) / 16) * 0.3 : 1);
   const wf = p._wf * (p.role === 'child' ? 1.1 : 1);
   const big = H >= 9, fine = H > 22;
   const iw = Math.max(0.75, 0.034 * H);

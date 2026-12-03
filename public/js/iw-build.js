@@ -125,13 +125,7 @@ const STORY = {
     stroke(g, marks([[x - 0.55, 0, x - 0.55, -1.15], [x + 0.55, 0, x + 0.55, -1.05]]), lw * 1.4, PAL.wood2);
     stroke(g, marks([[x - 0.55, 0, x - 0.55, -1.15], [x + 0.55, 0, x + 0.55, -1.05]]), lw * 0.6);
     const line = new Path2D(); line.moveTo(x - 0.55, -1.1); line.quadraticCurveTo(x, -0.95, x + 0.55, -1.0); stroke(g, line, lw * 0.7);
-    const cols = [PAL.coral, PAL.cream, PAL.sky, PAL.mustard, PAL.rose];
-    for (let i = 0; i < 3; i++) {
-      const cx = x - 0.32 + i * 0.32, cy = -1.0 + Math.abs(i - 1) * -0.03, c = cols[Math.floor(r() * cols.length)];
-      const shirt = i === 1 ? wpoly([[cx - 0.12, cy], [cx + 0.12, cy], [cx + 0.1, cy + 0.36], [cx - 0.1, cy + 0.36]], i + 3, 0.01)
-        : wpoly([[cx - 0.14, cy], [cx + 0.14, cy], [cx + 0.17, cy + 0.12], [cx + 0.09, cy + 0.14], [cx + 0.09, cy + 0.3], [cx - 0.09, cy + 0.3], [cx - 0.09, cy + 0.14], [cx - 0.17, cy + 0.12]], i + 5, 0.01);
-      inked(g, shirt, c, lw * 0.8);
-    }
+    void r;   // the clothes themselves are hung live (iwLaundry), so they flap in the wind
   },
   woodpile(g, x, px, r) {
     const lw = LW(px);
@@ -244,8 +238,30 @@ export function storyFor(seed) {
 }
 function tellStory(g, o, side, door, px) {
   const st = storyFor(o.seed);
-  if (o.lvl >= 2 || st.work === 'woodpile') STORY[st.work](g, side, px, st.r);
+  const shown = o.lvl >= 2 || st.work === 'woodpile';
+  if (shown) STORY[st.work](g, side, px, st.r);
   STOOP[st.stoop](g, door, px, st.r);
+  return shown && st.work === 'laundry' ? side : null;   // the line's centre, for the live washing
+}
+// The washing on a house's line, drawn every frame: each piece hangs from two pegs and swings and billows with the
+// wind (atm), a beat apart, so a gust runs along the line. x, y = the house's feet; k = px per unit; side = line centre.
+const WASH = ['coral', 'cream', 'sky', 'mustard', 'rose'];
+export function iwLaundry(ctx, x, y, k, side, seed, t, wind) {
+  const ink = inkCol(), lw = Math.max(0.8, k * 0.05), r = mulberry(seed * 7 + 3), gust = 0.35 + wind * 0.9;
+  ctx.save(); ctx.translate(x, y); ctx.lineJoin = 'round';
+  for (let i = 0; i < 3; i++) {
+    const cx = side - 0.32 + i * 0.32, cy = -1.04 + (i === 1 ? 0.03 : 0), c = pc(WASH[Math.floor(r() * WASH.length)]);
+    const sw = Math.sin(t * (2.1 + i * 0.3) - i * 0.9) * 0.09 * gust + gust * 0.08, bil = 1 + Math.sin(t * 3.3 + i) * 0.08 * gust;
+    const w = i === 1 ? 0.12 : 0.14, h = (i === 1 ? 0.36 : 0.3) * bil;
+    ctx.beginPath();
+    ctx.moveTo((cx - w) * k, cy * k); ctx.lineTo((cx + w) * k, cy * k);
+    ctx.quadraticCurveTo((cx + w + sw * 0.5) * k, (cy + h * 0.5) * k, (cx + w * 0.8 + sw) * k, (cy + h) * k);
+    ctx.lineTo((cx - w * 0.8 + sw) * k, (cy + h) * k);
+    ctx.quadraticCurveTo((cx - w + sw * 0.5) * k, (cy + h * 0.5) * k, (cx - w) * k, cy * k);
+    ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = PAL.woodDark; for (const px2 of [cx - w * 0.7, cx + w * 0.7]) ctx.fillRect(px2 * k - lw, cy * k - lw * 1.6, lw * 2, lw * 2.4);   // pegs
+  }
+  ctx.restore();
 }
 
 // ------------------------------------------------------------------ homes
@@ -319,10 +335,10 @@ function cottage(o) {
       inked(g, ln, PAL.emberHot, lw * 0.8);
     }
     if (o.lvl >= 5) { const v = wpoly([[lpk - 0.1, y1], [lpk, y1 - 0.42], [lpk + 0.12, y1]], o.seed + 16); inked(g, v, PAL.gold, lw); }
-    tellStory(g, o, -w / 2 - 0.7, w / 2 + rd + 0.3, px);
+    const wash = tellStory(g, o, -w / 2 - 0.7, w / 2 + rd + 0.3, px);
     return {
       lights: [[0.6 + lean * 0.5, wy - wh * 0.5], [1.2 + lean * 0.5, wy - wh * 0.5]].concat(o.lvl >= 3 ? [[-w * 0.15 + lean, y1 + roofH * 0.62 + 0.12]] : []),
-      chimney: ch, door: [dx, -0.32],
+      chimney: ch, door: [dx, -0.32], wash,
     };
   });
 }
@@ -388,8 +404,8 @@ function tall(o) {
     const fin = wellipse(peak[0], peak[1] - 0.12, 0.09, 0.09, o.seed + 10, 0.02, 8);
     inked(g, fin, o.lvl >= 5 ? PAL.gold : PAL.stoneDark, lw * 0.8);
     const ch = iwChimney(g, -0.75 + lean, ry0 - roofH * 0.38, 1.0, o.seed + 11, px);
-    tellStory(g, o, -w / 2 - 0.85, w / 2 + rd + 0.35, px);
-    return { lights: [[-0.55 + lean * 0.5, wy - wh * 0.5], [0.55 + lean * 0.5, wy - wh * 0.5]].concat(top ? [] : [[peak[0] * 0.6, ry0 - roofH * 0.33]]), chimney: ch, door: [0, 0] };
+    const wash = tellStory(g, o, -w / 2 - 0.85, w / 2 + rd + 0.35, px);
+    return { lights: [[-0.55 + lean * 0.5, wy - wh * 0.5], [0.55 + lean * 0.5, wy - wh * 0.5]].concat(top ? [] : [[peak[0] * 0.6, ry0 - roofH * 0.33]]), chimney: ch, door: [0, 0], wash };
   });
 }
 
@@ -431,8 +447,8 @@ function round(o) {
     const bird = wpoly([[vx - 0.2, vy - 0.55], [vx + 0.14, vy - 0.6], [vx + 0.2, vy - 0.75], [vx + 0.05, vy - 0.68], [vx - 0.12, vy - 0.72]], o.seed + 9, 0.005);
     inked(g, bird, PAL.gold, lw * 0.8);
     const ch = iwChimney(g, -0.62, y0 - roofH * 0.45, 0.75, o.seed + 11, px);
-    tellStory(g, o, -w / 2 - 0.8, w / 2 + 0.45, px);
-    return { lights: [[0.55, wy]], chimney: ch, door: [-0.45, 0] };
+    const wash = tellStory(g, o, -w / 2 - 0.8, w / 2 + 0.45, px);
+    return { lights: [[0.55, wy]], chimney: ch, door: [-0.45, 0], wash };
   });
 }
 
@@ -475,8 +491,8 @@ function longhouse(o) {
       const bx = rect(1.4, y0 - 0.05, 0.26, 0.3, o.seed + 9); inked(g, bx, PAL.coral, lw);
       g.fillStyle = inkCol(); g.beginPath(); g.arc(1.53, y0 + 0.08, 0.05, 0, TAU); g.fill();
     }
-    tellStory(g, o, -w / 2 - 0.75, w / 2 + rd + 0.35, px);
-    return { lights: [[-1.15, wy - 0.22], [-0.15, wy - 0.22]], chimney: ch, door: [w / 2 - 0.8, 0] };
+    const wash = tellStory(g, o, -w / 2 - 0.75, w / 2 + rd + 0.35, px);
+    return { lights: [[-1.15, wy - 0.22], [-0.15, wy - 0.22]], chimney: ch, door: [w / 2 - 0.8, 0], wash };
   });
 }
 

@@ -23,7 +23,7 @@ import { updateRifts, applyLook, setTravelHook, summonPack, travel, unlockPack, 
 import './guests-text.js';
 import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, setAway, guestDebug, glassBusy, currentGuest, pingKeepsake, keepsakeSpot } from './guests.js';
 import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wonders.js';
-import { updateCelebrations, celebrationDebug } from './celebrations.js';
+import { updateCelebrations, celebrationDebug, concertStageNow, concertFocus } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
@@ -461,7 +461,10 @@ bindFollowWorld({ S: W.S });
 setNoteHook((kind, a) => {
   const sg = (id, spot, key, pri = 1) => suggestFocus({ id, spot, label: () => tr('focus.sg.' + key), sub: () => tr('focus.sg.' + key + '.sub'), pri });
   if (kind === 'rift') sg('rift:' + a, 'rift', 'rift');
-  else if (kind === 'celeb') sg('celeb:' + a, 'plaza', 'celeb');
+  else if (kind === 'celeb' && a === 'concert' && concertStageNow()) {
+    // Inkwell's touring concert has its own staging: the offer follows the wagon in, on the golden line
+    suggestFocus({ id: 'celeb:concert', label: () => tr('focus.sg.celeb'), sub: () => tr('focus.sg.celeb.sub'), ...concertFocus(), alive: () => !!concertStageNow(), ttl: 30, pri: 2 });
+  } else if (kind === 'celeb') sg('celeb:' + a, 'plaza', 'celeb');
   else if (kind === 'proj' && getFocusSpot('w:' + a)) sg('proj:' + a, 'w:' + a, 'proj', 2);
   // a passing merchant or a deer: offered while they are actually there, and the offer follows them
   else if (kind === 'seen' && (a === 'caravan' || a === 'deer') && lifeDebug.M[a]) {
