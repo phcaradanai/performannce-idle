@@ -34,7 +34,9 @@ import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
-import { SB } from './artdir.js';
+import { SB, IW } from './artdir.js';
+import { iwHills, iwGroundSide, iwGroundTopMarks, iwFraming } from './iw-land.js';
+import { foregroundY } from './cam.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -162,6 +164,7 @@ function drawHills(ctx) {
   const [skyTop, skyBot] = skyCols(S.day);
   const wc = isWatercolor();
   // Keep upper 40%+ of sky open for clouds, sun/moon, sky isles, and starry night
+  if (IW) { const m = iwHills(ctx, skyTop, skyBot); Rf.drawProvince(ctx, cam.W, hy, true); return m; }
   const maxLift = Math.min(cam.H * 0.25, hy * 0.56);
   let minY = hy;
   HILLS.forEach((L, idx) => {
@@ -289,6 +292,7 @@ function drawOverlook(ctx) {
     tg.setTransform(terrace.width / cam.W, 0, 0, terrace.height / cam.H, 0, 0);
     tg.clearRect(0, 0, cam.W, cam.H);
     terraceTop = paintOverlook(tg);
+    if (IW) { iwFraming(tg, (x) => foregroundY(x / cam.W), cam.view === 'top'); terraceTop = Math.min(terraceTop, cam.view === 'top' ? cam.H * 0.8 : cam.H * 0.45); }
   }
   blitRows(ctx, terrace, terraceTop);
 }
@@ -303,7 +307,9 @@ function buildGroundTex() {
   g.scale(groundTex.width / cam.W, groundTex.height / cam.H);
   const r = mulberry(7);
   const [skyTop, skyBot] = skyCols(S.day);
-  if (cam.view === 'side') {
+  if (cam.view === 'side' && IW) {
+    iwGroundSide(g, skyBot);
+  } else if (cam.view === 'side') {
     const hy = horizonY();
     const gr = g.createLinearGradient(0, hy, 0, cam.H);
     gr.addColorStop(0, mixHex(PAL.groundFar, skyBot, 0.34));
@@ -426,6 +432,7 @@ function buildGroundTex() {
       const h = (1.6 + r() * 2.8) * (0.45 + dep * 0.75);
       g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx - 1, sy - h); g.moveTo(sx, sy); g.lineTo(sx + 1.5, sy - h * 0.8); g.stroke();
     }
+    if (IW) iwGroundTopMarks(g, head, onLand);
     // organic biome band along topShoreZ(x)
     const traceBand = (dz) => {
       g.beginPath();

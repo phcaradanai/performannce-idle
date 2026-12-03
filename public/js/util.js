@@ -1,4 +1,6 @@
 // Small math + color helpers shared by every module.
+import { IW } from './artdir.js';
+import { inkPalette, inkSky } from './inkwell.js';
 export const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const invLerp = (a, b, v) => clamp((v - a) / (b - a));
@@ -351,6 +353,7 @@ export function applyTheme(id, sn = seasonId, bi = biomeId, top = topView) {
   for (const k in B.pal) PAL[k] = mixHex(PAL[k] || B.pal[k], B.pal[k], top ? 0.5 : 0.7);
   seasonal(PAL, sn, top);
   harmonize(PAL, TH, LIGHT_HEX, SHADE_HEX);
+  if (IW) { inkPalette(PAL, sn, SHADE_HEX); theme.sky = inkSky(theme.sky); }
   themeGen++;
   // the HUD and panels share the world's colours
   if (typeof document !== 'undefined') {

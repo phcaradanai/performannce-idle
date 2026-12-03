@@ -249,7 +249,7 @@ export function drawSkyLife(ctx, t, hy, light) {
 }
 function drawBalloon(ctx, t, b, sky) {
   const x = lerp(-8, 108, b.u);
-  const p = sky ? [cam.W / 2 + (x - cam.camX) * cam.k, horizon() * 0.32 + Math.sin(t * 0.5) * 3] : Pc(x, 2, 9 + Math.sin(t * 0.5) * 0.3);
+  const p = sky ? [cam.W * cam.vx + (x - cam.camX) * cam.k, horizon() * 0.32 + Math.sin(t * 0.5) * 3] : Pc(x, 2, 9 + Math.sin(t * 0.5) * 0.3);
   const s = cam.ks * (sky ? 0.55 : 0.9);
   ctx.globalAlpha = fade(b.u, 0.06);
   // envelope: patchwork gores in the palette

@@ -2,14 +2,20 @@
 // y = height) projected from the overlook. Vertical docks turn the view to
 // look along the valley, with the castle at the foot of the frame.
 import { clamp } from './util.js';
+import { IW } from './artdir.js';
 
 export const LANE = { min: -2, max: 101 };
 export const ZMAX = 6.5;
 export const TOP_Z_MIN = -6.2;
 export const TOP_Z_MAX = 7.4;
 export const TOP_Z_CENTER = (TOP_Z_MIN + TOP_Z_MAX) / 2;
-const PERSP_SIDE = 0.024;
-const PERSP_TOP = 0.0052;
+// Inkwell's camera stands a little lower and nearer: rows recede more steeply in the strip, and from above the near
+// town opens up while the far wilds and the Rift fall away toward the horizon.
+const PERSP_SIDE = IW ? 0.034 : 0.024;
+const PERSP_TOP = IW ? 0.0098 : 0.0052;
+// where the side view's rows converge, as a fraction of the width: Inkwell puts it on the golden section (38.2 %),
+// where the windmill stands, so the road, the rooflines and the receding rows all lead there
+export const VANISH = IW ? 0.382 : 0.5;
 
 function topProjectX(x) {
   return (x * (1 + PERSP_TOP * LANE.max)) / (1 + PERSP_TOP * Math.max(-45, x));
@@ -31,6 +37,7 @@ export const cam = {
   ks: 12,             // sprite px per unit
   depthF: 0.22,       // side view: how much depth lifts things up the screen
   camX: 50,
+  vx: 0.5,            // side view: screen fraction where the rows converge (the camera's look-at)
   groundY: 160, baseY: 900,
   pitch: 0,          // vertical dock: cross-valley slope in the image
   showcase: false,
@@ -47,9 +54,11 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false, edg
     cam.ks = Math.min(showcase ? clamp(H / 45, cam.k, cam.k * 1.38) : cam.k, H / skylineRoom);
     // The town sits below a wide receding mountain horizon and above the near
     // hillside overlook, with open floor depth between front and back rows.
-    cam.depthF = H * (showcase ? 0.0265 : 0.0245) / cam.k;
-    cam.groundY = H * (showcase ? 0.565 : 0.555);
-    cam.camX = 50;
+    cam.depthF = H * (showcase ? 0.0265 : 0.0245) / cam.k * (IW ? 1.1 : 1);
+    cam.groundY = H * (showcase ? 0.565 : IW ? 0.57 : 0.555);
+    // the same world span stays in frame; only the point the rows converge on moves to the golden section
+    cam.vx = showcase ? 0.5 : VANISH;
+    cam.camX = 50 - (0.5 - cam.vx) * W / cam.k;
   } else {
     const head = Math.min(H * 0.27, Math.max(132, W * 0.48));
     const foot = Math.min(H * 0.21, Math.max(W * 0.30, H * 0.115));
@@ -107,7 +116,7 @@ const out = [0, 0];
 export function P(x, z, y = 0) {
   const scale = sceneryScale(x, z);
   if (cam.view === 'side') {
-    out[0] = cam.W / 2 + ((x - cam.camX) * scale + z * 0.12) * cam.k + cam.sx;
+    out[0] = cam.W * cam.vx + ((x - cam.camX) * scale + z * 0.12) * cam.k + cam.sx;
     out[1] = cam.groundY - (z * cam.k * cam.depthF + y * cam.ks) * scale + cam.sy;
   } else {
     const across = (z - TOP_Z_CENTER) * cam.kz * scale;
@@ -122,7 +131,7 @@ export function screenToWorld(sx, sy) {
   if (cam.view === 'side') {
     const depth = (cam.groundY + cam.sy - sy) / (cam.k * cam.depthF);
     const z = depth / Math.max(0.01, 1 - depth * PERSP_SIDE);
-    const x = cam.camX + ((sx - cam.sx - cam.W / 2) / cam.k - z * 0.12) / sceneryScale(0, z);
+    const x = cam.camX + ((sx - cam.sx - cam.W * cam.vx) / cam.k - z * 0.12) / sceneryScale(0, z);
     return [x, z];
   }
   const across = (sx - cam.sx - cam.W / 2) * (cam.mirror ? -1 : 1);
@@ -140,6 +149,6 @@ export function depthKey(x, z) {
 // Is a world x inside the visible span (with margin, in units)?
 export function onScreenX(x, m = 6) {
   if (cam.view !== 'side') return true;
-  const half = cam.W / cam.k / 2 + m;
-  return Math.abs(x - cam.camX) < half;
+  const d = x - cam.camX;
+  return d < 0 ? -d < cam.W * cam.vx / cam.k + m : d < cam.W * (1 - cam.vx) / cam.k + m;
 }

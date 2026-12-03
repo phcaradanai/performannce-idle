@@ -29,6 +29,23 @@ composition, and artwork. [Official Steam page](https://store.steampowered.com/a
   Check one ordinary scene and one event at playing size, in horizontal and vertical docks, in Normal and Watercolor.
   Let artists choose their tools and techniques based on what those comparisons show.
 
+### Art-direction redesigns
+
+**Current** is the working comparison baseline. The five pillars and the shared visual language below describe that
+shipped look. For an experimental art direction, choose a new visual language if the scene calls for it. This includes
+the drawing itself: silhouettes, proportions, facial expressions, architecture, material marks, color relationships,
+and animation. Use Lost and Found Co. as a reference for readability, personality, and stories told through details.
+Draw original assets for this kingdom.
+
+Prove a new direction in one complete playable scene and one event before expanding it. Pick an area where the art can
+show characters, structures, props, and the landscape working together. Match camera, weather, lighting, and timing
+when comparing it with Current and earlier versions. A new direction should be distinguishable in the full scene at
+normal zoom. Look for differences in the drawn forms, character expression, and scene composition. A contour or color
+pass can support the result. A close-up can help explain the work after the normal-size comparison.
+
+Keep earlier versions selectable. Preserve the shared world anchors, hit targets, and game state. Give each experiment
+enough visual freedom to stand on its own in the Lab.
+
 ## The five pillars
 
 1. **Painted, not drawn.** Forms are soft gradient volumes with a lit side and a shadow side, not flat fills with hard

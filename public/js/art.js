@@ -8,6 +8,10 @@ import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } fro
 import { equipped } from './cosmetics.js';
 import { SB } from './artdir.js';
 import { inked, inkWidth, isInking } from './ink.js';
+import { IW, beginInkSession, endInkSession } from './inkwell.js';
+import { iwHouseSprite } from './iw-build.js';
+import { iwTrunk, iwCanopy, iwBush, iwRock } from './iw-nature.js';
+import { iwCastle, iwTower, iwWindmill, iwGranary, iwForge, iwMine, iwGate } from './iw-landmarks.js';
 
 // ------------------------------------------------------------------ sprite cache
 const spriteCache = new Map();
@@ -29,12 +33,15 @@ export function sprite(key, wU, hU, painter) {
   g.scale(ks * dpr, ks * dpr);
   g.translate(wU / 2 + pad, hU + pad);
   g.lineJoin = 'round'; g.lineCap = 'round';
+  // Inkwell in Watercolor: the wash is laid first and the ink goes down after it (ink-and-wash), so lines stay crisp
+  if (IW) beginInkSession(isWatercolor());
   const meta = painter(g, cam.view, 1 / ks) || {};
   if (isWatercolor()) {
     let seed = 17;
     for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) | 0;
     watercolorizeSprite(c, key, Math.abs(seed));
   }
+  if (IW) endInkSession(g);
   if (PAL.snow && !/^(cloud|whale|plot|flowers|isle)/.test(key)) snowfall(c, Math.max(2.5, ks * dpr * 0.22));
   s = { c, ax: (wU / 2 + pad) * ks, ay: (hU + pad) * ks, w: cw / dpr, h: ch / dpr, meta };
   spriteCache.set(fk, s);
@@ -281,7 +288,7 @@ function ridgeCap(g, x0, y0, x1, y1, roof, px) {
   g.restore();
 }
 
-function cosWallColor(base, bs) {
+export function cosWallColor(base, bs) {
   if (bs === 'stucco') return mixHex(PAL.peach || '#ecc2a6', PAL.cream, 0.55);
   if (bs === 'coastal') return mixHex(PAL.sky || '#9bc2d4', PAL.cream, 0.58);
   if (bs === 'manor') return mixHex(PAL.stone, PAL.lavender || '#a69ab8', 0.22);
@@ -289,7 +296,7 @@ function cosWallColor(base, bs) {
   if (bs === 'gildedPalace') return mixHex('#faf3e4', PAL.gold || '#efc96a', 0.14);
   return base;
 }
-function cosRoofColor(base, rf) {
+export function cosRoofColor(base, rf) {
   if (rf === 'terracotta') return mixHex(PAL.coral, PAL.wood, 0.35);
   if (rf === 'thatch') return mixHex(PAL.wheat, PAL.mustard, 0.48);
   if (rf === 'verdigris') return mixHex(PAL.teal, PAL.sage, 0.45);
@@ -330,7 +337,7 @@ function cosWallTexture(g, rng, x, y, w, h, wall, bs, px) {
     wcWash(g, rng, x, y, w, h, mixHex(PAL.peach || '#ebbfa2', PAL.cream, 0.4), 0.22, 4);
   }
 }
-function cosDoor(g, x, bottomY, dw, dh, dr, px) {
+export function cosDoor(g, x, bottomY, dw, dh, dr, px) {
   if (dr === 'brass') {
     rr(g, x - dw / 2, bottomY - dh, dw, dh, [dw / 2, dw / 2, 0, 0]);
     g.fillStyle = vgrad(g, bottomY - dh, bottomY, shade(PAL.wood, 0.18), PAL.woodDark); g.fill(); outline(g, PAL.woodDark, px);
@@ -372,7 +379,7 @@ function cosDoor(g, x, bottomY, dw, dh, dr, px) {
     g.fillStyle = PAL.gold; g.beginPath(); g.arc(x + dw * 0.28, bottomY - dh * 0.45, 0.05, 0, TAU); g.fill();
   }
 }
-function cosWindow(g, x, y, w, h, frame, wn, px) {
+export function cosWindow(g, x, y, w, h, frame, wn, px) {
   if (wn === 'porthole') {
     const r = Math.min(w, h) * 0.48;
     g.beginPath(); g.arc(x, y - h * 0.5, r, 0, TAU);
@@ -638,6 +645,7 @@ function homeStory(g, o, meta, hw, px, top) {
 // Every plot has its own architecture so the street never repeats itself:
 // timber cottage, tall townhouse, round tower-hut, thatched longhouse.
 export function houseSprite(o) {
+  if (IW) return iwHouseSprite(o);
   if (o.style === 'tall') return tallHouseSprite(o);
   if (o.style === 'round') return roundHouseSprite(o);
   if (o.style === 'thatch') return thatchHouseSprite(o);
@@ -1273,6 +1281,7 @@ export function skyIsleSprite(v) {
 }
 
 export function castleSprite(lvl) {
+  if (IW) return iwCastle(lvl);
   const top = cam.view === 'top';
   const w = top ? 9.2 : 8.6, wallH = top ? 2.4 : 4.2, keepH = top ? 3.6 : 6.2;
   const rd = top ? 0.56 : 0.45, ry = rd * (top ? 0.52 : 0.34);
@@ -1411,6 +1420,7 @@ export function castleSprite(lvl) {
 }
 
 export function windmillSprite() {
+  if (IW) return iwWindmill();
   const top = cam.view === 'top';
   const h = top ? 3.2 : 4.6;
   return sprite('mill', 3.6, h + 1.6, (g, view, px) => {
@@ -1443,6 +1453,7 @@ export function windmillSprite() {
 }
 
 export function granarySprite() {
+  if (IW) return iwGranary();
   const top = cam.view === 'top';
   const wallH = top ? 1.3 : 2.2, roofH = top ? 2.2 : 1.5, w = 3.6;
   const rd = top ? 0.55 : 0.48, ry = rd * (top ? 0.52 : 0.34);
@@ -1497,6 +1508,7 @@ export function granarySprite() {
 }
 
 export function forgeSprite() {
+  if (IW) return iwForge();
   const top = cam.view === 'top';
   const wallH = top ? 1.1 : 1.7, roofH = top ? 1.9 : 1.1, w = 3.0;
   const rd = top ? 0.5 : 0.44, ry = rd * (top ? 0.5 : 0.34);
@@ -1537,6 +1549,7 @@ export function forgeSprite() {
 }
 
 export function mineSprite() {
+  if (IW) return iwMine();
   const top = cam.view === 'top';
   const h = top ? 2.4 : 3.0, w = 6.2;
   return sprite('mine', w + 1, h + 0.8, (g, view, px) => {
@@ -1578,6 +1591,7 @@ export function mineSprite() {
 }
 
 export function gateSprite(lvl, shore = false) {
+  if (IW && cam.view !== 'top') return iwGate(lvl);
   const top = cam.view === 'top';
   const stone = lvl >= 2;
   const col = stone ? PAL.stone : PAL.wood;
@@ -1707,6 +1721,7 @@ export function gateSprite(lvl, shore = false) {
 }
 
 export function towerSprite(type, lvl) {
+  if (IW) return iwTower(type, lvl);
   const top = cam.view === 'top';
   const f = top ? 0.62 : 1;
   if (type === 'archer') {
@@ -1814,6 +1829,7 @@ export function plotSprite() {
 // ------------------------------------------------------------------ nature
 export const TREE_TYPES = ['oak', 'pine', 'blossom', 'birch', 'autumn', 'cypress', 'willow', 'ginkgo', 'silverBirch'];
 export function trunkSprite(type, size, seed) {
+  if (IW) return iwTrunk(type, size, seed);
   const top = cam.view === 'top';
   const h = (type === 'pine' || type === 'cypress' ? 1.0 : type === 'willow' || type === 'moonwillow' || type === 'wisteria' ? 1.9 : 1.6) * size * (top ? 0.55 : 1);
   return sprite(`trunk:${type}:${size.toFixed(1)}:${seed % 4}`, 1.4 * size, h + 0.2, (g, view, px) => {
@@ -1826,6 +1842,7 @@ export function trunkSprite(type, size, seed) {
   });
 }
 export function canopySprite(type, size, seed) {
+  if (IW) return iwCanopy(type, size, seed);
   const top = cam.view === 'top';
   const base = {
     oak: PAL.treeOak, pine: PAL.treePine, blossom: PAL.treeBlossom, birch: PAL.treeBirch, autumn: PAL.treeAutumn,
@@ -1915,6 +1932,7 @@ export function canopySprite(type, size, seed) {
   });
 }
 export function bushSprite(seed, key = 'moss') {
+  if (IW) return iwBush(seed, key);
   const col = pc(key);
   return sprite(`bush:${seed % 6}:${col}`, 1.8, 1.1, (g, view, px) => {
     const rng = mulberry(seed + 5);
@@ -1939,6 +1957,7 @@ export function bushSprite(seed, key = 'moss') {
 }
 const pickc = (rng, arr) => arr[Math.floor(rng() * arr.length)];
 export function rockSprite(seed, s = 1) {
+  if (IW) return iwRock(seed, s);
   return sprite(`rock:${seed % 5}:${s}`, 1.6 * s, 1.0 * s, (g, view, px) => {
     const rng = mulberry(seed * 3 + 1);
     groundShadow(g, 0.9 * s, 0.3);
