@@ -388,6 +388,7 @@ it everywhere a real flame is wanted (the forge hearth, the forge chimney at ful
   breathing coals, the inner face of the stone arch catches the light, embers drift up the soot stain over the lintel,
   and three `light()`s throw warm light onto the forge front, the yard and the chimney. At night the whole forge corner
   glows. Judge it at the normal bottom dock first (`docs/art/living/forge-bottom-*.png`), then up close.
+- **Cheap.** One fire costs about 17 µs a frame and its coal bed about 18 µs (forge size, measured in the Lab).
 
 ### Rigged models
 
@@ -413,7 +414,8 @@ with a swirled frame, a round window and two panels. *The rival duel* is now **S
 brush tail). The rest keep their story and
 role but get new drawings: **Lumen** with her lantern skirt, **Clover** the troupe pony, **Fennel** and **Pip** in the
 band, **the Velvet Count** and his bat form, **Constable Juniper**, and the snack-hungry **Shambler**, whose hats and
-shirt colours are per-instance `tint`/`hide`.
+shirt colours are per-instance `tint`/`hide`. The ponies in the Meadow Race and the Traveling Fair reuse Clover's model,
+recoloured as bays, with each float's colour on the blanket.
 
 ### Comparison captures
 

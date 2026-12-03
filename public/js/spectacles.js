@@ -2,6 +2,9 @@ import { cam, P, foregroundY } from './cam.js';
 import { t as tr } from './i18n.js';
 import { H, PAL, alpha, shade, tint, TAU } from './util.js';
 import { drawPerson } from './art.js';
+import { RIG } from './artdir.js';
+import { drawRig } from './rig.js';
+import { MODELS } from './models/index.js';
 import './spectacles-text.js';
 
 let W = null;
@@ -351,7 +354,17 @@ function drawParadeWagon(ctx, color, bob, phase, fair) {
 }
 
 const PONY_BODY = new Path2D('M-10 -9Q-9 -15 .5 -14Q4 -15 5 -20Q8 -23 11 -21L11 -18Q15 -16 14 -13Q12 -11 8 -14Q7 -8 4 -7Q-4 -5 -10 -9Z');
+// parade ponies are bays (Clover is cream): a darker coat reads against the meadow at dock size
+const PONY_TINT = (color) => ({ coat: H('#a97455'), coatD: shade(H('#a97455'), 0.18), spot: shade(H('#a97455'), 0.3), mane: shade(H('#a97455'), 0.45), blanket: H(color) });
 function drawParadePony(ctx, color, bob, phase) {
+  // Living Ink: Clover's model (the concert's troupe pony), recoloured as a bay, trots in the parade with a
+  // blanket in the float's colour.
+  // 10 px per unit puts her back where the rider sits (about -14 px); one walk cycle per 1.1 strides of `phase`.
+  if (RIG && MODELS.pony) {
+    ctx.save(); ctx.translate(2, -bob * 0.6); ctx.scale(10, 10);
+    drawRig(ctx, MODELS.pony, { t: phase / (TAU * 1.1), clip: 'walk', tint: PONY_TINT(color) });
+    ctx.restore(); return;
+  }
   const coat = H('#a97455'), mane = shade(coat, 0.38);
   ctx.save(); ctx.translate(0, -bob * 0.6);
   ctx.strokeStyle = mane; ctx.lineWidth = 2; ctx.lineCap = 'round';
