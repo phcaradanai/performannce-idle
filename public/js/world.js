@@ -603,6 +603,7 @@ export function toast(text, kind = 'info', sub = '', action = null) {
 let lastSayAt = 0;
 export function say(v, text, life = 3.6, force = false) {
   const now = performance.now();
+  if (!force && live.labStepping) return;   // the Lab's fixed-step advance stays deterministic: no wall-clock chatter
   if (!force) {
     const gap = scenic.mode === 'full' ? 6000 : scenic.mode === 'scenic' ? 24000 : 14000;
     if (now - lastSayAt < gap || live.bubbles.some((b) => b.t < b.life)) return;

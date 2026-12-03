@@ -3,9 +3,11 @@
 // (people, creatures, effects) are drawn each frame with cheap vector strokes.
 import { MOBS } from './mobs.js';
 import { cam, sceneryScale } from './cam.js';
-import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, hexToRgb, H as harmonize, theme } from './util.js';
+import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
+import { SB } from './artdir.js';
+import { inked, inkWidth, isInking } from './ink.js';
 
 // ------------------------------------------------------------------ sprite cache
 const spriteCache = new Map();
@@ -538,12 +540,99 @@ function cottageSprite(o) {
     if (o.lvl >= 5) {
       g.fillStyle = PAL.gold; g.beginPath(); g.arc(lPeakX, y1 - 0.08, 0.1, 0, TAU); g.arc(rPeakX, y1 - 0.08, 0.1, 0, TAU); g.fill();
     }
-    return {
+    return homeStory(g, o, {
       lights: [[0.55, wy - wh * 0.5], [1.2, wy - wh * 0.5]].concat(o.lvl >= 3 ? [[-w * 0.18, y1 + roofH * 0.55 + 0.12]] : []),
       chimney: [cx, cy - 0.75],
       door: [-w / 2 + 0.76, -0.32],
-    };
+    }, w / 2, px, top);
   });
+}
+
+// Storybook Ink: every home says something about who lives there. One sign of the household's work beside the house
+// (washing out to dry, split firewood, a letter waiting, a bee skep) and one at the door (the cat, potted herbs, a broom,
+// a watering can), chosen from the house's own seed so a home keeps its story. Painted inside the sprite's existing
+// bounds, so placement and hit areas are unchanged. The current art never draws these.
+function homeStory(g, o, meta, hw, px, top) {
+  if (!SB) return meta;
+  const rng = mulberry(o.seed * 131 + 17);
+  const work = Math.floor(rng() * 4), stoop = Math.floor(rng() * 4), tone = rng();
+  const ink = alpha(mixHex(PAL.ink, theme.shadeCol, 0.4), 0.55), lw = Math.max(px * 0.9, 0.028);
+  const edge = () => { g.strokeStyle = ink; g.lineWidth = lw; g.stroke(); };
+  const sq = top ? 0.7 : 1;   // the top view looks down: things on the ground read shorter
+  const lx = -hw - 0.6;
+  g.save();
+  g.translate(lx, 0); g.scale(1.6, 1.6); g.translate(-lx, 0);   // big enough to read in a close view
+  if (work === 0) {   // washing on a line from the eave to a post
+    const py = -1.25 * sq, ey = -1.4 * sq;
+    g.fillStyle = PAL.woodDark; g.fillRect(lx - 0.32, py, 0.07, -py);
+    g.strokeStyle = alpha(PAL.ink, 0.45); g.lineWidth = lw;
+    g.beginPath(); g.moveTo(lx - 0.28, py + 0.02); g.quadraticCurveTo((lx - hw) / 2, py + 0.16, -hw + 0.02, ey); g.stroke();
+    [[PAL.rose, 0.25], [PAL.teal || PAL.sage, 0.5], [PAL.cream, 0.75]].forEach(([c, u], i) => {
+      const x = lerp(lx - 0.28, -hw, u), y = lerp(py, ey, u) + Math.sin(u * Math.PI) * 0.1;
+      g.save(); g.translate(x, y); g.rotate((i - 1) * 0.08);
+      g.beginPath(); g.roundRect(-0.1, 0, 0.2, (i === 1 ? 0.34 : 0.26) * sq, 0.03); g.fillStyle = c; g.fill(); edge();
+      g.restore();
+    });
+  } else if (work === 1) {   // split firewood, ends out
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 3 - r; i++) {
+      const x = lx - 0.22 + i * 0.2 + r * 0.1, y = -0.1 - r * 0.17 * sq;
+      g.beginPath(); g.ellipse(x, y, 0.1, 0.09 * sq, 0, 0, TAU); g.fillStyle = tint(PAL.wood, 0.12); g.fill(); edge();
+      g.beginPath(); g.ellipse(x, y, 0.045, 0.04 * sq, 0, 0, TAU); g.fillStyle = PAL.wheatHead; g.fill();
+    }
+    g.save(); g.translate(lx + 0.38, -0.02); g.rotate(-0.5);   // the axe left in the block
+    g.fillStyle = PAL.woodDark; g.fillRect(-0.02, -0.34 * sq, 0.04, 0.34 * sq);
+    g.fillStyle = PAL.stone2; g.beginPath(); g.moveTo(-0.02, -0.34 * sq); g.lineTo(0.12, -0.38 * sq); g.lineTo(0.12, -0.26 * sq); g.lineTo(-0.02, -0.28 * sq); g.fill();
+    g.restore();
+  } else if (work === 2) {   // a letter waiting in the post box
+    g.fillStyle = PAL.woodDark; g.fillRect(lx - 0.03, -0.72 * sq, 0.06, 0.72 * sq);
+    g.beginPath(); g.roundRect(lx - 0.2, -0.95 * sq, 0.4, 0.24 * sq, [0.1, 0.1, 0.02, 0.02]); g.fillStyle = tone < 0.5 ? PAL.coral : PAL.teal || PAL.sage; g.fill(); edge();
+    g.save(); g.translate(lx + 0.02, -0.97 * sq); g.rotate(-0.25);
+    g.fillStyle = PAL.cream; g.fillRect(-0.09, -0.11 * sq, 0.18, 0.12 * sq); g.strokeStyle = ink; g.lineWidth = lw; g.strokeRect(-0.09, -0.11 * sq, 0.18, 0.12 * sq);
+    g.fillStyle = PAL.rose; g.beginPath(); g.arc(0, -0.05 * sq, 0.025, 0, TAU); g.fill();   // the wax seal
+    g.restore();
+    g.fillStyle = PAL.coral; g.fillRect(lx + 0.2, -0.95 * sq, 0.04, 0.14 * sq);   // the flag is up
+  } else {   // a straw bee skep on a stand, two bees about it
+    g.fillStyle = PAL.woodDark; g.fillRect(lx - 0.22, -0.28 * sq, 0.44, 0.06 * sq);
+    for (let i = 0; i < 4; i++) {
+      const y = -0.34 * sq - i * 0.11 * sq, r = 0.22 - i * 0.045;
+      g.beginPath(); g.ellipse(lx, y, r, 0.075 * sq, 0, Math.PI, TAU); g.lineTo(lx + r, y + 0.04 * sq); g.lineTo(lx - r, y + 0.04 * sq); g.closePath();
+      g.fillStyle = i % 2 ? PAL.wheatHead : tint(PAL.wheatHead, 0.18); g.fill(); edge();
+    }
+    g.fillStyle = PAL.woodDark; g.beginPath(); g.arc(lx, -0.36 * sq, 0.045, 0, TAU); g.fill();
+    for (const [bx, by] of [[0.3, -0.7], [-0.26, -0.62]]) { g.fillStyle = PAL.mustard || PAL.gold; g.beginPath(); g.ellipse(lx + bx, by * sq, 0.035, 0.025, 0, 0, TAU); g.fill(); }
+  }
+  g.restore(); g.save();
+  // at the door
+  const d = meta.door || [0, 0], dx = d[0] + 0.45, dy = d[1] || 0;
+  g.translate(dx, dy); g.scale(1.45, 1.45); g.translate(-dx, -dy);
+  if (stoop === 0) {   // the household cat, sitting, tail curled round
+    const fur = tone < 0.34 ? PAL.mustard || PAL.coral : tone < 0.67 ? mixHex(PAL.ink, PAL.stone2, 0.55) : PAL.cream;
+    g.beginPath(); g.ellipse(dx, dy - 0.13 * sq, 0.1, 0.13 * sq, 0, 0, TAU); g.fillStyle = fur; g.fill(); edge();
+    g.beginPath(); g.arc(dx + 0.02, dy - 0.3 * sq, 0.08, 0, TAU);
+    g.moveTo(dx - 0.05, dy - 0.35 * sq); g.lineTo(dx - 0.04, dy - 0.44 * sq); g.lineTo(dx + 0.01, dy - 0.37 * sq);
+    g.moveTo(dx + 0.04, dy - 0.37 * sq); g.lineTo(dx + 0.09, dy - 0.44 * sq); g.lineTo(dx + 0.1, dy - 0.33 * sq);
+    g.fillStyle = fur; g.fill(); edge();
+    g.strokeStyle = fur; g.lineWidth = 0.045; g.beginPath(); g.moveTo(dx + 0.08, dy - 0.04); g.quadraticCurveTo(dx + 0.22, dy - 0.02, dx + 0.17, dy - 0.15 * sq); g.stroke();
+  } else if (stoop === 1) {   // potted herbs, one in flower
+    for (const [ox, c] of [[0, PAL.moss || PAL.sage], [0.22, PAL.sage || PAL.moss]]) {
+      g.beginPath(); g.moveTo(dx + ox - 0.09, dy - 0.18 * sq); g.lineTo(dx + ox + 0.09, dy - 0.18 * sq); g.lineTo(dx + ox + 0.065, dy); g.lineTo(dx + ox - 0.065, dy); g.closePath();
+      g.fillStyle = shade(PAL.coral, 0.12); g.fill(); edge();
+      g.beginPath(); g.ellipse(dx + ox, dy - 0.27 * sq, 0.11, 0.1 * sq, 0, 0, TAU); g.fillStyle = c; g.fill(); edge();
+    }
+    g.fillStyle = PAL.rose; g.beginPath(); g.arc(dx + 0.03, dy - 0.34 * sq, 0.035, 0, TAU); g.fill();
+  } else if (stoop === 2) {   // the broom by the door, swept pile beside it
+    g.save(); g.translate(dx + 0.05, dy); g.rotate(-0.18);
+    g.fillStyle = PAL.woodDark; g.fillRect(-0.02, -0.75 * sq, 0.04, 0.6 * sq);
+    g.beginPath(); g.moveTo(-0.03, -0.17 * sq); g.lineTo(0.03, -0.17 * sq); g.lineTo(0.09, 0); g.lineTo(-0.09, 0); g.closePath(); g.fillStyle = PAL.wheatHead; g.fill(); edge();
+    g.restore();
+    g.fillStyle = alpha(PAL.autumn || PAL.wood, 0.8); g.beginPath(); g.ellipse(dx + 0.26, dy - 0.02, 0.08, 0.03, 0, 0, TAU); g.fill();
+  } else {   // a watering can left on the step
+    g.beginPath(); g.roundRect(dx - 0.09, dy - 0.2 * sq, 0.18, 0.2 * sq, 0.03); g.fillStyle = PAL.teal || PAL.sage; g.fill(); edge();
+    g.strokeStyle = PAL.teal || PAL.sage; g.lineWidth = 0.04; g.beginPath(); g.moveTo(dx + 0.08, dy - 0.08 * sq); g.lineTo(dx + 0.2, dy - 0.24 * sq); g.stroke();
+    g.beginPath(); g.arc(dx, dy - 0.2 * sq, 0.07, Math.PI, TAU); g.strokeStyle = ink; g.lineWidth = lw * 1.2; g.stroke();
+  }
+  g.restore();
+  return meta;
 }
 
 // Every plot has its own architecture so the street never repeats itself:
@@ -646,7 +735,7 @@ function tallHouseSprite(o) {
       g.fillStyle = PAL.gold; g.fillRect(-uw / 2, -base - 0.04, uw, 0.06);
       if (o.lvl >= 5 && !top) { g.fillStyle = PAL.coral; poly(g, [[0, ry1 - 0.52], [0.42, ry1 - 0.42], [0, ry1 - 0.3]]); g.fill(); }
     }
-    return { lights: [[-0.62, wy - wh * 0.5], [0.62, wy - wh * 0.5]].concat(top ? [] : [[0, ry0 - roofH * 0.33 + 0.18]]), chimney: [cx, cy - 0.78], door: [0, 0] };
+    return homeStory(g, o, { lights: [[-0.62, wy - wh * 0.5], [0.62, wy - wh * 0.5]].concat(top ? [] : [[0, ry0 - roofH * 0.33 + 0.18]]), chimney: [cx, cy - 0.78], door: [0, 0] }, w / 2, px, top);
   });
 }
 function roundHouseSprite(o) {
@@ -714,7 +803,7 @@ function roundHouseSprite(o) {
       g.fillStyle = PAL.cream; g.beginPath(); g.ellipse(1.15, y0 - roofH * 0.3 - 0.1, 0.14, 0.09, 0, 0, TAU); g.fill();
       g.beginPath(); g.arc(1.27, y0 - roofH * 0.3 - 0.18, 0.06, 0, TAU); g.fill();
     }
-    return { lights: [[0.55, wy]], chimney: [-0.5, y0 - roofH * 0.78], door: [-0.45, 0] };
+    return homeStory(g, o, { lights: [[0.55, wy]], chimney: [-0.5, y0 - roofH * 0.78], door: [-0.45, 0] }, w / 2, px, top);
   });
 }
 function thatchHouseSprite(o) {
@@ -784,7 +873,7 @@ function thatchHouseSprite(o) {
       g.fillStyle = PAL.wood2; g.fillRect(0.35, -0.38, 0.9, 0.08); g.fillRect(0.4, -0.3, 0.06, 0.3); g.fillRect(1.15, -0.3, 0.06, 0.3);
       g.fillStyle = PAL.rose; g.beginPath(); g.ellipse(0.65, -0.43, 0.2, 0.07, 0, 0, TAU); g.fill();
     }
-    return { lights: [[-1.15, wy], [-0.2, wy]], chimney: [cx, y0 - roofH * 0.9], door: [w / 2 - 0.8, 0] };
+    return homeStory(g, o, { lights: [[-1.15, wy], [-0.2, wy]], chimney: [cx, y0 - roofH * 0.9], door: [w / 2 - 0.8, 0] }, w / 2, px, top);
   });
 }
 
@@ -2379,7 +2468,28 @@ function torsoPath(ctx, H, shape, wf, br) {
   }
   ctx.closePath();
 }
+export function personShadow(ctx, H, braced, overhead) {
+  ctx.fillStyle = alpha(theme.shadeCol, 0.20);
+  ctx.beginPath(); ctx.ellipse(0, 0, (braced ? 0.44 : 0.38) * H, (overhead ? 0.155 : 0.10) * H, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(theme.shadeCol, 0.16);
+  ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, (overhead ? 0.09 : 0.055) * H, 0, 0, TAU); ctx.fill();
+}
 export function drawPerson(ctx, sx, sy, s, p, t) {
+  // Storybook Ink: the figure (tool, hat and station included) is contoured; its ground shadow stays on the ground
+  if (SB && !isInking()) {
+    const Hs = (p.h || 1) * s, w = inkWidth(ctx, Hs);
+    if (w > 0) {
+      if (!p.noShadow) {
+        const br = p.action === 'pick' || p.action === 'chop' || p.action === 'hammer';
+        const ov = (p.top ?? (cam.view === 'top' && p.role !== 'hero')) && !p.sit;
+        ctx.save(); ctx.translate(sx, sy); personShadow(ctx, Hs, br, ov); ctx.restore();
+      }
+      const ns = p.noShadow; p.noShadow = true;
+      try { inked(ctx, sx - Hs * 1.1, sy - Hs * 1.8, sx + Hs * 1.1, sy + Hs * 0.25, w, (g) => drawPerson(g, sx, sy, s, p, t)); }
+      finally { p.noShadow = ns; }
+      return;
+    }
+  }
   personCols(p);
   const G = p._gear, shape = G.shape || 'tunic';
   const back = p.back, isBack = !!back, isOts = back === 'ots';
@@ -2395,12 +2505,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   ctx.save();
   ctx.translate(sx, sy);
   const overhead = (p.top ?? (cam.view === 'top' && p.role !== 'hero')) && !p.sit;
-  if (!p.noShadow) {
-    ctx.fillStyle = alpha(theme.shadeCol, 0.20);
-    ctx.beginPath(); ctx.ellipse(0, 0, (braced ? 0.44 : 0.38) * H, (overhead ? 0.155 : 0.10) * H, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = alpha(theme.shadeCol, 0.16);
-    ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, (overhead ? 0.09 : 0.055) * H, 0, 0, TAU); ctx.fill();
-  }
+  if (!p.noShadow) personShadow(ctx, H, braced, overhead);
   if (p.station && !p.moving && H > 9) drawStation(ctx, p, H, f);
   ctx.translate(0, -bob * H);
   // distinctive working posture by trade/action so miner, farmer, woodcutter, and smith read from silhouette
@@ -2435,7 +2540,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 0.28 * H); ctx.stroke();
     if (big) { ctx.strokeStyle = p._cuff; ctx.lineWidth = Math.max(1.4, 0.12 * H); ctx.beginPath(); ctx.moveTo(0, 0.22 * H); ctx.lineTo(0, 0.27 * H); ctx.stroke(); }
     ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(0, 0.3 * H, Math.max(1.1, 0.065 * H), 0, TAU); ctx.fill();   // the hand
-    if (p.tool) { const ts = H < 26 ? 1.3 : 1.12; ctx.translate(0, 0.28 * H); ctx.scale(ts, ts); ctx.translate(0, -0.28 * H); }
+    if (p.tool) { const ts = SB ? (H < 26 ? 1.55 : 1.22) : H < 26 ? 1.3 : 1.12; ctx.translate(0, 0.28 * H); ctx.scale(ts, ts); ctx.translate(0, -0.28 * H); }
     drawTool(ctx, p.tool, H);
     ctx.restore();
   };
@@ -2667,7 +2772,9 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   const tilt = isBack ? (p.moving ? walk * 0.02 : 0) : (p.glance != null ? p.glance * 0.1 : idle ? Math.sin(t * 0.6 + seed * 1.7) * 0.09 : 0);
   const hy = -1.0 * H, r = 0.17 * H;
   ctx.save();
-  ctx.translate(0, hy + 0.15 * H); ctx.rotate(tilt); ctx.translate(0, -hy - 0.15 * H);
+  ctx.translate(0, hy + 0.15 * H); ctx.rotate(tilt);
+  if (SB && H < 26) ctx.scale(1.16, 1.16);   // Storybook Ink: a slightly larger head (and hat) so faces carry at dock size
+  ctx.translate(0, -hy - 0.15 * H);
   const hs = p._hs, hairC = p.hair || PAL.wood2, hairstyle = p.role === 'child' ? 0 : hs;
   if (big && !isBack) {   // hair behind the head
     ctx.fillStyle = hairC;
@@ -2709,7 +2816,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.beginPath(); ctx.arc(r * 0.22, hy + r * 0.22, r * 0.78, -0.4, Math.PI * 0.7); ctx.fill();
   }
   drawHat(ctx, p, H, hy, f);
-  if (H > 14 && !isBack) {
+  if (H > (SB ? 8.5 : 14) && !isBack) {
     // eyes: blink every few seconds, glance about while idle
     const blink = ((t + seed * 1.37) % 4.3) < 0.13;
     const look = p.glance != null ? p.glance * 0.029 * H : idle ? Math.round(Math.sin(t * 0.45 + seed) * 1.2) * 0.025 * H : 0;
@@ -2741,7 +2848,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
       else { ctx.beginPath(); ctx.moveTo(f * 0.03 * H, hy + 0.095 * H); ctx.quadraticCurveTo(f * 0.06 * H, hy + 0.115 * H + (p.mood === 'busy' ? -0.025 * H : 0), f * 0.095 * H, hy + 0.09 * H); ctx.stroke(); }
     }
   }
-  if (H > 18 && !isBack) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.09 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
+  if (H > (SB ? 11 : 18) && !isBack) { ctx.fillStyle = p._cheek; ctx.beginPath(); ctx.arc(f * 0.09 * H, hy + 0.06 * H, 0.045 * H, 0, TAU); ctx.fill(); }
   if (p._beard && fine && !isBack) {   // moustache or beard over the lower face
     ctx.fillStyle = p._beardC;
     if (p._beard === 2) { ctx.beginPath(); ctx.moveTo(-r * 0.95, hy + r * 0.1); ctx.quadraticCurveTo(-r * 0.9, hy + r * 1.45, f * r * 0.2, hy + r * 1.45); ctx.quadraticCurveTo(r * 0.95, hy + r * 1.2, r * 0.95, hy + r * 0.1); ctx.quadraticCurveTo(0, hy + r * 0.55, -r * 0.95, hy + r * 0.1); ctx.fill(); }

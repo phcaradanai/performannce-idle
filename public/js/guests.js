@@ -15,6 +15,8 @@ import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 import { layoutPos, registerKeepProvider } from './layout.js';
 import { suggestFocus, focusWorldTarget, focusedPaintId, sceneToScreen } from './focus.js';
+import { SB } from './artdir.js';
+import { inked, inkWidth, isInking, inkColor } from './ink.js';
 
 // ------------------------------------------------------------------ small drawing helpers
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -316,6 +318,7 @@ function drawMecha(ctx, x, y, s, t, v) {
 
 // fantasy: a wandering bard with a carved rosewood lute
 function drawBard(ctx, x, y, s, t, v) {
+  if (SB) { drawStoryBard(ctx, x, y, s, t, v); return; }
   const p = v.st.p; p.facing = v.face; p.moving = v.moving; p.phase = t * 9;
   A.drawPerson(ctx, x, y, s, p, t);
   const play = !v.moving, f = v.face, sway = play ? Math.sin(t * 3) * 0.08 : 0;
@@ -327,6 +330,146 @@ function drawBard(ctx, x, y, s, t, v) {
   ctx.restore();
   if (play) {
     eventGlint(ctx, x + f * 0.22 * s, y - 0.80 * s, Math.max(1.8, 0.14 * s), PAL.gold, 0.45 + 0.3 * Math.sin(t * 4));
+    for (let i = 0; i < 3; i++) { const u = (t * 0.45 + i / 3) % 1; musicNote(ctx, x + f * (0.3 + Math.sin(u * 6 + i) * 0.3) * s, y - (1.4 + u * 1.6) * s, s * 0.14, alpha([PAL.rose, PAL.teal, PAL.gold][i], 0.9 * (1 - u))); }
+  }
+}
+
+// Storybook Ink version of the bard (artdir.js): same walk, same stop, same timing; a costume you can name from across
+// the screen (a long plume on the cap, a pennant-hemmed motley half-cape) and a staged arrival: the bard stops, sweeps a
+// deep bow while a handful of paper confetti pops, then plays with a glint running up the lute's neck.
+const BARD_DUR = 170, BARD_STOP = 0.3;
+let storyAccent = null;   // the bard's moment this frame, for drawStoryAccents()
+// Storybook Ink, Watercolor only: called after the wash (render.js, beside the keepsake beacons). Repeats just the bard's
+// localized shimmer, crisp: a star at the cap through the bow, the arrival sparkle, and the glint on the lute neck.
+// The figure itself stays washed with the scene. Consumed each frame, so nothing lingers once the bard is off screen.
+export function drawStoryAccents(ctx) {
+  const a = storyAccent; storyAccent = null;
+  if (!ctx) return;   // Normal: the glints were already drawn in the scene
+  if (!SB || !a) return;
+  const { x, y, s, f, age, play, luteA, t } = a;
+  if (age > 0.2 && age < 2.4) {
+    const k = clamp((age - 0.2) / 2.2), r = Math.max(3.2, 0.34 * s) * Math.sin(Math.PI * k);
+    eventGlint(ctx, x + f * 0.45 * s, y - 1.15 * s, r * 1.45, inkColor(), 0.4);   // an ink halo: gold alone vanishes on pale ground
+    eventGlint(ctx, x + f * 0.45 * s, y - 1.15 * s, r, PAL.gold, 0.95);
+    for (let i = 0; i < 4; i++) {   // a few flecks of the confetti, crisp
+      const ang = -Math.PI / 2 + (i / 3 - 0.5) * 2.0 + f * 0.35, out = easeOut(clamp(k * 2.2));
+      const fx = x + f * 0.35 * s + Math.cos(ang) * 1.3 * s * out - 1.3, fy = y - 1.0 * s + Math.sin(ang) * 1.2 * s * out + k * k * s - 1.3;
+      ctx.fillStyle = alpha(inkColor(), 0.5 * (1 - k * k)); ctx.fillRect(fx - 0.6, fy - 0.6, 3.8, 3.8);
+      ctx.fillStyle = alpha([PAL.rose, PAL.teal, PAL.mustard, PAL.coral][i], 1 - k * k); ctx.fillRect(fx, fy, 2.6, 2.6);
+    }
+  }
+  if (play) {
+    const ox = x + f * 0.18 * s, oy = y - 0.72 * s, k = (t * 0.55) % 1, d = (0.2 + 0.46 * k) * s;
+    const gx = ox + f * Math.cos(luteA) * d, gy = oy + Math.sin(luteA) * d, gr = Math.max(2.4, 0.16 * s), ga = Math.sin(Math.PI * k);
+    eventGlint(ctx, gx, gy, gr * 1.45, inkColor(), 0.35 * ga);
+    eventGlint(ctx, gx, gy, gr, PAL.gold, 0.9 * ga);
+  }
+}
+function storyBardCape(ctx, x, y, s, t, f, moving) {
+  const fl = moving ? 0.13 + 0.05 * Math.sin(t * 8) : 0.03 * Math.sin(t * 1.7);   // flutter while walking
+  const X = (k) => x - f * k * s;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(X(-0.07), y - 0.86 * s);
+  ctx.quadraticCurveTo(X(0.16 + fl * 0.4), y - 0.92 * s, X(0.30 + fl * 0.8), y - 0.62 * s);
+  ctx.lineTo(X(0.42 + fl), y - 0.30 * s);
+  ctx.lineTo(X(0.32 + fl * 0.8), y - 0.38 * s);   // a pennant-cut hem: three points
+  ctx.lineTo(X(0.24 + fl * 0.6), y - 0.27 * s);
+  ctx.lineTo(X(0.15 + fl * 0.4), y - 0.37 * s);
+  ctx.lineTo(X(0.05 + fl * 0.2), y - 0.28 * s);
+  ctx.lineTo(X(-0.02), y - 0.50 * s);
+  ctx.closePath();
+  ctx.fillStyle = PAL.teal; ctx.fill();
+  ctx.clip();
+  // motley: mustard diamonds over teal, the inner lining a shade darker
+  ctx.fillStyle = PAL.mustard;
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
+    if ((r + c) % 2) continue;
+    const cx = X(0.02 + c * 0.15 + r * fl * 0.25), cy = y - (0.84 - r * 0.15) * s, d = 0.075 * s;
+    ctx.beginPath(); ctx.moveTo(cx, cy - d); ctx.lineTo(cx + d, cy); ctx.lineTo(cx, cy + d); ctx.lineTo(cx - d, cy); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = alpha(shade(PAL.teal, 0.35), 0.55); ctx.fillRect(Math.min(X(-0.1), X(0.06)), y - 0.95 * s, 0.16 * s, 0.7 * s);
+  ctx.restore();
+}
+function storyBardPlume(ctx, x, y, s, t, f, sweep) {
+  // a long feather tucked in the cap band, curling back; in the bow it sweeps forward with the cap
+  // it arcs up and droops behind the head (a musketeer's sweep, never upright, so it cannot read as an ear)
+  const bx = x - f * 0.10 * s, by = y - 1.12 * s;
+  // one full, low swoosh: a thin high arch breaks into two lobes at dock size and reads as rabbit ears
+  const a = -0.18 + Math.sin(t * 2.2) * 0.05 - sweep * 1.4;
+  ctx.save(); ctx.translate(bx, by); ctx.scale(-f, 1); ctx.rotate(a);
+  const L = 0.62 * s, W = 0.14 * s;
+  // golden, with a barbed lower edge: cream with a pink tip read as a rabbit's ear
+  ctx.fillStyle = mixHex(PAL.gold, PAL.cream, 0.2);
+  ctx.beginPath(); ctx.moveTo(0, -W * 0.2);
+  ctx.bezierCurveTo(L * 0.35, -W * 1.2, L * 0.75, -W * 1.1, L, W * 0.35);
+  ctx.lineTo(L * 0.84, W * 0.28); ctx.lineTo(L * 0.76, W * 0.5); ctx.lineTo(L * 0.6, W * 0.38); ctx.lineTo(L * 0.5, W * 0.6); ctx.lineTo(L * 0.32, W * 0.45);
+  ctx.quadraticCurveTo(L * 0.12, W * 0.55, 0, W * 0.5); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PAL.rose;   // a rose tip, so the plume reads as a feather and not a stick
+  ctx.beginPath(); ctx.moveTo(L * 0.66, -W * 0.85); ctx.bezierCurveTo(L * 0.86, -W * 0.75, L * 0.97, -W * 0.15, L, W * 0.35);
+  ctx.lineTo(L * 0.84, W * 0.28); ctx.lineTo(L * 0.76, W * 0.5); ctx.lineTo(L * 0.64, W * 0.3); ctx.closePath(); ctx.fill();
+  if (s > 34) {   // the quill only up close: a darker line across a small plume splits it in two
+    ctx.strokeStyle = alpha(shade(PAL.cream, 0.22), 0.7); ctx.lineWidth = Math.max(0.6, 0.016 * s);
+    ctx.beginPath(); ctx.moveTo(0, W * 0.25); ctx.bezierCurveTo(L * 0.35, -W * 0.5, L * 0.72, -W * 0.45, L * 0.94, W * 0.3); ctx.stroke();
+  }
+  ctx.restore();
+}
+function storyBardLute(ctx, x, y, s, f, a) {
+  ctx.save(); ctx.translate(x + f * 0.18 * s, y - 0.72 * s); ctx.scale(f, 1); ctx.rotate(a);   // the neck points the way the bard faces
+  ctx.fillStyle = material(ctx, PAL.wood, -0.04 * s, -0.04 * s, 0.28 * s); ell(ctx, 0, 0, 0.27 * s, 0.19 * s);
+  ctx.fillStyle = shade(PAL.woodDark, 0.2); circ(ctx, 0.03 * s, 0, 0.06 * s);
+  ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(0.8, 0.02 * s); ctx.beginPath(); ctx.arc(0.03 * s, 0, 0.07 * s, 0, TAU); ctx.stroke();
+  ctx.fillStyle = PAL.woodDark; ctx.fillRect(0.2 * s, -0.035 * s, 0.42 * s, 0.07 * s);
+  ctx.save(); ctx.translate(0.62 * s, 0); ctx.rotate(0.5); ctx.fillRect(-0.02 * s, -0.04 * s, 0.13 * s, 0.08 * s); ctx.restore();   // bent-back peghead
+  ctx.fillStyle = PAL.rose; ell(ctx, 0.58 * s, 0.07 * s, 0.05 * s, 0.09 * s, 0.4);   // a ribbon tied at the neck
+  ctx.restore();
+}
+function storyBardFigure(ctx, x, y, s, t, v, bow, sweep, luteA) {
+  const p = v.st.p, f = v.face;
+  ctx.save();
+  if (bow) { ctx.translate(x, y); ctx.rotate(f * 0.5 * bow); ctx.translate(-x, -y); }   // a deep bow from the ankles
+  storyBardCape(ctx, x, y, s, t, f, v.moving);
+  A.drawPerson(ctx, x, y, s, p, t);
+  storyBardLute(ctx, x, y, s, f, luteA);
+  storyBardPlume(ctx, x, y, s, t, f, sweep);
+  ctx.restore();
+}
+function drawStoryBard(ctx, x, y, s, t, v) {
+  const p = v.st.p, f = v.face; p.facing = f; p.moving = v.moving; p.phase = t * 9;
+  const age = (v.u - BARD_STOP) * BARD_DUR;   // seconds since the bard stopped in the square (from the visit's own clock)
+  const bow = !v.moving && age > 0 && age < 2.2 ? Math.sin(Math.PI * clamp(age / 2.0)) : 0;
+  const sweep = !v.moving && age > 0 && age < 2.2 ? Math.sin(Math.PI * clamp(age / 2.2)) : 0;
+  const play = !v.moving && bow < 0.02, sway = play ? Math.sin(t * 3) * 0.08 : 0;
+  const luteA = -0.6 + sway + bow * 0.9;   // lowered to the side through the bow
+  const w = inkWidth(ctx, s);
+  if (w > 0 && !isInking()) {
+    ctx.save(); ctx.translate(x, y); A.personShadow(ctx, s, false, cam.view === 'top'); ctx.restore();
+    const ns = p.noShadow; p.noShadow = true;
+    try { inked(ctx, x - 1.6 * s, y - 2.1 * s, x + 1.6 * s, y + 0.3 * s, w, (g) => storyBardFigure(g, x, y, s, t, v, bow, sweep, luteA)); }
+    finally { p.noShadow = ns; }
+  } else storyBardFigure(ctx, x, y, s, t, v, bow, sweep, luteA);
+  // the arrival: paper confetti thrown up from the bow, falling in front of the bard (seeded by index, no randomness)
+  if (age > 0.4 && age < 3.6) {
+    const k = (age - 0.4) / 3.2, cols = [PAL.rose, PAL.mustard, PAL.teal, PAL.gold, PAL.cream];
+    for (let i = 0; i < 11; i++) {
+      const ang = -Math.PI / 2 + (i / 10 - 0.5) * 2.3 + f * 0.35, sp = 1.0 + ((i * 37) % 7) / 9;
+      const out = easeOut(Math.min(1, k * 3.2));
+      const px = x + f * 0.35 * s + Math.cos(ang) * sp * s * out + Math.sin(age * 3 + i) * 0.08 * s;
+      const py = y - 1.0 * s + Math.sin(ang) * sp * s * out * 0.9 + k * k * 1.3 * s;
+      const sz = Math.max(1.6, 0.085 * s);   // a paper scrap still reads as a fleck of colour at dock size
+      ctx.save(); ctx.translate(px, py); ctx.rotate(age * (4 + i % 3) + i); ctx.globalAlpha *= clamp((1 - k) * 3);
+      ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(-sz, -sz * 0.45, sz * 2, sz * 0.9);
+      ctx.restore();
+    }
+    if (age < 1.6) eventGlint(ctx, x + f * 0.5 * s, y - 1.1 * s, Math.max(2.2, 0.3 * s * (1 - (age - 0.5) / 1.1)), PAL.gold, 0.9);
+  }
+  // the Watercolor wash would blur these small glints away at dock size: keep where they are for a crisp repeat after it
+  storyAccent = { x, y, s, f, age, play, luteA, t };
+  if (play) {
+    // a glint runs up the lute's neck and off the peghead, a small star each time a phrase begins
+    const ox = x + f * 0.18 * s, oy = y - 0.72 * s, k = (t * 0.55) % 1;
+    const d = (0.2 + 0.46 * k) * s;
+    eventGlint(ctx, ox + f * Math.cos(luteA) * d, oy + Math.sin(luteA) * d, Math.max(1.6, 0.12 * s), PAL.gold, 0.85 * Math.sin(Math.PI * k));
     for (let i = 0; i < 3; i++) { const u = (t * 0.45 + i / 3) % 1; musicNote(ctx, x + f * (0.3 + Math.sin(u * 6 + i) * 0.3) * s, y - (1.4 + u * 1.6) * s, s * 0.14, alpha([PAL.rose, PAL.teal, PAL.gold][i], 0.9 * (1 - u))); }
   }
 }

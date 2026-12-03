@@ -59,6 +59,7 @@
   <h1>CORE DEFENDER · Visual Lab</h1>
   <label>Compare <select id="preset"></select></label>
   <label>Palette <select id="pal"></select></label>
+  <label title="Art-direction version (Current is the shipped art and the default)">Version <select id="dir"></select></label>
   <label>Art <select id="art"><option value="watercolor">Watercolor</option><option value="classic">Normal</option></select></label>
   <label>Time <input id="day" type="range" min="0" max="1" step="0.01" value="0.45"><output id="dayOut">0.45</output></label>
   <label>Season <select id="season"><option value="0">Spring</option><option value="1" selected>Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select></label>
@@ -70,6 +71,8 @@
   <label title="Hold random arrivals so only what you trigger appears"><input id="calm" type="checkbox" checked> Calm</label>
   <button id="reload" title="Rebuild every frame from the settings above (same seed, same kingdom)">↻ Reload frames</button>
   <button id="link" title="Copy a link that reproduces this view">Copy link</button>
+  <button id="holdAll" title="Start or stop the kingdom (villagers, foes, sky clock) in every frame at the same moment. Version frames start held, from the same state.">▶ Run all</button>
+  <button id="stepAll" title="Advance every held frame by exactly 5 s of kingdom time in fixed steps: compared frames reach the same moment">⏭ +5 s</button>
 </header>
 <nav>
   <input id="q" type="search" placeholder="Filter assets and events…">
@@ -113,6 +116,7 @@
   <div id="log"></div>
 </main>
 <script type="module">
+import { VERSIONS } from './js/artdir.js';
 const $ = (id) => document.getElementById(id);
 const PALS = ['meadow', 'blossom', 'lavender', 'honey', 'seaglass', 'plum', 'moss', 'ember'];
 // Each frame: [label, edge, width, height, overrides]
@@ -124,17 +128,23 @@ const PRESETS = {
   docks:    ['Dock sizes', [['bottom 1600×230', 'bottom', 1600, 230, {}], ['bottom 1200×140', 'bottom', 1200, 140, {}], ['top 1200×330', 'top', 1200, 330, {}], ['left 330×800', 'left', 330, 800, {}], ['right 285×800', 'right', 285, 800, {}]]],
   strip:    ['Bottom strip (Normal + WC)', [['Normal 1400×230', 'bottom', 1400, 230, { art: 'classic' }], ['Watercolor 1400×230', 'bottom', 1400, 230, { art: 'watercolor' }]]],
   provinces:['Four provinces', [['vale', 'showcase', 760, 428, { loc: 'vale' }], ['coast', 'showcase', 760, 428, { loc: 'coast' }], ['dune', 'showcase', 760, 428, { loc: 'dune' }], ['tundra', 'showcase', 760, 428, { loc: 'tundra' }]]],
+  // art-direction versions with camera, light and timing matched: the same seed, size, hour and palette in every frame
+  versions: ['Versions side by side', Object.keys(VERSIONS).map((d) => [VERSIONS[d].name, 'showcase', 960, 540, { dir: d, hold: '1' }])],
+  vdocks:   ['Versions · docks · modes', Object.keys(VERSIONS).flatMap((d) => [['classic', 'Normal'], ['watercolor', 'Watercolor']].flatMap(([a, an]) => [
+    [VERSIONS[d].name + ' · ' + an + ' · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: a, hold: '1' }],
+    [VERSIONS[d].name + ' · ' + an + ' · left 330×800', 'left', 330, 800, { dir: d, art: a, hold: '1' }]]))],
   seasons:  ['Four seasons', [['spring', 'showcase', 760, 428, { season: 0 }], ['summer', 'showcase', 760, 428, { season: 1 }], ['autumn', 'showcase', 760, 428, { season: 2 }], ['winter', 'showcase', 760, 428, { season: 3 }]]],
 };
 for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n, k));
 for (const p of PALS) $('pal').append(new Option(p, p));
+for (const [k, v] of Object.entries(VERSIONS)) $('dir').append(new Option(v.name, k));
 const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 const KEEP = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
-for (const k of ['preset', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
+for (const k of ['preset', 'dir', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
 if (S.calm === '0') $('calm').checked = false;
 $('dayOut').textContent = $('day').value;
 const log = (m) => { $('log').textContent = (new Date().toLocaleTimeString() + '  ' + m + '\n' + $('log').textContent).slice(0, 4000); };
-const settings = () => ({ preset: $('preset').value, pal: $('pal').value, art: $('art').value, day: $('day').value, season: $('season').value, weather: $('weather').value,
+const settings = () => ({ preset: $('preset').value, dir: $('dir').value, pal: $('pal').value, art: $('art').value, day: $('day').value, season: $('season').value, weather: $('weather').value,
   loc: $('loc').value, ui: $('ui').value, fixture: $('fixture').value, lang: $('lang').value, calm: $('calm').checked ? '1' : '0' });
 let frames = [];
 function build() {
@@ -144,7 +154,7 @@ function build() {
   const avail = Math.max(320, box.clientWidth - 30);
   for (const [name, edge, w, h, over] of PRESETS[s.preset][1]) {
     const o = { ...s, ...over };
-    const q = new URLSearchParams({ lab: '1', embed: '1', edge, art: o.art, pal: o.pal, day: o.day, season: o.season, weather: o.weather, loc: o.loc, ui: o.ui, fixture: o.fixture, calm: o.calm, qa: 'lang:' + o.lang });
+    const q = new URLSearchParams({ lab: '1', embed: '1', edge, hold: o.hold || '0', dir: o.dir, art: o.art, pal: o.pal, day: o.day, season: o.season, weather: o.weather, loc: o.loc, ui: o.ui, fixture: o.fixture, calm: o.calm, qa: 'lang:' + o.lang });
     const fig = document.createElement('figure'), cap = document.createElement('figcaption'), clip = document.createElement('div'), fr = document.createElement('iframe');
     const k = Math.min(1, avail / w);
     cap.innerHTML = `<span>${name}</span><span>${w}×${h}${k < 1 ? ' · shown at ' + Math.round(k * 100) + '%' : ''}</span>`;
@@ -154,7 +164,8 @@ function build() {
     clip.append(fr); fig.append(cap, clip); box.append(fig);
     frames.push({ fr, name, over });
   }
-  log('built ' + frames.length + ' frame(s) · ' + PRESETS[s.preset][0]);
+  held = PRESETS[s.preset][1].some((r) => r[4].hold === '1'); $('holdAll').textContent = held ? '▶ Run all' : '❚❚ Hold all';
+  log('built ' + frames.length + ' frame(s) · ' + PRESETS[s.preset][0] + (held ? ' · held at the same start (▶ Run all releases every frame together)' : ''));
 }
 const ready = (f) => f.fr.contentWindow?.LAB;
 async function waitReady(f, ms = 15000) { const t0 = performance.now(); while (!ready(f) && performance.now() - t0 < ms) await new Promise((r) => setTimeout(r, 120)); return ready(f); }
@@ -173,7 +184,15 @@ $('loc').onchange = () => liveLook('loc', $('loc').value);
 $('ui').onchange = () => liveLook('ui', $('ui').value);
 $('lang').onchange = () => liveLook('lang', $('lang').value);
 $('calm').onchange = () => liveLook('calm', $('calm').checked);
-$('preset').onchange = build; $('fixture').onchange = build; $('reload').onclick = build;
+// a version is fixed when a frame boots (its sprite and ground caches are built for it), so changing it rebuilds
+$('preset').onchange = build; $('dir').onchange = build; $('fixture').onchange = build; $('reload').onclick = build;
+// one switch for every frame, in one synchronous pass, so compared frames stay in step
+let held = true;
+$('holdAll').onclick = () => { held = !held; for (const f of frames) ready(f)?.hold(held); $('holdAll').textContent = held ? '▶ Run all' : '❚❚ Hold all'; log(held ? 'all frames held' : 'all frames running'); };
+// frames advance in interleaved 0.1 s steps: a few systems still read the wall clock, so stepping one frame far ahead
+// of the others would let them drift; interleaved, every version reaches exactly the same state
+function stepAll(secs) { const Ls = frames.map(ready).filter(Boolean); for (let i = 0; i < Math.round(secs * 10); i++) for (const L of Ls) L.advance(0.1); }
+$('stepAll').onclick = () => { if (!held) $('holdAll').onclick(); stepAll(5); log('all frames advanced 5 s (fixed, interleaved steps)'); };
 $('link').onclick = () => { navigator.clipboard?.writeText(location.href); log('link copied: ' + location.href); };
 
 // the catalog comes from the first frame's registries
@@ -230,7 +249,7 @@ async function galleryFrame(detail) {
   const s = settings(), key = detail + '|' + JSON.stringify(s);
   if (galFrame?.key === key && ready(galFrame)) return galFrame;
   const w = 1280 * detail, h = 720 * detail, k = Math.min(1, 420 / w);
-  const q = new URLSearchParams({ lab: '1', embed: '1', edge: 'showcase', art: s.art, pal: s.pal, day: s.day, season: s.season, weather: s.weather, loc: s.loc, ui: s.ui, fixture: s.fixture, calm: '1', qa: 'lang:' + s.lang });
+  const q = new URLSearchParams({ lab: '1', embed: '1', edge: 'showcase', dir: s.dir, art: s.art, pal: s.pal, day: s.day, season: s.season, weather: s.weather, loc: s.loc, ui: s.ui, fixture: s.fixture, calm: '1', qa: 'lang:' + s.lang });
   const clip = document.createElement('div'), fr = document.createElement('iframe');
   fr.width = w; fr.height = h; fr.style.transform = `scale(${k})`;
   clip.className = 'clip'; clip.style.width = w * k + 'px'; clip.style.height = h * k + 'px';

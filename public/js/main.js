@@ -558,6 +558,20 @@ function step(dt) {
   updateWorks(dt);
   updateSpectacles(dt, !!(currentGuest() || currentWonder() || glassBusy()));
 }
+// The Lab steps compared frames by the same fixed amount while they are held, so every version reaches the same state
+// (each frame's own clock would give it a different number of ticks, and the seeded random stream would drift).
+function labAdvance(secs, dt = 0.1) {
+  const held = W.live.labHold, frozen = W.live.labFreeze;
+  W.live.labHold = false; W.live.labFreeze = false; W.live.labStepping = true;
+  try {
+    for (let i = 0, n = Math.round(secs / dt); i < n; i++) {
+      updateTelemetry(dt);
+      step(dt);
+      updateGlass(dt, !!currentWonder());
+      updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
+    }
+  } finally { W.live.labHold = held; W.live.labFreeze = frozen; W.live.labStepping = false; }
+}
 function targetFps() {
   if (document.hidden) return 0;
   const { fps, performanceMode } = UI.settings;
@@ -585,15 +599,18 @@ function tick() {
   const dt = clamp((now - lastTick) / 1000, 0.001, rate ? 0.25 : 1);
   lastTick = now;
   const t0 = performance.now();
-  updateTelemetry(dt);
+  if (!W.live.labHold) updateTelemetry(dt);   // held Lab frames keep the same machine readings, stepped only by labAdvance
   if (rate) {
     if (W.live.labSky) holdAtmos(now); else tickAtmos(now);   // the sky's own clock: real elapsed time, independent of frame rate, game speed and focus
     // Keep simulation steps stable at low render rates.
-    const slices = Math.ceil(dt / 0.1);
-    for (let i = 0; i < slices; i++) step(dt / slices);
-    const wonder = currentWonder();
-    updateGlass(dt, !!wonder);
-    updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
+    // a frozen Lab frame (version comparison) holds every system, events included; LAB.advance steps them together
+    if (!W.live.labFreeze) {
+      const slices = Math.ceil(dt / 0.1);
+      for (let i = 0; i < slices; i++) step(dt / slices);
+      const wonder = currentWonder();
+      updateGlass(dt, !!wonder);
+      updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
+    }
     fitKingdom(false);
     updateCam(dt);
     updateSocial(dt);
@@ -640,4 +657,4 @@ window.CD = {
   revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
   pin(x) { cam.camX = x; },
 };
-if (LAB) labMod.install({ fitKingdom, setEdge, applyLayout, params });
+if (LAB) labMod.install({ fitKingdom, setEdge, applyLayout, params, advance: labAdvance });

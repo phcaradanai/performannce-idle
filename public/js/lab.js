@@ -29,6 +29,7 @@ import { setMode as setUiMode, MODES as UI_MODES } from './scenic.js';
 import { setLang } from './i18n.js';
 import * as UI from './ui.js';
 import { invalidateStatic } from './render.js';
+import { DIR } from './artdir.js';
 
 const STAGES = ['travel', 'choice', 'wonder', 'camp', 'boss', 'discovery'];
 const GLASS = ['peek', 'washer', 'plane', 'knock', 'morning', 'night', 'photo'];
@@ -106,7 +107,7 @@ function setWeather(k) {
   w.wind = { gale: 1.7, storm: 1.35, breeze: 1, rain: 0.6 }[k] ?? 0.3;
 }
 export function state() {
-  return { pal: themeId, art: artMode(), day: +W.S.day.toFixed(3), season: W.season(), weather: W.S.weather.kind, loc: W.S.loc,
+  return { dir: DIR, pal: themeId, art: artMode(), day: +W.S.day.toFixed(3), season: W.season(), weather: W.S.weather.kind, loc: W.S.loc,
     pack: W.S.rifts?.pack, calm: LS.calm, frozen: LS.day != null, w: cam.W, h: cam.H, view: cam.view, ks: +cam.ks.toFixed(2) };
 }
 
@@ -478,14 +479,28 @@ export function reset() {
   W.live.enemies.length = 0;
 }
 
+// Hold: the kingdom, its events and the sky's clock stand still (runtime only, never saved). Version frames start held, so every
+// version begins from the same seeded state; the Lab releases and re-holds them together for matched timing.
+export function hold(on = true) { W.live.labHold = W.live.labSky = W.live.labFreeze = !!on; return !!on; }
+// Advance a held frame by exactly `secs` of kingdom time in fixed steps (identical in every compared frame).
+export function advance(secs = 1) {
+  // the same seed from the same state; render-paced accumulators (carts, birds, sparks, the mill) start level too, since
+  // each frame's renderer has fed them at its own rate
+  for (const k of Object.keys(W.live)) if (/Acc$/.test(k) && typeof W.live[k] === 'number') W.live[k] = 0;
+  if (typeof W.live.millAngle === 'number') W.live.millAngle = 0;
+  window.CD_LAB_SEED?.(4242 + Math.round(W.S.t * 10));
+  hook.advance?.(secs);
+  return state();
+}
 export function install(ctx) {
-  hook.fitKingdom = ctx.fitKingdom;
+  hook.fitKingdom = ctx.fitKingdom; hook.advance = ctx.advance;
   setInterval(calmTick, 100);
   const p = ctx.params;
   look({ art: p.get('art') || undefined, pal: p.get('pal') || undefined, season: p.get('season') ?? undefined, day: p.get('day') ?? undefined,
     weather: p.get('weather') || undefined, loc: p.get('loc') || undefined, ui: p.get('ui') || undefined, calm: p.get('calm') !== '0' });
   if (p.get('freeze') === '0') LS.day = null;
-  window.LAB = { look, state, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), W, cam };
+  if (p.get('hold') === '1') hold(true);
+  window.LAB = { look, state, hold, advance, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), W, cam };
   document.documentElement.dataset.lab = 'ready';
   window.parent?.postMessage?.({ lab: 'ready' }, location.origin);
 }

@@ -256,6 +256,41 @@ Put it in the real scene before judging it. A piece that looks fine on a blank c
 If the answer to "does it look like the same game?" is yes even though it is surprising, ship it. If it is no, adjust
 the light, shadow and palette pull before touching the design.
 
+## Art-direction versions
+
+A new direction is tried as a **named version** beside the current art, never in place of it. Versions live in
+`public/js/artdir.js`; **Current** is the game's art and always the default, and a version is chosen only inside the
+Visual Lab (*Version* select, or `dir=` on a Lab frame). A version changes how things are painted, never where they
+are, what they do or how long they last, so the same scene and the same event can be compared frame for frame (the
+Lab's *Versions · docks · modes* preset, held and stepped together). Keep every version in the list once added.
+
+| Version | What distinguishes it |
+| --- | --- |
+| **Current** | The shipped look this page describes: soft painted volumes, one warm light, no contour lines. |
+| **Storybook Ink** | An illustrated-scene read, taking *principles* (not designs) from hand-drawn hidden-object picture books such as Bit Egg's *Lost and Found Co.*: every figure carries a thin contour in the palette's ink (a tint, partly transparent, wider up close, none below 5 px) and a slight value lift inside it, so people separate from busy ground at dock size; trade tools and heads are a little larger and eyes appear sooner; the far landscape is quietened with a cream wash so the town leads the eye; each home tells a small story from its own seed (washing on a line, split firewood with the axe left in, a letter in the post box with the flag up, a bee skep; a cat, potted herbs, a broom and swept pile, a watering can at the door); and visitors get a staged moment (the bard: a golden plume and a pennant-hemmed motley half-cape, a deep bow with a pop of paper confetti on arrival, then a glint running up the lute's neck while playing). |
+
+Storybook Ink departs on purpose from the outline rule under *Shared visual language* (figures there need no outline):
+judge it in the Lab against Current before adopting any part of it. Findings from the first comparison
+(`docs/art/versions/`): the contour is the main readability gain in **Normal**. The **Watercolor** pass softens a
+12 px figure so much that the bard's costume and bow stay soft in both versions; Storybook Ink therefore repeats only
+the bard's localized shimmer (the star at the cap through the bow, a few confetti flecks, the glint on the lute neck)
+crisp after the wash, each with a faint ink halo because gold alone vanishes on pale ground (`drawStoryAccents()`,
+called beside the keepsake beacons). The moment registers; the costume itself does not, in either version.
+Cost, measured with 8 Lab frames running at once (read as relative): about 5.2 ms paint per frame against 2.5 ms in
+Normal at 1600×230, and 8.1 ms against 4.0 ms in Watercolor. A canvas `filter` per figure had tripled it and was removed.
+
+The captures are crops of the real canvases at native pixels (event crops enlarged ×5 with no smoothing), saved from
+the browser at about 85 % and as JPEG.
+
+| Capture | Shows |
+| --- | --- |
+| `versions/01-ordinary-bottom-dock-overview.jpg` | Same ordinary moment, 1600×230 bottom dock, both versions in Normal and Watercolor (whole dock at half size). |
+| `versions/02-ordinary-bottom-dock-town.jpg` | The town at native pixels: contoured villagers, quieter far hills. |
+| `versions/03-ordinary-vertical-dock-overview.jpg`, `04-…-town.jpg` | The 330×800 vertical dock (top view): whole at 70 %, and the town at native pixels. |
+| `versions/05-event-bard-bow-normal.jpg`, `06-…-watercolor.jpg` | The bard 1.3 s after stopping, both docks, native pixels ×5. |
+| `versions/07-event-bard-playing-normal.jpg` | The bard playing, 5.7 s after stopping. |
+| `versions/08-event-bard-closeup-phases.jpg` | The bard close up through walk, stop, bow, rise and play, on the same visit clock. |
+
 ## Where the tools live
 
 | Need | Use |
@@ -270,6 +305,7 @@ the light, shadow and palette pull before touching the design.
 | Expedition look and camera | `adventure.js`, `adv-art.js`, `adv-cine.js` |
 | Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
 | How a single model is built (anatomy, volume, materials, views) | [MODEL_BIBLE.md](MODEL_BIBLE.md) |
+| Art-direction versions, Storybook contour | `VERSIONS`, `SB` — `artdir.js`; `inked()`, `inkWidth()` — `ink.js` |
 | Seeing any asset or event on demand | the Visual Lab — `public/lab.html`, `js/lab.js`, `js/lab-guard.js` ([VISUAL_LAB.md](VISUAL_LAB.md)) |
 | What exists, what was inspected, what is still open | [INVENTORY.md](INVENTORY.md) |
 

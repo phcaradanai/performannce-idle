@@ -34,6 +34,7 @@ import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
+import { SB } from './artdir.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -1792,7 +1793,24 @@ function drawBolts(ctx, t) {
 // ------------------------------------------------------------------ atmosphere
 const fireflies = Array.from({ length: 26 }, (_, i) => ({ x: Math.random() * 100, z: (Math.random() - 0.5) * 12, y: 0.5 + Math.random() * 2, ph: Math.random() * 10 }));
 // aerial perspective: the far field melts into the colour of the horizon sky
+// Storybook Ink: the land steps back so the town, its people and its events lead. A quiet wash over the ground (drawn
+// under every building and figure, so they keep full contrast) and a little more air on the far ridges.
+function storyQuiet(ctx) {
+  const air = mixHex(skyCols(S.day)[1], PAL.cream, 0.35);
+  if (cam.view === 'side') {
+    const hy = horizonY(), d = cam.groundY - hy;
+    const g = ctx.createLinearGradient(0, hy - d * 0.45, 0, cam.H);
+    g.addColorStop(0, alpha(air, 0));
+    g.addColorStop(0.12, alpha(air, 0.16));
+    g.addColorStop(0.35, alpha(air, 0.09));
+    g.addColorStop(1, alpha(air, 0.12));
+    ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.45, cam.W, cam.H - hy + d * 0.45);
+  } else {
+    ctx.fillStyle = alpha(air, 0.1); ctx.fillRect(0, 0, cam.W, cam.H);
+  }
+}
 function drawHaze(ctx) {
+  if (SB) storyQuiet(ctx);
   if (cam.view !== 'side') return;
   const hy = horizonY(), d = cam.groundY - hy;
   const bot = skyCols(S.day)[1];
@@ -2212,6 +2230,7 @@ export function renderFrame(ctx, dt, t) {
   if (!document.body.classList.contains('app')) drawVignette(ctx);
   // 4b) watercolor: the whole finished scene is repainted in one pass (paper overlay only as a fallback)
   if (!paintScene(ctx, 0, 0, cam.W, cam.H)) drawPaperOverlay(ctx, cam.W, cam.H, 0.16);
+  if (SB) { if (isWatercolor()) Gs.drawStoryAccents(ctx); else Gs.drawStoryAccents(null); }   // Storybook Ink: event glints crisp after the wash
   Gs.captureQueuedPhoto(ctx);
   // 5) readable overlays
   drawFocusOverlay(ctx, t);

@@ -204,7 +204,25 @@ Inspected contact sheets (`mobs`, `guests`, `villagers`, `buildings`, `props`), 
 | Guests, keepsakes & special events (`guests.js`) | **Refined** | Upgraded `bard`, `mimic`, `painter`, `botanist`, `horologist`, `teaMonk`, `vinylFox`, `baker` and matching keepsakes; added 4-point star glints (`eventGlint()`) & motes that read day and night. Gave `stargazer` an unfolding dual-ring brass Celestial Orrery reveal (`FIG.stargazer = [2.6, 2.9]`), elevated airborne `e.air` guests (`bias = 1e4`), and refined `teapot` swoop headroom, gold trim, and fluttering tag (`LAB.sweep` `guests`: `22/22`, `0` errors). |
 | Cameos & rare creatures (`wonders.js`, `moments.js`) | **Refined** | Enriched `catBus`, `broomWitch`, `fireflyWhale`, and `moonRabbit` with volumetric shading and glints (`LAB.sweep` `cameos`: `26/26`, `0` errors); upgraded `drawDeer()` with `creatureWash()` and gilded, glinting antlers on the White Stag (`LAB.sweep` `creatures`: `6/6`, `0` errors). |
 
-## 8. Open issues
+## 8. Art-direction versions (2026-12-03)
+
+Added selectable looks to the Visual Lab (`artdir.js`; Art Bible, *Art-direction versions*). **Current** stays the
+default and is the only look a normal page can paint. **Storybook Ink** is the first alternative. Compared with the
+*Versions · docks · modes* preset (both versions × Normal/Watercolor × 1600×230 and 330×800), held and stepped
+together so the ordinary scene and the bard's visit are at the same moment in every frame; captures are in
+`docs/art/versions/`.
+
+| Family | Storybook Ink change | Verification |
+| --- | --- | --- |
+| Villagers, heroes, visitors built on `drawPerson()` (`art.js`, `ink.js`) | Palette-ink contour and value lift per figure; larger tool and head at dock size; eyes from 8.5 px, cheeks from 11 px | Matched docks, close-ups; ground shadow stays outside the contour |
+| Homes (`homeStory()` in `art.js`) | One work vignette and one doorstep vignette per house, seeded by the house | Cottage, tall, round and thatch houses, side and top view |
+| Far landscape (`storyQuiet()` in `render.js`) | Cream wash over the far hills (side) or a light wash (top) under every item | Matched docks |
+| Bard (`drawStoryBard()` in `guests.js`) | Golden plume, motley half-cape, lute facing the way the bard faces, bow and confetti on arrival, glint up the lute neck while playing; in Watercolor its glints and a few flecks are repeated crisp after the wash (`drawStoryAccents()`) | Same visit clock in every frame: bow at 1.3 s, playing at 5.7 s; close-up phase sheet; post-wash glint measured on the canvas |
+| All catalog items | — | `LAB.sweep` in Storybook Ink, bottom and vertical docks (Normal): `416/416` each, `0` errors; visitors and cameos again in Watercolor after the post-wash accents: `48/48` each, `0` errors |
+
+Not yet given a Storybook treatment: foes, animals and companions (no contour), and visitors other than the bard.
+
+## 9. Open issues
 
 Observed but not changed:
 
@@ -213,6 +231,12 @@ Observed but not changed:
 - **Name labels** can float over animals hidden behind the barn. This happened before this pass too: the label is not
   occluded with its animal.
 
+- **Events in Watercolor at dock size.** The Watercolor pass softens a 12 px visitor so much that the bard's costume and
+  bow stay soft in both versions (`docs/art/versions/06-…`). Storybook Ink repeats only the bard's glints after the
+  wash; other events would need the same, or a silhouette cue drawn after it.
+- **Storybook Ink cost.** About 5.2 against 2.5 ms (Normal) and 8.1 against 4.0 ms (Watercolor) paint per frame at
+  1600×230, measured with 8 Lab frames at once (two scratch canvases per figure). Fine for a
+  comparison; it would need batching before it could ship.
 - **Upright figures in the top view.** Visitors and foes keep their side profiles. Villagers gain a deeper stance.
 - **Gallery limits.** Things drawn outside the canvas (toasts, panels) cannot be cut out. Celebrations and other
   villager-staged events run with the kingdom live, so their crop can include villagers walking nearby. A creature or
