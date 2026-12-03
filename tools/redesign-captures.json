@@ -1,0 +1,139 @@
+{
+ "base": "http://localhost:7789",
+ "shots": [
+  {
+   "out": "docs/art/redesign/before-bottom-day.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-bottom-night.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.93&art=classic&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-bottom-plum-watercolor.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=watercolor&pal=plum&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-bottom-concert.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=current",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 18.5,
+   "after": 2600
+  },
+  {
+   "out": "docs/art/redesign/after-bottom-day.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-bottom-night.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.93&art=classic&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-bottom-plum-watercolor.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=watercolor&pal=plum&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-bottom-concert.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=inkwell",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 18.5,
+   "after": 2600
+  },
+  {
+   "out": "docs/art/redesign/after-bottom-default.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-left-day.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-left-night.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.93&art=classic&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-left-plum-watercolor.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=watercolor&pal=plum&dir=current",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/before-left-concert.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=current",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 18.5,
+   "after": 2600
+  },
+  {
+   "out": "docs/art/redesign/after-left-day.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-left-night.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.93&art=classic&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-left-plum-watercolor.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=watercolor&pal=plum&dir=inkwell",
+   "steps": 2
+  },
+  {
+   "out": "docs/art/redesign/after-left-concert.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=inkwell",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 18.5,
+   "after": 2600
+  },
+  {
+   "out": "docs/art/redesign/after-left-default.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic",
+   "steps": 2
+  }
+ ]
+}

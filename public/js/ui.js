@@ -13,6 +13,7 @@ import './atmosphere-text.js';
 import './trade-text.js';
 import { chooseSave, exportSave, offerLegacySave } from './save-transfer.js';
 import { artMode, setArtMode } from './watercolor.js';
+import { DIR, setArtDir } from './artdir.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
 import { toggleFollow } from './adventure.js';
 import {
@@ -577,6 +578,7 @@ function buildAlmanac() {
   <section class="pane" data-pane="settings">
     <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
       <div class="sec" style="margin-top:13px">${tr('alm.artMode')}</div><div class="seg" id="artSeg"><button data-art="watercolor">${tr('art.watercolor')}</button><button data-art="classic">${tr('art.classic')}</button></div>
+      <div class="sec" style="margin-top:13px" title="${tr('alm.drawDirTip')}">${tr('alm.drawDir')}</div><div class="seg" id="dirSeg" title="${tr('alm.drawDirTip')}"><button data-dir="inkwell">${tr('dir.inkwell')}</button><button data-dir="current">${tr('dir.current')}</button></div>
       <p class="scen" style="margin-top:5px">${tr('art.mode.d')}</p>
       </div>
     <div class="render-settings">
@@ -615,6 +617,8 @@ function buildAlmanac() {
   el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; refreshAlmanac(); updateAlmanacLive(); }));
   el.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
   el.querySelectorAll('[data-art]').forEach((b) => (b.onclick = () => { setArtMode(b.dataset.art); refreshAlmanac(); }));
+  // the drawing direction is remembered outside the save; the page saves itself as it reloads
+  el.querySelectorAll('[data-dir]').forEach((b) => (b.onclick = () => { if (b.dataset.dir !== DIR) setArtDir(b.dataset.dir); }));
   el.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => { setMode(b.dataset.src === 'live'); refreshAlmanac(); }));
   el.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { setMode(false); setScenario(b.dataset.sc); refreshAlmanac(); }));
   el.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { if (!themeOpen(b.dataset.theme)) return; setTheme(b.dataset.theme); refreshAlmanac(); }));
@@ -741,6 +745,7 @@ function refreshAlmanac() {
   el.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab));
   el.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.lang === lang)));
   el.querySelectorAll('[data-art]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.art === artMode())));
+  el.querySelectorAll('[data-dir]').forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.dir === DIR)));
   const live_ = tele.mode === 'live';
   el.querySelectorAll('#srcSeg button').forEach((b) => {
     b.classList.toggle('on', (b.dataset.src === 'live') === live_);

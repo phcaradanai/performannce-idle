@@ -1,0 +1,61 @@
+{
+ "base": "http://localhost:7789",
+ "shots": [
+  {
+   "out": "docs/art/redesign/concert-bottom.webm",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=inkwell",
+   "setup": "window.__f=await import('/js/focus.js'); window.__c=await import('/js/celebrations.js');",
+   "wait": 3000,
+   "clip": {
+    "secs": 22,
+    "fps": 30,
+    "release": true,
+    "during": "LAB.run('celebrations','concert'); window.__f.focusWorldTarget({id:'celeb:concert', ...window.__c.concertFocus()});",
+    "bps": 3000000
+   }
+  },
+  {
+   "out": "docs/art/redesign/ordinary-bottom.webm",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=bottom&day=0.45&art=classic&dir=inkwell",
+   "wait": 3000,
+   "clip": {
+    "secs": 8,
+    "fps": 30,
+    "release": true,
+    "bps": 3000000
+   }
+  },
+  {
+   "out": "docs/art/redesign/concert-left.webm",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=inkwell",
+   "setup": "window.__f=await import('/js/focus.js'); window.__c=await import('/js/celebrations.js');",
+   "wait": 3000,
+   "clip": {
+    "secs": 22,
+    "fps": 30,
+    "release": true,
+    "during": "LAB.run('celebrations','concert'); window.__f.focusWorldTarget({id:'celeb:concert', ...window.__c.concertFocus()});",
+    "bps": 3000000
+   }
+  },
+  {
+   "out": "docs/art/redesign/ordinary-left.webm",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&edge=left&day=0.45&art=classic&dir=inkwell",
+   "wait": 3000,
+   "clip": {
+    "secs": 8,
+    "fps": 30,
+    "release": true,
+    "bps": 3000000
+   }
+  }
+ ]
+}
