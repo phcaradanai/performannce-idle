@@ -12,6 +12,7 @@ import { cam } from './cam.js';
 import { S } from './world.js';
 import { PAL, themeGen, mixHex, alpha, mulberry, clamp, TAU } from './util.js';
 import { isWatercolor } from './watercolor.js';
+import { IW } from './artdir.js';
 import { atm } from './atmos.js';
 import * as A from './art.js';
 
@@ -32,6 +33,15 @@ function puffSprite(kind, warm) {
   // white-pink tops with cool lavender undersides: a warm yellow cloud over a blue sky reads as green
   const top = mixHex(mixHex('#fffaf3', PAL.rose, 0.1), PAL.peach, warm * 0.2);
   const belly = mixHex(mixHex(PAL.lavender, mixHex(PAL.mist, '#fff4ee', 0.45), 0.5), PAL.coral, warm * 0.14);
+  if (kind[0] === 'f') {
+    // Inkwell: flat paper-cut puffs, a crisp edge and no soft falloff; overlapping puffs build a cartoon cumulus whose
+    // belly is one flat cool plane
+    g.fillStyle = kind === 'ftop' ? mixHex(top, '#fffdf8', 0.35) : mixHex(belly, PAL.lavender, 0.2);
+    g.beginPath(); g.arc(64, 64, 60, 0, TAU); g.fill();
+    if (kind === 'ftop') { g.fillStyle = alpha('#ffffff', 0.55); g.beginPath(); g.ellipse(50, 44, 26, 16, -0.4, 0, TAU); g.fill(); }
+    cache.set(key, c);
+    return c;
+  }
   if (kind === 'top') {
     const gr = g.createRadialGradient(52, 46, 6, 64, 64, 64);
     gr.addColorStop(0, alpha(mixHex(PAL.cream, PAL.peach, warm * 0.12), 0.98));
@@ -151,8 +161,10 @@ export function drawSkyClouds(ctx, hy) {
     ctx.drawImage(top, x + len * 0.5 - len * 0.5, y - h, len, h * 2);
   }
 
-  // cumulus: soft puffs on a flat base, each breathing on its own slow cycle
-  const baseA = 0.58 + cloudy * 0.26;
+  // cumulus: soft puffs on a flat base, each breathing on its own slow cycle (Inkwell: opaque paper-cut puffs, so
+  // overlaps never show seams; only presence and the screen edges fade them)
+  const ftop = IW ? puffSprite('ftop', warm) : top, fbelly = IW ? puffSprite('fbelly', warm) : belly;
+  const baseA = IW ? 1 : 0.58 + cloudy * 0.26;
   for (const c of CUMULUS) {
     if (c.pres < 0.02) continue;
     const R = clamp(hy * 0.1 * c.size, 12, 96);
@@ -163,22 +175,22 @@ export function drawSkyClouds(ctx, hy) {
     const y = hy * (0.14 + c.band * 0.34) + Math.sin(at * 0.02 + c.seed) * 1.5;
     const sx = 1 + 0.035 * Math.sin(at * 0.017 + c.seed);
     // underside first: a flat lavender base and the shaded lower half of each puff
-    ctx.globalAlpha = baseA * fade * 0.75;
-    ctx.drawImage(belly, x - R * 2.6 * sx, y - R * 0.5, R * 5.2 * sx, R * 1.05);
+    ctx.globalAlpha = baseA * fade * (IW ? 1 : 0.75);
+    ctx.drawImage(fbelly, x - R * 2.6 * sx, y - R * 0.5, R * 5.2 * sx, R * 1.05);
     for (const p of c.puffs) {
       const px = x + (p.dx + Math.sin(at * p.w[0] + p.ph[0]) * 0.07) * R * sx;
       const py = y + (p.dy + Math.sin(at * p.w[1] + p.ph[1]) * 0.04) * R;
       const pr = p.r * R * (1 + Math.sin(at * p.w[2] + p.ph[2]) * 0.07);
-      ctx.globalAlpha = baseA * fade * 0.45;
-      ctx.drawImage(belly, px - pr, py - pr * 0.7, pr * 2, pr * 2);
+      ctx.globalAlpha = baseA * fade * (IW ? 1 : 0.45);
+      ctx.drawImage(fbelly, px - pr, py - pr * 0.7, pr * 2, pr * 2);
     }
     for (const p of c.puffs) {
       const pa = 0.86 + 0.14 * Math.sin(at * p.w[3] + p.ph[3]);
       const px = x + (p.dx + Math.sin(at * p.w[0] + p.ph[0]) * 0.07) * R * sx;
       const py = y + (p.dy + Math.sin(at * p.w[1] + p.ph[1]) * 0.04) * R;
       const pr = p.r * R * (1 + Math.sin(at * p.w[2] + p.ph[2]) * 0.07);
-      ctx.globalAlpha = baseA * fade * pa;
-      ctx.drawImage(top, px - pr * 1.04 - pr * 0.1, py - pr * 1.04 - pr * 0.16, pr * 2.08, pr * 2.08);
+      ctx.globalAlpha = baseA * fade * (IW ? 1 : pa);
+      ctx.drawImage(ftop, px - pr * 1.04 - pr * 0.1, py - pr * 1.04 - pr * 0.16, pr * 2.08, pr * 2.08);
     }
   }
   ctx.globalAlpha = 1;

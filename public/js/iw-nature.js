@@ -146,13 +146,18 @@ export function iwBush(seed, key = 'moss') {
   return sprite(`iwbush:${seed % 6}:${col}`, 1.9, 1.2, (g, view, px) => {
     const lw = LW(px), rng = mulberry(seed + 5);
     shadowEllipse(g, 1.1, 0.26);
-    const p = scallop(0, -0.42, 0.78, 0.4, 7, 0.22, seed);
-    const flat = new Path2D(); flat.addPath(p);
-    fill(g, p, col);
-    g.save(); g.clip(p); fill(g, scallop(0.25, -0.25, 0.8, 0.36, 6, 0.2, seed + 1), D(col, 0.3)); g.restore();
-    stroke(g, p, lw * 1.1);
-    leafTicks(g, rng, 0, -0.4, 0.6, 0.28, 6, D(col, 0.55), lw * 0.7, 0.7);
-    if (rng() < 0.6) { const c = [PAL.rose, PAL.cream, PAL.mustard][Math.floor(rng() * 3)]; for (let i = 0; i < 5; i++) { g.fillStyle = c; g.beginPath(); g.arc((rng() - 0.5) * 1.2, -0.3 - rng() * 0.4, 0.065, 0, TAU); g.fill(); } }
+    // a mound of three leafy clumps (back ones first), each with its own hard shade: reads as a bush, not a pad
+    const lumps = [[-0.42, -0.34, 0.4, 0.34], [0.44, -0.36, 0.42, 0.36], [0.02, -0.56, 0.5, 0.48]];
+    let p = null;
+    lumps.forEach(([cx, cy, rx, ry], i) => {
+      p = scallop(cx, cy, rx, ry, 7, 0.2, seed + i * 3);
+      fill(g, p, i === 2 ? col : D(col, 0.08));
+      g.save(); g.clip(p); fill(g, scallop(cx + rx * 0.45, cy + ry * 0.4, rx * 0.95, ry * 0.85, 6, 0.2, seed + i), D(col, 0.3)); g.restore();
+      stroke(g, p, lw * 1.1);
+    });
+    const flat = p;
+    leafTicks(g, rng, 0, -0.5, 0.6, 0.32, 6, D(col, 0.55), lw * 0.7, 0.7);
+    if (rng() < 0.6) { const c = [PAL.rose, PAL.cream, PAL.mustard][Math.floor(rng() * 3)]; for (let i = 0; i < 5; i++) { g.fillStyle = c; g.beginPath(); g.arc((rng() - 0.5) * 1.1, -0.3 - rng() * 0.6, 0.075, 0, TAU); g.fill(); } }
     void flat;
     return {};
   });

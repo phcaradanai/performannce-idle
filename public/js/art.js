@@ -11,6 +11,7 @@ import { inked, inkWidth, isInking } from './ink.js';
 import { IW, beginInkSession, endInkSession } from './inkwell.js';
 import { iwHouseSprite } from './iw-build.js';
 import { iwTrunk, iwCanopy, iwBush, iwRock } from './iw-nature.js';
+import { iwDrawPerson } from './iw-people.js';
 import { iwCastle, iwTower, iwWindmill, iwGranary, iwForge, iwMine, iwGate } from './iw-landmarks.js';
 
 // ------------------------------------------------------------------ sprite cache
@@ -2410,7 +2411,7 @@ const NO_GEAR = {};
 // guests often sit in or on something, so they get a clean coat or robe: no packs or capes to poke through a seat
 const VISITOR_GEAR = { wizard: { shape: 'robe' }, helm: { shape: 'armor' }, def: { shape: 'coat' } };
 const HAT_GEAR = { wizard: { shape: 'robe' }, helm: { shape: 'armor', pauldrons: 1 }, hood: { shape: 'coat', scarf: 1 }, straw: { shape: 'coat', pack: 1 }, kerchief: { shape: 'apron', apron: 'cream' }, plume: { shape: 'coat' }, tricorn: { shape: 'coat', cape: 'jaunty' }, turban: { shape: 'coat', scarf: 1 } };
-function personCols(p) {
+export function personCols(p) {
   // recompute when the palette changes, or when a working citizen takes up a new trade (its cloth, hat and job change in place)
   const jk0 = typeof p.job === 'string' ? p.job : (p.job && p.job.arch) || null;
   if (p._g === themeGen && p._sc === p.cloth && p._sh === p.hat && p._sj === jk0 && p._ss === p.seed) return;
@@ -2442,18 +2443,18 @@ function personCols(p) {
   p._beard = p.role === 'child' || p.role === 'hero' ? 0 : elder ? 2 : (seed % 5 === 2 ? 1 : 0);   // 2 = full beard, 1 = moustache
   p._beardC = p.hat === 'wizard' ? '#e8e2da' : tint(p.hair || PAL.wood2, 0.12);
 }
-function star5(ctx, x, y, r) {
+export function star5(ctx, x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
   ctx.closePath(); ctx.fill();
 }
-function heart(ctx, x, y, r) {
+export function heart(ctx, x, y, r) {
   ctx.beginPath(); ctx.moveTo(x, y + r * 0.9);
   ctx.bezierCurveTo(x - r * 1.4, y - r * 0.1, x - r * 0.7, y - r * 1.2, x, y - r * 0.4);
   ctx.bezierCurveTo(x + r * 0.7, y - r * 1.2, x + r * 1.4, y - r * 0.1, x, y + r * 0.9);
   ctx.fill();
 }
-function note(ctx, x, y, r) {
+export function note(ctx, x, y, r) {
   ctx.beginPath(); ctx.ellipse(x, y, r * 0.55, r * 0.42, -0.4, 0, TAU); ctx.fill();
   ctx.fillRect(x + r * 0.4, y - r * 1.6, Math.max(1, r * 0.22), r * 1.6);
   ctx.fillRect(x + r * 0.4, y - r * 1.6, r * 0.7, Math.max(1, r * 0.3));
@@ -2494,6 +2495,7 @@ export function personShadow(ctx, H, braced, overhead) {
   ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, (overhead ? 0.09 : 0.055) * H, 0, 0, TAU); ctx.fill();
 }
 export function drawPerson(ctx, sx, sy, s, p, t) {
+  if (IW) return iwDrawPerson(ctx, sx, sy, s, p, t);   // Inkwell: picture-book folk (iw-people.js)
   // Storybook Ink: the figure (tool, hat and station included) is contoured; its ground shadow stays on the ground
   if (SB && !isInking()) {
     const Hs = (p.h || 1) * s, w = inkWidth(ctx, Hs);
@@ -2903,7 +2905,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   ctx.restore();
 }
 // a workplace prop that stands beside a working citizen: lectern, easel, training dummy, anvil, crates
-function drawStation(ctx, p, H, f) {
+export function drawStation(ctx, p, H, f) {
   const k = p.station, hit = p.hit > 0 ? Math.sin(p.hit * 30) * 0.12 : 0;
   ctx.save(); ctx.translate(f * 0.66 * H, 0); ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, 0.05 * H);
   if (k === 'desk') {
@@ -2938,7 +2940,7 @@ function drawStation(ctx, p, H, f) {
   }
   ctx.restore();
 }
-function drawTool(ctx, tool, H) {
+export function drawTool(ctx, tool, H) {
   if (!tool) return;
   ctx.lineWidth = Math.max(1, 0.06 * H);
   if (tool === 'axe' || tool === 'pick' || tool === 'hoe' || tool === 'hammer') {
@@ -3013,7 +3015,7 @@ function drawTool(ctx, tool, H) {
     ctx.fillStyle = PAL.sky; ctx.fillRect(0, -0.5 * H, 0.3 * H, 0.2 * H);
   }
 }
-function drawHat(ctx, p, H, hy, f) {
+export function drawHat(ctx, p, H, hy, f) {
   const r = 0.17 * H;
   const folkRole = p.role && !['guard', 'builder', 'visitor'].includes(p.role);
   const hairStyle = folkRole ? equipped('hair') : 'default';

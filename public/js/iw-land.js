@@ -48,12 +48,15 @@ export function iwHills(ctx, skyTop, skyBot) {
         const [ex] = pts[j];
         ctx.beginPath(); ctx.moveTo(sx, sy);
         for (let k = i + 1; k <= j; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-        ctx.lineTo(ex + (hy - sy) * 0.15, hy + 14); ctx.lineTo(sx + (hy - sy) * 0.05, hy + 14); ctx.closePath(); ctx.fill();
+        const ey = pts[j][1];   // the shade hugs the flank and stops partway down: a plane, not a curtain
+        ctx.lineTo(ex, ey + (hy - ey) * 0.3); ctx.lineTo(sx + (ex - sx) * 0.35, sy + (hy - sy) * 0.5); ctx.closePath(); ctx.fill();
       }
     }
-    // a valley-air band at the foot of each range: the recession step
-    ctx.fillStyle = alpha(mixHex(skyBot, PAL.haze, 0.4), 0.28 + (1 - u) * 0.12);
-    ctx.fillRect(-16, hy - maxLift * R.h * 0.25, W + 32, hy + 14);
+    // valley air follows each crest (a ridge-parallel mist step), never a straight band across the picture
+    ctx.fillStyle = alpha(mixHex(skyBot, PAL.haze, 0.4), 0.16 + (1 - u) * 0.1);
+    ctx.beginPath(); ctx.moveTo(-16, hy + 14);
+    for (const [x, y] of pts) ctx.lineTo(x, y + (hy - y) * 0.55 + noise1(x * 0.02, R.seed + 31) * maxLift * 0.05);
+    ctx.lineTo(W + 16, hy + 14); ctx.closePath(); ctx.fill();
     ctx.restore();
     // the ridge line in ink, fainter with distance
     if (R.ink > 0) {
@@ -161,14 +164,20 @@ export function iwGroundSide(g, skyBot) {
 // Over the classic painted map: firmer colour fields, ink tufts and hedgerows across the far valley floor
 export function iwGroundTopMarks(g, head, onLand) {
   const W = cam.W, H = cam.H, r = mulberry(17);
-  // patchwork fields beyond the wall (far end of the valley)
+  // patchwork plots beyond the wall (far end of the valley): soft hand-cut shapes that shrink with distance
   const yWall = P(46.5, 0, 0)[1];
-  for (let i = 0; i < 26; i++) {
-    const y = lerp(head * 0.95, yWall - 20, r()), x = r() * W, w = 14 + r() * 34, h = 6 + r() * 12;
-    if (!onLand(x, y) || !onLand(x + w, y + h)) continue;
-    const k = r(), col = k < 0.4 ? mixHex(PAL.wheat, PAL.grass, 0.4) : k < 0.7 ? L(PAL.grass, 0.1) : D(PAL.grass, 0.1);
-    g.fillStyle = alpha(col, 0.75); g.fillRect(x, y, w, h);
-    g.strokeStyle = alpha(mixHex(PAL.forest, ink(), 0.35), 0.5); g.lineWidth = 1; g.strokeRect(x, y, w, h);
+  for (let i = 0; i < 16; i++) {
+    const y = lerp(head * 1.05, yWall - 24, Math.pow(r(), 0.8)), x = r() * W;
+    const dep = clamp((y - head) / Math.max(1, yWall - head)), w = (12 + r() * 22) * (0.55 + dep * 0.7), h = w * (0.32 + dep * 0.18);
+    if (!onLand(x - w, y - h) || !onLand(x + w, y + h)) continue;
+    const k = r(), col = k < 0.4 ? mixHex(PAL.wheat, PAL.grass, 0.35) : k < 0.7 ? L(PAL.grass, 0.12) : D(PAL.grass, 0.08);
+    const sk = (r() - 0.5) * w * 0.3, q = [[x - w + sk, y - h], [x + w + sk, y - h * 1.1], [x + w, y + h], [x - w, y + h * 0.9]];
+    g.beginPath(); q.forEach(([a, b], j) => (j ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath();
+    g.fillStyle = alpha(col, 0.42); g.fill();
+    if (k < 0.4) { g.strokeStyle = alpha(D(col, 0.25), 0.25); g.lineWidth = 0.7; for (let fx = -w + 3; fx < w - 2; fx += 4) { g.beginPath(); g.moveTo(x + fx + sk, y - h + 1); g.lineTo(x + fx, y + h - 1); g.stroke(); } }
+    // a hedgerow along the far edge: dotted bumps, not a box
+    g.fillStyle = alpha(mixHex(PAL.forest, ink(), 0.25), 0.5);
+    for (let t = 0; t <= 1.001; t += 0.25) { g.beginPath(); g.arc(lerp(q[0][0], q[1][0], t), lerp(q[0][1], q[1][1], t), 0.8 + dep * 1.1, 0, TAU); g.fill(); }
   }
   for (let i = 0; i < (W * H) / 260; i++) {
     const x = r() * W, y = head * 0.9 + r() * (H - head * 0.9);
@@ -184,7 +193,7 @@ export function iwGroundTopMarks(g, head, onLand) {
 // than anything else, and tell their own small stories (a trail signpost, a lantern post, a resting wheelbarrow).
 export function iwFraming(ctx, trailY, top) {
   const W = cam.W, H = cam.H;
-  const s = top ? clamp(W * 0.05, 9, 20) : clamp(H * 0.075, 9, 30);
+  const s = top ? clamp(W * 0.065, 11, 26) : clamp(H * 0.1, 11, 40);
   const leaf = mixHex(PAL.forest, PAL.pineDark, 0.5), leafD = D(leaf, 0.3);
   const fern = (x, y, sz, flip) => {
     const p = scallop(x, y - sz * 0.55, sz * 1.25, sz * 0.7, 8, 0.32, (x * 7) | 0);
