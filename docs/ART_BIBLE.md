@@ -123,6 +123,14 @@ Cameos, visitors, wonders and Easter eggs use the same projected trail through t
 on `foregroundY()`, including beyond the screen edges. The crest in `event-land.js` hides the foot of the slope and
 occludes valley glow. Small exposed patches and close grasses show where the land falls away.
 
+### Focus occlusion
+
+The focus view checks the painted subject against scenery that draws in front of it. Large trees, roofs and walls
+fade locally, while small props can fade as a whole. Layers stay in the scene grade and regain opacity after the
+subject is clear. Sampling uses bounded alpha patches, and clicks reach the interactive subject at points where
+those silhouettes intersect. A celebration can reveal its performers for up to six seconds after the first overlap.
+A selected focus takes priority. Quiet and Scenic close-ups use the full pane.
+
 ## World scale
 
 One world unit is `cam.ks` pixels. A grown villager is the yardstick: **1 V** ≈ 1.25 world units tall, head included.

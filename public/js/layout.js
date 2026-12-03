@@ -1,3 +1,4 @@
+import { worldBox } from './focus-occlusion.js';
 // Personal kingdom layout: rearrange buildings, towers, landmarks, farmstead & decorations,
 // customize road curvature, undo edits, avoid collisions, and preview placement cleanly across all docking views.
 import { cam, P, Pc, onScreenX, topShoreZ, screenToWorld } from './cam.js';
@@ -628,7 +629,8 @@ export function collectLayoutProps({ add, light, hit }, t, night) {
         ctx.setLineDash([]);
       }
       hit(p[0] - s * 0.8, p[1] - s * 1.5, p[0] + s * 0.8, p[1] + 2, 'layoutProp', pr, tr('prop.' + pr.kind));
-    });
+    }, 0, { key: pr, cover: ['oak', 'pine', 'blossom', 'ruin'].includes(pr.kind) ? 'local' : 'whole',
+      bounds: () => worldBox(pr.x, z, 3.2, 5.7, 1.3) });
   }
 }
 

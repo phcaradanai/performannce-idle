@@ -504,6 +504,8 @@ body.v #focusChip { top: auto; bottom: calc(12px + var(--pane-b, 0px)); }
 @keyframes chipTwinkle { 50% { opacity: .45; transform: scale(.85); } }
 @media (prefers-reduced-motion: reduce) { #focusChip, #focusChip .fc-star { animation: none; } }
 /* while looking closely, background chrome steps back so the place is the subject */
+/* Close-ups in the quiet displays use the full pane. Controls return on interaction. */
+body.focusing:not(.ui-full):not(.hud-gutter) #hud:not(:hover):not(:focus-within) { opacity: 0; }
 body.focusing #wonderRibbon, body.focusing #wonderStatus { opacity: .6; transition: opacity .4s; }
 html[lang="th"] #focusChip, html[lang="th"] #focusChip .fc-txt { line-height: 1.38; }
 

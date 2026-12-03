@@ -1,3 +1,4 @@
+import { hitTestReveal, reduceFocusMotion } from './focus-occlusion.js';
 // Boot, layout (desktop-edge docking), main loop and input.
 import { tele, connectLive, updateTelemetry } from './telemetry.js';
 import { cam, configure, updateCam } from './cam.js';
@@ -26,7 +27,7 @@ import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
-import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
+import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
 import './focus-places.js';
 import { bindFollowWorld, updateTour, holdTour, followDebug } from './focus-follow.js';
 import { updateSocial } from './social.js';
@@ -171,9 +172,10 @@ const STAGE = { w: 0, h: 0, dpr: 1, vertical: false, gt: 0, ct: 0 };
 // The dedicated interface area. In the Quiet and Scenic displays (and while arranging) the resource strip and the icons live in a
 // band ABOVE the world canvas, and the Arrange toolbar in a band below that: the canvas itself shrinks to what is left, so nothing
 // of the interface is ever drawn over the scenery or over anything the player can drag. Full keeps its overlay for management.
+let chromeFocus = false, chromeRelease = 0;
 function measureChrome() {
   const body = document.body, arranging = isArranging();
-  body.classList.toggle('hud-gutter', !body.classList.contains('ui-full') || arranging);
+  body.classList.toggle('hud-gutter', arranging || (!chromeFocus && !chromeRelease && !body.classList.contains('ui-full')));
   const gt = body.classList.contains('hud-gutter') ? Math.ceil($('hud').offsetHeight) : 0;
   const bar = $('arrangeBar');
   const bt = arranging && bar && !bar.hidden ? Math.ceil(bar.offsetHeight) : 0;
@@ -195,6 +197,18 @@ function scheduleChrome() {
 }
 if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(scheduleChrome); ro.observe($('hud')); ro.observe($('arrangeBar')); }
 onScenicChange(scheduleChrome);
+onFocusChange(() => {
+  const on = isFocused();
+  if (on === chromeFocus) return;
+  chromeFocus = on;
+  clearTimeout(chromeRelease);
+  // Leave the viewport stable until the silhouettes regain their opacity.
+  chromeRelease = !on && !reduceFocusMotion() ? setTimeout(() => {
+    chromeRelease = 0;
+    scheduleChrome();
+  }, 750) : 0;
+  scheduleChrome();
+});
 let splitKey = '', split = null;
 function fitKingdom(force) {
   if (!STAGE.w) return;
@@ -214,6 +228,7 @@ function fitKingdom(force) {
   invalidateStatic();
 }
 function applyLayout(animate) {
+  animate = animate && !isFocused() && !reduceFocusMotion();
   const oldRect = stage.getBoundingClientRect();
   if (animate && oldRect.width > 0) {
     // morph a snapshot of the old view into the new strip while the new one fades in
@@ -242,6 +257,10 @@ function applyLayout(animate) {
   cv.width = Math.max(1, Math.round(r.w * dpr)); cv.height = Math.max(1, Math.round(r.h * dpr));
   Object.assign(STAGE, { w: r.w, h: r.h, dpr, vertical });
   fitKingdom(true);
+  if (isFocused()) {
+    updateFocus(0);
+    paintStage(0);
+  }
   placeDesk(r0);
   if (animate && ghost) {
     const g = ghost;
@@ -265,8 +284,10 @@ function setEdge(e) {
     applyLayout(false);
     UI.resizeAlmanac(e);
     // the window itself is moving: fade out, let it settle, fade back in
-    stage.style.opacity = 0;
-    setTimeout(() => { applyLayout(false); stage.style.opacity = 1; }, 450);
+    if (!isFocused() && !reduceFocusMotion()) {
+      stage.style.opacity = 0;
+      setTimeout(() => { applyLayout(false); stage.style.opacity = 1; }, 450);
+    }
   } else applyLayout(true);
 }
 $('dock').querySelectorAll('button[data-edge]').forEach((b) => (b.onclick = () => setEdge(b.dataset.edge)));
@@ -301,12 +322,16 @@ sleepSoon();
 let drag = null, arrangeDrag = false;
 function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
 function sceneHit(x, y) {
+  const [sx, sy] = screenToScene(x, y);
   if (!isArranging()) {
+    const subject = hitTestReveal(sx, sy);
+    if (subject) return subject;
     const fh = hitTestFocus(x, y);
     if (fh) return fh;
+    const event = hitTestWonder(sx, sy) || hitTestSpectacle(sx, sy);
+    if (event) return event;
   }
-  const [sx, sy] = screenToScene(x, y);
-  return (!isArranging() && (hitTestWonder(sx, sy) || hitTestSpectacle(sx, sy))) || hitTest(sx, sy);
+  return hitTest(sx, sy);
 }
 cv.addEventListener('pointermove', (ev) => {
   const [x, y] = localXY(ev);
@@ -541,6 +566,17 @@ function targetFps() {
   if (performanceMode === 'adaptive' && !focused) return 10;
   return fps;
 }
+function paintStage(dt) {
+  ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
+  setPaintLite(UI.settings.performanceMode === 'power');
+  setRosterPower(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
+  if (split) {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
+    renderFrame(ctx, dt, W.S.t);
+    ctx.restore();
+    drawPane(ctx, W.S.t, dt);
+  } else renderFrame(ctx, dt, W.S.t);
+}
 function tick() {
   const now = performance.now();
   const rate = targetFps();
@@ -563,15 +599,7 @@ function tick() {
     updateSocial(dt);
     updateTour(dt, UI.tourBusy());
     updateFocus(dt);
-    ctx.setTransform(cv.width / STAGE.w, 0, 0, cv.height / STAGE.h, 0, 0);
-    setPaintLite(UI.settings.performanceMode === 'power');
-    setRosterPower(UI.settings.performanceMode === 'power');   // the cheap painter keeps the idle strip light
-    if (split) {
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
-      renderFrame(ctx, dt, W.S.t);
-      ctx.restore();
-      drawPane(ctx, W.S.t, dt);
-    } else renderFrame(ctx, dt, W.S.t);
+    paintStage(dt);
     msAvg = msAvg * 0.92 + (performance.now() - t0) * 0.08;
     fpsCount++;
     hudT += dt;

@@ -8,12 +8,13 @@
 import { cam, P, Pc, onScreenX, foregroundY, topShoreZ } from './cam.js';
 import { S, live, toast, say, isNight, daylight, roadZ, season, seasonDay, B, decor, SITES, ELDER, burst } from './world.js';
 import * as A from './art.js';
+import { worldBox } from './focus-occlusion.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, easeOut, rand, pick, TAU, themeGen, theme } from './util.js';
 import { t as tr, tl, nameOf, lang } from './i18n.js';
 import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 import { layoutPos, registerKeepProvider } from './layout.js';
-import { suggestFocus, focusWorldTarget, sceneToScreen } from './focus.js';
+import { suggestFocus, focusWorldTarget, focusedPaintId, sceneToScreen } from './focus.js';
 
 // ------------------------------------------------------------------ small drawing helpers
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -790,7 +791,6 @@ export function greet(k) {
     const kid = KEEPS[k];
     lastUnlockedKeep = kid;
     const goKeep = () => {
-      if (S.keepOff?.[kid]) S.keepOff[kid] = false;
       focusWorldTarget({ id: 'keep:' + kid, anchor: () => { const sp = keepsakeSpot(kid); return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7]; }, label: tr('k.' + kid), desc: tr('kd.' + kid), zoom: 2.15 });
       pingKeepsake(kid, { dur: 6.5, kind: 'locate', burstNow: true });
     };
@@ -992,6 +992,18 @@ function drawStarSparkle(ctx, x, y, r, col, a) {
   ctx.fill();
   ctx.restore();
 }
+function guestOcclusion(v, e, sc, x, z) {
+  const y = e.pond ? 0 : v.y || 0;
+  const modelScale = () => e.fit ? Math.min(sc, Math.max(4, Pc(x, z, y)[1] - 4) / (e.fit * cam.ks)) : sc;
+  return { id: 'guest:' + v.k, key: v,
+    bounds: () => worldBox(x, z, Math.max(3.5, e.box[0] + 0.7) * sc, (e.box[1] + 2.5) * sc, Math.max(3, y + 1.5), y),
+    frame: () => worldBox(x, z, e.box[0] * modelScale(), e.box[1] * modelScale(), 0.42 * sc, y) };
+}
+function keepsakeOcclusion(id, x, z, half = 2.3, rise = 3.0) {
+  const key = 'keep:' + id;
+  return { id: key, key, cover: 'whole', bounds: () => worldBox(x, z, half, rise, 1.1),
+    frame: () => worldBox(x, z, half * 0.78, rise * 0.9, 0.38) };
+}
 export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night) {
   const v = V.cur;
   // the visitor of the moment
@@ -1008,7 +1020,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
           drawStarSparkle(ctx, q[0] - cam.ks * 1.1, sy, cam.ks * 0.28, PAL.gold, 0.72 + 0.25 * Math.sin(t * 4));
         }
         hit(q[0] - cam.ks * 2.6, q[1] - cam.ks * 1.6, q[0] + cam.ks * 1.6, q[1] + cam.ks * 0.4, 'guest', v.k, tr('g.' + v.k));
-      }, 0.35);
+      }, 0.35, guestOcclusion(v, e, sc, POND.x, POND.z));
     } else if (onScreenX(v.x, 8)) add(v.x, v.z, (ctx) => {
       // a giant shrinks to stay inside a short strip (it is far away, after all)
       const q = Pc(v.x, v.z, v.y || 0), s = e.fit ? Math.min(cam.ks * sc, Math.max(4, q[1] - 4) / e.fit) : cam.ks * sc;
@@ -1033,12 +1045,13 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
       if (e.glow && night > 0.2) light(q[0], q[1] - s, s * 3, e.glow, night * 0.6);
       const [bw, bh] = e.box;
       hit(q[0] - bw * s, q[1] - bh * s, q[0] + bw * s, q[1] + 0.2 * s, 'guest', v.k, tr('g.' + v.k));
-    }, e.air ? 0.35 : 0.35);
+    }, 0.35, guestOcclusion(v, e, sc, v.x, v.z));
   }
-  // keepsakes
+  // A hidden keepsake can be inspected without changing its saved visibility.
+  const inspection = focusedPaintId();
   for (const k of GUEST_KEYS) {
-    if (!keepShown(k)) continue;
     const id = KEEPS[k];
+    if (!keepShown(k) && !(inspection === 'keep:' + id && S.guests[k]?.met)) continue;
     if (id === 'cropCircle') {
       if (!onScreenX(11.5, 4)) continue;
       add(11.5, -3.8, (ctx) => {
@@ -1052,7 +1065,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
         const q = Pc(11.5, -3.8, 0);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.4, PAL.gold, t);
         hit(q[0] - cam.ks * 1.4, q[1] - cam.ks * 0.7, q[0] + cam.ks * 1.4, q[1] + cam.ks * 0.7, 'keep', id, tr('k.' + id));
-      }, -1e5);
+      }, -1e5, keepsakeOcclusion(id, 11.5, -3.8, 5.5, 3.7));
       continue;
     }
     if (id === 'lilyLamps') {
@@ -1067,7 +1080,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
         const q = Pc(POND.x, POND.z, 0);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.4, PAL.gold, t);
         hit(q[0] - cam.ks * 1.3, q[1] - cam.ks * 0.65, q[0] + cam.ks * 1.3, q[1] + cam.ks * 0.65, 'keep', id, tr('k.' + id));
-      }, 0.1);
+      }, 0.1, keepsakeOcclusion(id, POND.x, POND.z, 4.0, 3.6));
       continue;
     }
     if (id === 'garland') {
@@ -1078,7 +1091,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
         line(ctx, [[q[0], q[1] + 0.38 * s], [q[0] + Math.sin(t * 1.5) * 0.04 * s, q[1] + 0.62 * s]], PAL.rose, s * 0.06);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1] + 0.2 * s, s * 0.6, PAL.gold, t);
         hit(q[0] - s * 0.45, q[1] - s * 0.2, q[0] + s * 0.45, q[1] + s * 0.75, 'keep', id, tr('k.' + id));
-      }, 0.05);
+      }, 0.05, keepsakeOcclusion(id, 42.85, -1.45, 1.0, 2.5));
       continue;
     }
     const sp = keepsakeSpot(id);
@@ -1089,7 +1102,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.75, PAL.gold, t);
         drawTinPupAt(ctx, q[0], q[1], cam.ks * 0.85, t, -1, false, true);
         hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id));
-      });
+      }, 0, keepsakeOcclusion(id, sp.x, sp.z, 1.15, 1.5));
       continue;
     }
     add(sp.x, sp.z, (ctx) => {
@@ -1097,7 +1110,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
       if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.9, PAL.gold, t);
       drawKeepsake(id, ctx, q[0], q[1], cam.ks, t, night, light);
       hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 2.0, q[0] + cam.ks * 0.7, q[1], 'keep', id, tr('k.' + id));
-    });
+    }, 0, keepsakeOcclusion(id, sp.x, sp.z));
   }
   // the statue walk
   (S.statues || []).forEach((k, i) => {
@@ -1113,7 +1126,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
       const k2 = Math.min((1.9 * s) / sp.c.height, (2.1 * s) / sp.c.width), w = sp.c.width * k2, h = sp.c.height * k2;
       ctx.drawImage(sp.c, q[0] - w / 2, q[1] - 0.66 * s - h, w, h);
       hit(q[0] - 0.7 * s, q[1] - 2.6 * s, q[0] + 0.7 * s, q[1], 'statue', k, tr('st.of', { who: tr('g.' + k) }));
-    });
+    }, 0, { key: 'statue:' + i, cover: 'whole', bounds: () => worldBox(x, z, 1.4, 3.15) });
   });
 }
 

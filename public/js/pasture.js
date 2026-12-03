@@ -1,3 +1,4 @@
+import { worldBox } from './focus-occlusion.js';
 // Livestock, custom field crops, farmyard props, and animal care.
 import { cam, Pc, onScreenX, topShoreZ } from './cam.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
@@ -576,7 +577,8 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
       if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], w * 0.62, PAL.cream, t);
       if (night > 0.2) light(p[0], p[1] - h * 0.75, s * 2.2, PAL.emberHot, night * 0.8);
       hit(p[0] - w * 0.55, p[1] - h - s, p[0] + w * 0.55, p[1] + 2, 'barn', 'barn', tr('lbl.barn'));
-    });
+    }, 0, { id: 'pasture', key: 'barn', cover: 'local',
+      bounds: () => worldBox(bp.x, bz, 2.65, 3.5) });
   }
 
   // Scarecrow (sits on field1 edge clear of houses)
@@ -589,7 +591,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
       ctx.fillStyle = PAL.teal; ctx.fillRect(p[0] - 0.18 * s, p[1] - 1.05 * s, 0.36 * s, 0.52 * s);
       ctx.fillStyle = PAL.wheat; circ(gOr(ctx), p[0], p[1] - 1.22 * s, 0.17 * s);
       ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(p[0] - 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0] + 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0], p[1] - 1.62 * s); ctx.closePath(); ctx.fill();
-    });
+    }, 0, { key: 'scarecrow', cover: 'whole', bounds: () => worldBox(sx, sz, 0.9, 2.1) });
   }
 
   // Beehives
@@ -606,7 +608,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
         const bx = p[0] + Math.sin(t * 3.1 + i * 2) * 0.55 * s, by = p[1] - 0.7 * s + Math.cos(t * 4.2 + i) * 0.22 * s;
         ctx.fillRect(bx - 1, by - 1, 2.2, 2.2);
       }
-    });
+    }, 0, { key: 'hives', cover: 'whole', bounds: () => worldBox(hx, hz, 1.1, 1.35) });
   }
 
   // Water Trough
@@ -617,7 +619,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
       const p = Pc(tx, tz, 0), s = cam.ks;
       ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);
       ctx.fillStyle = PAL.water; ctx.fillRect(p[0] - 0.55 * s, p[1] - 0.33 * s, 1.1 * s, 0.14 * s);
-    });
+    }, 0, { key: 'trough', cover: 'whole', bounds: () => worldBox(tx, tz, 0.9, 0.75) });
   }
 
   // Animals (scaled by ANIMAL_U; see the Art Bible scale table)
@@ -634,7 +636,8 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
       ctx.restore();
       const lbl = tr('lbl.animal', { name: animalName(a), kind: tr('ani.' + a.kind) });
       hit(p[0] - u * 0.75, p[1] - u * 1.05, p[0] + u * 0.75, p[1] + 4, 'animal', a, lbl);
-    }, 0.18);
+    }, 0.18, { id: 'a' + a.id, key: a, cover: 'whole',
+      bounds: () => worldBox(a.x, az, 1.5, 2.0, 0.85) });
   }
 }
 function gOr(c) { return c; }

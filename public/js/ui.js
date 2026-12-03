@@ -1,3 +1,4 @@
+import { scenic, onScenicChange } from './scenic.js';
 // DOM layer: the frosted HUD, build/upgrade cards, tooltips, toasts and the
 // Royal Almanac drawer (kingdom, signals, look, window). Every string goes
 // through i18n so English and Thai stay complete.
@@ -1176,7 +1177,6 @@ export function placeAlmanac(r, edge, fallback = false) {
 }
 export function revealKeepsake(id) {
   if (!id || !keepsakeSpot(id)) return false;
-  if (S.keepOff?.[id]) S.keepOff[id] = false;
   pendingRevealKeep = null;
   clearLastUnlockedKeep();
   closeCard();
@@ -1351,8 +1351,8 @@ export function syncFocusUI() {
   syncFocusChip(on);
   const bar = $('focusBar');
   if (!bar) return;
-  bar.hidden = !on;
-  if (!on) { setFocusInsets(0, 0); return; }
+  bar.hidden = !on || scenic.mode !== 'full';
+  if (bar.hidden) { setFocusInsets(0, 0); return; }
   const custom = activeCustomFocus();
   const list = spotsNow();
   const sp = list.find((s) => s.id === id) || list[0] || FOCUS_SPOTS[0];
@@ -1407,7 +1407,8 @@ export function syncFocusUI() {
   }
 }
 // places, notes and offers change on their own (a visitor arrives, a note is found, a wonder is built)
-onFocusChange(() => syncFocusUI());
+onFocusChange(syncFocusUI);
+onScenicChange(syncFocusUI);
 onFocusDesc((d) => { const bar = $('focusBar'), el = bar?.querySelector('.fb-desc'); if (el) el.textContent = d; if (bar) bar.title = d; });
 
 // following a resident or taking the tour begins in the same calm way as looking closer: card and arranging step aside

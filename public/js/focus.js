@@ -1,3 +1,4 @@
+import { reduceFocusMotion } from './focus-occlusion.js';
 // Extensible Point-Focus & Local Area Inspection System.
 // Provides smooth framed camera focus on notable kingdom areas plus lightweight
 // local ecosystems (pond koi & frog, pasture butterflies & name tags, plaza doves, etc.).
@@ -156,6 +157,26 @@ function activeTarget() {
   }
   return getFocusSpot(F.activeId || F.lastId);
 }
+// Use the renderer's object identity for all entry points, including accepted suggestions.
+export function focusedPaintId() {
+  const custom = activeCustomFocus();
+  if (!custom) return F.activeId;
+  return custom.id?.replace(/^sug:/, '').replace(/^follow:/, '') || null;
+}
+
+export function fitFocusBounds(box) {
+  if (!F.activeId || !box) return;
+  const { cy, h } = frame(), pad = Math.min(7, h * 0.08, cam.W * 0.05);
+  const x0 = clamp(box[0], 0, cam.W), x1 = clamp(box[2], 0, cam.W);
+  const y0 = clamp(box[1], 0, cam.H), y1 = clamp(box[3], 0, cam.H);
+  if (x1 <= x0 || y1 <= y0) return;
+  F.zoom = Math.max(1, Math.min(F.zoom, (cam.W - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0)));
+  const z = F.zoom, half = cam.W / (2 * z);
+  F.cx = clamp(clamp(F.cx, x1 - half + pad / z, x0 + half - pad / z), half, cam.W - half);
+  F.cy = clamp(clamp(F.cy, y1 - (h / 2 - pad) / z, y0 + (h / 2 - pad) / z), cy / z, cam.H - (cam.H - cy) / z);
+  F.sy = cy;
+}
+
 export function focusWorldX() {
   if (!F.activeId) return null;
   const sp = activeTarget();
@@ -235,9 +256,10 @@ function targetZoomFor(sp) {
 }
 
 export function updateFocus(dt) {
+  const reduced = reduceFocusMotion();
   const want = F.activeId ? 1 : 0;
   const rate = want ? 5.5 : 6.5;
-  F.mix = lerp(F.mix, want, 1 - Math.exp(-dt * rate));
+  F.mix = reduced ? want : lerp(F.mix, want, 1 - Math.exp(-dt * rate));
   if (!want && F.mix < 0.008) F.mix = 0;
 
   if (F.frogHop > 0) F.frogHop = Math.max(0, F.frogHop - dt);
@@ -260,7 +282,7 @@ export function updateFocus(dt) {
     if (F.dT <= 0) { F.dT = 1.2; const d = F.custom.desc(); if (d !== F.dS) { F.dS = d; for (const fn of descListeners) fn(d); } }
   }
   F.zoomTo = F.activeId ? targetZoomFor(sp) : 1;
-  F.zoom = lerp(F.zoom, F.zoomTo, 1 - Math.exp(-dt * (F.slow ? 2.6 : 5.2)));
+  F.zoom = reduced ? F.zoomTo : lerp(F.zoom, F.zoomTo, 1 - Math.exp(-dt * (F.slow ? 2.6 : 5.2)));
   if (Math.abs(F.zoom - F.zoomTo) < 0.003) F.zoom = F.zoomTo;
 
   if (F.activeId && sp) {
@@ -268,7 +290,7 @@ export function updateFocus(dt) {
     const a = sp.anchor();
     if (a) {
       const p = Pc(a[0], a[1], a[2]);
-      if (!F.inited) { F.curX = p[0]; F.curY = p[1]; F.inited = true; }
+      if (!F.inited || reduced) { F.curX = p[0]; F.curY = p[1]; F.inited = true; }
       else {
         const k = 1 - Math.exp(-dt * (F.slow ? 2.8 : F.activeId === '__custom__' && F.custom?.ring ? 4.4 : 6.5));
         let dx = (p[0] - F.curX) * k, dy = (p[1] - F.curY) * k;

@@ -7,6 +7,7 @@ import { cam, P, Pc, onScreenX } from './cam.js';
 import { atm } from './atmos.js';
 import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, projSpot, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
+import { worldBox } from './focus-occlusion.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry, themeGen } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
@@ -461,7 +462,7 @@ export function collectLife(api, t, night) {
     if (busy) A.drawPerson(ctx, sx, sy + cam.ks * 0.3 * sc, cam.ks * 0.85 * sc, swingKid, t);
     ctx.fillStyle = PAL.wood; ctx.fillRect(sx - cam.ks * 0.33 * sc, sy - 1, cam.ks * 0.66 * sc, Math.max(2, cam.ks * 0.1 * sc));
     hit(p[0] - s.ax * 0.6 * sc, p[1] - s.ay * 0.9 * sc, p[0] + s.ax * 0.6 * sc, p[1] - cam.ks * 0.5 * sc, 'info', 'elder', tr('lbl.elder'));
-  });
+  }, 0, { key: 'elder', cover: 'local', bounds: () => worldBox(el.x, el.z, 5.9, 8.2, 1.45) });
   // Biscuit the cat
   if (onScreenX(cat.x) && !api.foregroundCat) add(cat.x, cat.z, (ctx) => {
     drawBiscuit(ctx, t, Pc(cat.x, cat.z, 0), cam.ks * BISCUIT_S, cat);   // the same size as the hearth-cat companion

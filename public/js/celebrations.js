@@ -1,3 +1,4 @@
+import { worldBox } from './focus-occlusion.js';
 // Repeatable, world-visible kingdom celebrations: fireworks, flower festival, night market,
 // royal dance, meadow tourney, starlight concert, harvest fair, and masquerade carnival.
 import { cam, Pc, onScreenX, topShoreZ } from './cam.js';
@@ -243,6 +244,12 @@ function celebGlow(ctx, x, y, r, t) {
   ctx.restore();
 }
 
+function eventActor(event, index, x, z, half, rise, drop = 0.65) {
+  return { event, id: 'celeb:' + event.id, key: 'event:' + event.id + ':' + index,
+    hit: (h) => h.kind === 'celeb',
+    bounds: () => worldBox(x, z, half, rise, drop) };
+}
+
 export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, night) {
   const act = activeCelebration();
   if (!act) return;
@@ -281,7 +288,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
       }
       light(p[0], p[1] - 0.8 * s, s * 1.5, PAL.emberHot, 0.3 + night * 0.36);
       hit(p[0] - s, p[1] - 1.2 * s, p[0] + s, p[1] + 2, 'celeb', 'fireworks', tr('celeb.fireTip'));
-    }, 0.2);
+    }, 0.2, eventActor(act, 0, x, z, 1.5, 1.4));
   } else if (id === 'flowers') {
     for (const x of [13.5, 23.5, 34.5]) {
       if (!onScreenX(x, 5)) continue;
@@ -308,7 +315,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
         const p = Pc(cx, cz, 0);
         const d = ACTOR_POOL[i]; d.phase = t * 6 + i; d.facing = Math.cos(t * 0.9 + i * 2) >= 0 ? 1 : -1;
         A.drawPerson(ctx, p[0], p[1], cam.ks, d, t);
-      });
+      }, 0, eventActor(act, i, cx, cz, 1.3, 2.1));
     }
   } else if (id === 'nightMarket') {
     const stalls = [[14.5, '#e47a6c'], [20.5, '#6aa6b0'], [26.8, '#e8b85a'], [33.2, '#a88ec4']];
@@ -332,7 +339,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
         light(p[0], p[1] - 1.5 * s, s * 1.65, PAL.emberHot, 0.32 + night * 0.38, 0.82);
         for (let w = 0; w < 3; w++) { ctx.fillStyle = [PAL.gold, PAL.rose, PAL.sage][(w + i) % 3]; ell(ctx, p[0] + (w - 1) * 0.45 * s, p[1] - 0.8 * s, 0.14 * s, 0.12 * s); }
         hit(p[0] - s, p[1] - 2.1 * s, p[0] + s, p[1] + 2, 'celeb', 'nightMarket:' + i, tr('celeb.stallTip'));
-      });
+      }, 0, eventActor(act, i, x, z, 1.6, 2.6));
     });
   } else if (id === 'dance') {
     const mx = 22.0, mz = SAFE_Z(mx, -1.7);
@@ -356,7 +363,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
       }
       light(p[0], p[1] - 2.2 * s, s * 2.2, PAL.gold, 0.24 + night * 0.36);
       hit(p[0] - 1.8 * s, p[1] - 3.2 * s, p[0] + 1.8 * s, p[1] + 2, 'celeb', 'dance', tr('celeb.dance'));
-    });
+    }, 0, eventActor(act, 0, mx, mz, top ? 2.5 : 3.25, top ? 5.5 : 3.7, top ? 4 : 1.25));
   } else if (id === 'tournament') {
     const tx = 31.0, tz = SAFE_Z(tx, -2.0);
     if (onScreenX(tx, 7)) add(tx, tz, (ctx) => {
@@ -385,7 +392,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
         ctx.beginPath(); ctx.moveTo(rp[0], rp[1] - 0.85 * s); ctx.lineTo(rp[0] - dir * 0.9 * s, rp[1] - 0.92 * s); ctx.stroke();
       }
       hit(p[0] - 1.6 * s, p[1] - 2.6 * s, tp[0] + 0.6 * s, p[1] + 2, 'celeb', 'tournament', tr('celeb.tourneyTip'));
-    });
+    }, 0, eventActor(act, 0, tx, tz, top ? 3.15 : 5.2, top ? 7.0 : 3.5, top ? 5 : 1));
   } else if (id === 'concert') {
     const cx = 24.5, cz = SAFE_Z(cx, -1.9);
     if (onScreenX(cx, 6)) add(cx, cz, (ctx) => {
@@ -404,7 +411,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
         light(p[0] + lx * s, p[1] - 0.6 * s, s * 1.5, PAL.gold, 0.32 + night * 0.35);
       }
       hit(p[0] - 2.2 * s, p[1] - 1.9 * s, p[0] + 2.2 * s, p[1] + 2, 'celeb', 'concert', tr('celeb.stageTip'));
-    });
+    }, 0, eventActor(act, 0, cx, cz, 2.6, 2.45, 0.9));
   } else if (id === 'fair') {
     const fx = 28.0, fz = SAFE_Z(fx, -2.1);
     if (onScreenX(fx, 6)) add(fx, fz, (ctx) => {
@@ -428,7 +435,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
       }
       light(p[0], cy, R * 1.15, PAL.gold, 0.2 + night * 0.34);
       hit(p[0] - R, cy - R, p[0] + R, p[1] + 2, 'celeb', 'fair', tr('celeb.wheelTip'));
-    });
+    }, 0, eventActor(act, 0, fx, fz, 2.1, 4.0));
   } else if (id === 'carnival') {
     for (let i = 0; i < 4; i++) {
       const cx = 14 + i * 7 + Math.sin(t * 0.7 + i * 1.3) * 2.2, cz = SAFE_Z(cx, -1.5);
@@ -447,7 +454,7 @@ export function collectCelebrations({ add, light, hit, isHover, hoverRing }, t, 
         ctx.fillStyle = FW_COLS[i % FW_COLS.length]; ell(ctx, lx, ly, 0.16 * s, 0.2 * s);
         light(lx, ly, s * 1.4, FW_COLS[i % FW_COLS.length], 0.3 + night * 0.4);
         if (i === 1) hit(p[0] - 0.7 * s, p[1] - 1.6 * s, p[0] + 0.7 * s, p[1] + 2, 'celeb', 'carnival', tr('celeb.carnival'));
-      });
+      }, 0, eventActor(act, i, cx, cz, 1.5, 2.45));
     }
   }
 }

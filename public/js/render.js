@@ -32,7 +32,8 @@ import { collectPasture } from './pasture.js';
 import { scenic } from './scenic.js';
 import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout } from './layout.js';
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
-import { applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
+import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
+import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -771,7 +772,14 @@ function drawPond(ctx, t, night = 0) {
 
 // ------------------------------------------------------------------ scene graph
 let items = [];
-function add(x, z, fn, bias = 0) { items.push({ k: depthKey(x, z) + bias, fn }); }
+let foreground = [];
+function add(x, z, fn, bias = 0, occlusion = null) { items.push({ k: depthKey(x, z) + bias, fn, occlusion }); }
+function solid(key, x, z, half, rise, cover = 'local', id = null, drop = 1) {
+  return { key, id, cover, bounds: () => worldBox(x, z, half, rise, drop) };
+}
+function treeLimits(o) {
+  return [Math.max(2, o.size * 2.45), Math.max(3, o.size * 6.6)];
+}
 function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kind, ref, label }); }
 
 function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
@@ -836,7 +844,7 @@ function treeItem(o, t) {
     A.blit(ctx, cn, sway, 0, sc);
     ctx.restore();
     if (o.grove) spriteHit(cn, p[0], p[1], 'lumber', 'lumber', tr('lbl.grove'), sc);
-  });
+  }, 0, solid(o, gp.x, gp.z, ...treeLimits(o)));
 }
 
 function collectCosmetics({ add, light }, t, night) {
@@ -872,7 +880,8 @@ function collectCosmetics({ add, light }, t, night) {
             }
           }
         }
-      }, -0.3);
+      }, -0.3, { key: 'fence:' + x0 + ':' + z, cover: 'local',
+        bounds: () => boundsOf([Pc(x0, safeZ(x0, z)), Pc(x1, safeZ(x1, z))], cam.ks * 0.8) });
     }
   }
 
@@ -964,7 +973,7 @@ function collectCosmetics({ add, light }, t, night) {
         ctx.beginPath(); ctx.moveTo(c[0] - 0.9 * s, c[1]); ctx.lineTo(c[0] - 0.9 * s, c[1] - 1.5 * s); ctx.moveTo(c[0] + 0.9 * s, c[1]); ctx.lineTo(c[0] + 0.9 * s, c[1] - 1.5 * s); ctx.stroke();
         ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.moveTo(c[0] - 1.15 * s, c[1] - 1.5 * s); ctx.quadraticCurveTo(c[0], c[1] - 2.4 * s, c[0] + 1.15 * s, c[1] - 1.5 * s); ctx.closePath(); ctx.fill();
       }
-    });
+    }, 0, solid('decor:' + dc, dx, dz, 1.9, 3, dc === 'gazebo' ? 'local' : 'whole'));
   }
 
   // 4) Plaza Sculpture
@@ -998,7 +1007,7 @@ function collectCosmetics({ add, light }, t, night) {
         ctx.beginPath(); ctx.moveTo(c[0] - 0.2 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.36 * s, c[1] - 1.48 * s); ctx.moveTo(c[0] - 0.18 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.04 * s, c[1] - 1.48 * s); ctx.stroke();
         ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(c[0] - 0.36 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.arc(c[0] - 0.04 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.fill();
       }
-    });
+    }, 0, solid('statue:' + st, sx, sz, 1.1, 2.45, 'whole'));
   }
 }
 const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], conservatory: [3.6, 3.2], library: [4, 4], amphitheater: [3.8, 2.4], observatory: [3.2, 4.6], skyharbor: [2.6, 5.2], spire: [1.8, 1.6] };
@@ -1072,12 +1081,13 @@ function projectItems(t, night) {
       } else if (pj.k === 'observatory') {
         light(p[0] + m.slit[0] * k, p[1] + m.slit[1] * k, k * 1.4, PAL.lavender, night * 0.9);
       }
-    });
+    }, 0, solid('project:' + pj.k + ':' + z, x, z, 5.5, pj.k === 'spire' ? 15 : 10, 'local', pj.k === 'market' ? 'market' : 'w:' + pj.k));
   }
 }
 
 function collect(t) {
   items = [];
+  foreground = [];
   hits.length = 0;
   lights.length = 0;
   fgLights.length = 0;
@@ -1107,7 +1117,14 @@ function collect(t) {
   }
   // decor
   for (const o of decor) {
-    if (o.hide || staticLayer(o)) continue;
+    if (o.hide) continue;
+    const layer = staticLayer(o);
+    if (layer === 'fore') {
+      const [half, rise] = o.kind === 'tree' ? treeLimits(o) : [2, 2.5];
+      foreground.push({ k: depthKey(o.x, o.z), fn: (ctx) => drawDecorStatic(ctx, o),
+        occlusion: solid(o, o.x, o.z, half, rise, o.kind === 'tree' ? 'local' : 'whole') });
+    }
+    if (layer) continue;
     if (o.kind === 'tree') { treeItem(o, t); continue; }
     // the well and the stone pile follow their owners in Arrange mode: cull and depth-sort them where they really stand
     const at = o.kind === 'prop' ? (o.p === 'stones' ? siteAt('stonepile') : o.p === 'well' ? siteAt('well') : o) : o;
@@ -1133,7 +1150,7 @@ function collect(t) {
         if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'stones', tr('lbl.stones'));
         if (o.p === 'hay' || o.p === 'well') spriteHit(s, q[0], q[1], o.p === 'hay' ? 'farm' : 'info', o.p, tr(o.p === 'hay' ? 'lbl.hay' : 'lbl.well'));
       }
-    });
+    }, 0, solid(o, at.x, at.z, 2.8, 3.1, 'whole', o.p === 'well' ? 'plaza' : null));
   }
   // castle + core + per-core braziers
   const cz = coreZ();
@@ -1181,7 +1198,7 @@ function collect(t) {
     });
     castleDress(ctx, p[0], p[1], k, m, t, night, light);
     if (live.dimFlash > 0) lightSignal(p[0], cy, k * 9 * live.dimFlash, PAL.coreHot, 0.55 * live.dimFlash);
-  }, -0.5);
+  }, -0.5, solid('keep', CORE_X, cz, 7, 13, 'local', 'keep'));
   // houses
   for (const h of S.houses) {
     const hs = houseSpot(h);
@@ -1210,7 +1227,7 @@ function collect(t) {
         ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.17, cam.ks * 0.2, 0, 0, TAU); ctx.fill();
         light(x, y, cam.ks * 1.1, PAL.emberHot, Math.max(night, 0.25) * 0.58, 0.85);
       }
-    });
+    }, 0, h.lvl > 0 ? solid(h, hs.x, hs.z, 4, 6.8) : null);
   }
   // granary (RAM sacks)
   {
@@ -1222,7 +1239,7 @@ function collect(t) {
       if (isHover('granary')) hoverRing(ctx, p[0], p[1], cam.ks * 1.8, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'farm', 'granary', tr('lbl.granary'));
       // memory is read from the four silos beside it (vitals.js)
-    });
+    }, 0, solid('granary', g.x, g.z, 3.9, 4.8));
   }
   // windmill (CPU)
   {
@@ -1249,7 +1266,7 @@ function collect(t) {
       ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, cam.ks * 0.16, 0, TAU); ctx.fill();
       ctx.restore();
       for (const [lx, ly] of s.meta.lights) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.05, PAL.emberHot, night * 0.5, 0.85);
-    });
+    }, 0, solid('mill', m.x, m.z, 3.1, 7.7));
   }
   // forge (GPU)
   {
@@ -1268,7 +1285,7 @@ function collect(t) {
       light(fx, fy, cam.ks * (1.1 + g * 1.5) * (0.9 + fl * 0.15), PAL.ember, 0.34 + g * 0.26);
       const cx = p[0] + s.meta.chimney[0] * cam.ks, cy = p[1] + s.meta.chimney[1] * cam.ks;
       light(cx, cy, cam.ks * (0.5 + g * 0.9), PAL.emberHot, 0.24 + g * 0.36);
-    });
+    }, 0, solid('forge', f.x, f.z, 3.5, 4.8));
   }
   // mine (Disk)
   {
@@ -1283,7 +1300,7 @@ function collect(t) {
       const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
       ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
       lightSignal(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
-    }, -0.2);
+    }, -0.2, solid('mine', m.x, m.z, 5.1, 5.5, 'local', 'mine'));
   }
   // ore carts
   for (const c of live.carts) {
@@ -1329,7 +1346,10 @@ function collect(t) {
       ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.1, cam.ks * 0.18 * (1 + Math.sin(t * 12 + tx) * 0.2), 0, 0, TAU); ctx.fill();
       light(x, y, cam.ks * 2.2, PAL.ember, 0.3 + night * 0.6);
     }
-  }, top ? 0 : 0.5);
+  }, top ? 0 : 0.5, {
+    ...solid('gate', GATE_X, 0, top ? cam.W / cam.ks : 5.7, 7.9, 'local', 'gate'),
+    frame: () => worldBox(GATE_X, 0, 5, top ? 2.65 : 5.9),
+  });
   // tower plots + towers
   S.towers.forEach((tw, i) => {
     const tp = towerSpot(tw);
@@ -1364,7 +1384,7 @@ function collect(t) {
         if (tw.lvl >= 3) { ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ox, oy, cam.ks * 0.55, cam.ks * 0.18, Math.sin(t) * 0.3, 0, TAU); ctx.stroke(); }
         lightSignal(ox, oy, cam.ks * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
       }
-    });
+    }, 0, tw.type ? solid(tw, tp.x, tp.z, 3, 11) : null);
   });
   // rift
   const riftZ = top ? roadZ(RIFT_X) : 0;
@@ -1378,7 +1398,7 @@ function collect(t) {
     Rf.riftWeather(ctx, p[0], p[1], cam.ks, t, top);
     lightSignal(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (2.2 + power * 1.6), rc.a, 0.30 + power * 0.26, top ? 0.62 : 1.15);
     hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
-  });
+  }, 0, solid('rift', RIFT_X, riftZ, 3.55, 6.2, 'local', 'rift', 2));
   // villagers
   for (const v of live.villagers) {
     if (v === visitor || !v.visible || !onScreenX(v.x, 2)) continue;
@@ -1396,7 +1416,7 @@ function collect(t) {
       if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * cam.ks * 0.3, p[1] - cam.ks * 0.6, cam.ks * 1.8, PAL.emberHot, 0.6);
       if (v.lamp) light(p[0] + v.facing * cam.ks * 0.25, p[1] - cam.ks * 0.7, cam.ks * 1.6, PAL.emberHot, 0.45);   // a night shift keeps a lantern lit
       hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'villager', v, v.job ? crewLabel(v) : nameOf(v.ni));
-    });
+    }, 0, solid(v, v.x, v.z, 1.5, 2.4, 'whole', 'v' + v.id));
   }
   // guards
   for (const g of live.guards) {
@@ -1409,7 +1429,7 @@ function collect(t) {
       ctx.globalAlpha = 1;
       if (g.hp < g.max && g.hp > 0) hpBar(ctx, p[0], p[1] - cam.ks * 1.65, cam.ks * 0.9, g.hp / g.max, PAL.sky);
       hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'guard', g, tr('lbl.guard'));
-    });
+    }, 0, solid(g, g.x, g.z, 1.5, 2.4, 'whole', 'v' + g.id));
   }
   // enemies
   for (const e of live.enemies) {
@@ -1869,6 +1889,19 @@ export function renderFrame(ctx, dt, t) {
   items.sort((a, b) => a.k - b.k);
   const night = 1 - daylight();
   const top = cam.view === 'top';
+  const pond = { fn: (g) => drawPond(g, t, night), occlusion: {
+    key: 'pond', id: 'pond', hit: (h) => h.kind === 'spot' && h.ref === 'pond',
+    bounds: () => boundsOf(pondPts(POND.rx + 0.4, POND.rz + 0.35).map(([x, z]) => Pc(x, z, 0)), cam.ks * 0.55),
+  } };
+  const selected = focusedPaintId();
+  const occlusion = beginOcclusion([pond, ...items], selected, isFocused(), dt);
+  if (selected && occlusion.subjects.size) {
+    const points = [...occlusion.subjects].flatMap(([it, box]) => {
+      const [l, t, r, b] = it.occlusion.frame?.() || box;
+      return [[l, t], [r, b]];
+    });
+    fitFocusBounds(boundsOf(points));
+  }
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, cam.W, cam.H); ctx.clip();
   applyFocusTransform(ctx);
@@ -1892,14 +1925,18 @@ export function renderFrame(ctx, dt, t) {
   drawPastureGround(ctx);
   drawField(ctx, SITES.field1, t, S.farm?.crops?.[0] || 'wheat');
   drawField(ctx, SITES.field2, t, S.farm?.crops?.[1] || 'wheat');
-  drawPond(ctx, t, night);
+  paintOcclusionItem(ctx, pond, hits);
   drawGroundWeather(ctx);
   corruption(ctx);
   // 2) the diorama, far to near
-  for (const it of items) it.fn(ctx);
+  for (const it of items) paintOcclusionItem(ctx, it, hits);
   Life.drawAirLife(ctx, atm.t, light);
   drawSkyEventAir(ctx, atm.t);
-  drawForeground(ctx);
+  if (hasOcclusionWork() && foreground.length) {
+    foreground.sort((a, b) => a.k - b.k);
+    for (const it of foreground) paintOcclusionItem(ctx, it, hits);
+  } else drawForeground(ctx);
+  endOcclusion(hits);
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
   drawOverlook(ctx);

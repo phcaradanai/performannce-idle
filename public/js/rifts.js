@@ -1,3 +1,4 @@
+import { worldBox } from './focus-occlusion.js';
 // Rift Packs and kingdom locations.
 //  * a Rift Pack is the world the Rift opens onto: its colours, its weather and three kinds of foe
 //  * packs are unlocked with resources; summoning one attunes the Rift to it (a short ritual)
@@ -332,11 +333,14 @@ export function collectProvince({ add, light }, P, t, night) {
   if (cam.view === 'top') { add(-100, 9, (ctx) => edgeBand(ctx, loc, t, P), -1e6); add(50, 6.7, (ctx) => edgeTraffic(ctx, loc, t, P), 0); }
   const BIG = PROP_BIG;
   const top = cam.view === 'top';
-  for (const [kind, x, zSide, zTop] of list) {
+  for (const propSite of list) {
+    const [kind, x, zSide, zTop] = propSite;
     if (!top && zSide == null) continue;
     const z = top ? (zTop ?? zSide) : zSide;
     const k = (BIG[kind] || 1) * (top && z > 4.8 ? 0.84 : 1);
-    add(x, z, (ctx) => prop(ctx, kind, P(x, z, 0), cam.ks * k, t, night, light), kind === 'dock' ? -0.5 : 0);
+    const large = ['ship', 'lighthouse', 'palm', 'column', 'obelisk', 'arch', 'igloo', 'tent', 'head', 'dock'].includes(kind);
+    add(x, z, (ctx) => prop(ctx, kind, P(x, z, 0), cam.ks * k, t, night, light), kind === 'dock' ? -0.5 : 0,
+      { key: propSite, cover: large ? 'local' : 'whole', bounds: () => worldBox(x, z, (kind === 'ship' ? 3.35 : 2.8) * k, (kind === 'gull' ? 4.1 : 5.8) * k, 0.8) });
   }
 }
 function edgeBand(ctx, loc, t, P) {
