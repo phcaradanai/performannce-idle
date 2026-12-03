@@ -7,6 +7,28 @@ gets in the way of a better picture, make the picture and then update this page.
 > **The identity in one line.** A cozy storybook diorama on the edge of your screen: soft, hand-painted toys in warm,
 > living light, where even the strangest visitor looks like it was painted with the same brushes.
 
+## Primary visual reference
+
+**Lost and Found Co. by Bit Egg** is the primary external reference for CORE DEFENDER's art direction.
+Study how its illustrated places invite a second look through expressive characters, recognizable objects, and small stories
+embedded in the environment. The kingdom remains a hand-painted fantasy diorama with its own characters, places,
+composition, and artwork. [Official Steam page](https://store.steampowered.com/app/2101390/Lost_and_Found_Co/) ·
+[Bit Egg launch trailer](https://www.youtube.com/watch?v=I6fk7ZJqnp4)
+
+- **Read at a glance, reward a closer look.** Establish the scene's focal point, paths, and silhouettes at normal dock size.
+  Add a few details that explain an object's function or a resident's personality, such as a miner's lamp and ore sack,
+  a merchant's tied bundles, or a patched awning. Save finer drawing for close-ups. Give the subject calm space around it.
+- **Make details feel used.** Cluster props around the work or story they belong to. Show sturdy materials, a clear pose,
+  and a purposeful action before adding texture. Carry the kingdom's palette, world scale, lighting, and depth through
+  scenery, characters, and special events. Use the same world anchors across dock orientations.
+- **Stage rare events around the character.** Give each important visitor or event a recognizable silhouette, an expressive
+  action, and a moment to read it. A small shimmer can travel along a moving prop or catch on a costume detail.
+  Keep the face and gesture clear in daylight and at night. Let ordinary activity settle back into the scenery afterward.
+- **Compare before promoting.** Keep the current art as the default baseline and retain experiments as named, selectable
+  Visual Lab variants. Compare the same scene and event moment with camera, lighting, and timing held constant.
+  Check one ordinary scene and one event at playing size, in horizontal and vertical docks, in Normal and Watercolor.
+  Let artists choose their tools and techniques based on what those comparisons show.
+
 ## The five pillars
 
 1. **Painted, not drawn.** Forms are soft gradient volumes with a lit side and a shadow side, not flat fills with hard

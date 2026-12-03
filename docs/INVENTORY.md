@@ -192,7 +192,19 @@ The lighthouse and igloo set the standard for soft upper-left light, curved mate
 | Visitors, cameos and Easter eggs | Painted vehicle bodies, clearer glazing and wheel hubs, softer cameo contours, and a recessed pink door bring existing silhouettes and staged characters into the same style. |
 | Expeditions | The crystal sovereign uses facets, the Eclipse Warden uses rounded layered plates, and the Archon uses cloth folds under its halo. Merchant stall, mine cart and monolith use the same surface shading. |
 
-## 7. Open issues
+## 7. Art & readability pass (2026-12-03)
+
+Inspected contact sheets (`mobs`, `guests`, `villagers`, `buildings`, `props`), matched horizontal/vertical Docks (`Normal` and `Watercolor`, day/night, meadow/autumn, bottom and narrow 330 px docks), and day/night special-event focus captures.
+
+| Family | Status | Summary of updates & verification |
+| --- | --- | --- |
+| Buildings & village props (`art.js`) | **Refined** | Layered shingle lap shadows/sunlit rims, rafter tails, ridge caps, bargeboards (`tallHouseSprite`, `granarySprite`), stepped thatch ridges, faceted boulders, and volumetric 3/4 shading on everyday village props (`well`, `hay`, `crates`, `barrel`, `lamp`, `logs`, `stones`, `sign`). |
+| Villagers & miners (`art.js`, `world.js`) | **Refined** | Lowered `big` gear threshold (`H >= 9.5`) so aprons/satchels/packs read at normal play size; added trade silhouettes (`farmer`, `woodcutter`, `lamplighter`, `miner` helm + satchel), braced work posture/arcs, curved twin-point pickaxe & lantern detail, ore hod carry, and an outdoor mine pick-swing beat. |
+| Rift Pack mobs (`mobs.js`) | **Refined** | Rebuilt `jelly`, `puffer`, `scorpion`, `shroom`, `spore`, `snail`, `tinsoldier`, and `gearling` in unit scale with `shaded()`, jointed limbs, translucent caps/shells, and distinct faces (`LAB.sweep` `mobs`: `52/52`, `0` errors). Polished `boar`, `brute`, and `wyrm` volumes in `art.js`. |
+| Guests, keepsakes & special events (`guests.js`) | **Refined** | Upgraded `bard`, `mimic`, `painter`, `botanist`, `horologist`, `teaMonk`, `vinylFox`, `baker` and matching keepsakes; added 4-point star glints (`eventGlint()`) & motes that read day and night. Gave `stargazer` an unfolding dual-ring brass Celestial Orrery reveal (`FIG.stargazer = [2.6, 2.9]`), elevated airborne `e.air` guests (`bias = 1e4`), and refined `teapot` swoop headroom, gold trim, and fluttering tag (`LAB.sweep` `guests`: `22/22`, `0` errors). |
+| Cameos & rare creatures (`wonders.js`, `moments.js`) | **Refined** | Enriched `catBus`, `broomWitch`, `fireflyWhale`, and `moonRabbit` with volumetric shading and glints (`LAB.sweep` `cameos`: `26/26`, `0` errors); upgraded `drawDeer()` with `creatureWash()` and gilded, glinting antlers on the White Stag (`LAB.sweep` `creatures`: `6/6`, `0` errors). |
+
+## 8. Open issues
 
 Observed but not changed:
 

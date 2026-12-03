@@ -239,23 +239,43 @@ function windowShape(g, x, y, w, h, frame, px) {
   g.fillRect(x - w * 0.58, y - 0.01, w * 1.16, 0.07);
 }
 function shingles(g, rng, pts, col, rows) {
-  // pts: polygon of the roof plane, fill then draw scalloped rows
+  // pts: polygon of the roof plane, fill then draw layered overlapping scalloped courses
   g.save();
   g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
   g.clip();
   const ys = pts.map((p) => p[1]), xs = pts.map((p) => p[0]);
   const y0 = Math.min(...ys), y1 = Math.max(...ys), x0 = Math.min(...xs), x1 = Math.max(...xs);
   const step = (y1 - y0) / rows;
+  const lapCol = alpha(coolShade(col, 0.36, 0.28), 0.36);
+  const rimCol = alpha(tint(col, 0.38), 0.28);
   for (let r = 0; r <= rows; r++) {
     const y = y0 + r * step;
     const off = (r % 2) * 0.18;
     for (let x = x0 - 0.4 + off; x < x1 + 0.4; x += 0.36) {
       g.beginPath();
       g.arc(x, y, 0.2, 0, Math.PI);
-      g.fillStyle = alpha(rng() < 0.5 ? shade(col, 0.22) : tint(col, 0.12), 0.55);
+      g.fillStyle = alpha(rng() < 0.5 ? shade(col, 0.22) : tint(col, 0.14), 0.56);
       g.fill();
+      g.strokeStyle = lapCol; g.lineWidth = 0.028; g.stroke();
+      g.beginPath(); g.arc(x - 0.02, y - 0.01, 0.17, Math.PI * 1.05, Math.PI * 1.45);
+      g.strokeStyle = rimCol; g.lineWidth = 0.022; g.stroke();
     }
   }
+  g.restore();
+}
+function rafterTails(g, x0, x1, y, step = 0.48, col = PAL.woodDark) {
+  g.fillStyle = alpha(col, 0.72);
+  for (let x = x0; x <= x1 + 0.02; x += step) {
+    g.fillRect(x - 0.045, y, 0.09, 0.11);
+  }
+}
+function ridgeCap(g, x0, y0, x1, y1, roof, px) {
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = coolShade(roof, 0.28, 0.22); g.lineWidth = 0.13;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  g.strokeStyle = alpha(tint(roof, 0.44), 0.85); g.lineWidth = Math.max(px * 1.6, 0.055);
+  g.beginPath(); g.moveTo(x0, y0 - 0.02); g.lineTo(x1, y1 - 0.02); g.stroke();
   g.restore();
 }
 
@@ -482,17 +502,16 @@ function cottageSprite(o) {
     g.fillRect(-w / 2 - ov, y1, w + ov * 2, roofH + 0.2);
     g.restore();
     poly(g, rPts); outline(g, roof, px, 1.3);
-    // warm sunlit ridge highlight + crisp hip edge catching light
-    g.strokeStyle = alpha(tint(roof, 0.42), 0.72); g.lineWidth = px * 1.6;
+    // warm sunlit ridge cap + exposed rafter tails tucked under eave
     if (top) {
       const rMidY = y1 + roofH * 0.38;
       // back slope in cool shade seen from above
       poly(g, [[lPeakX, y1], [rPeakX, y1], [w / 2 + ov * 0.5, rMidY], [-w / 2 - ov * 0.72, rMidY]]);
       g.fillStyle = alpha(coolShade(roof, 0.32, 0.28), 0.44); g.fill();
-      g.beginPath(); g.moveTo(-w / 2 - ov * 0.72, rMidY); g.lineTo(w / 2 + ov * 0.5, rMidY);
-      g.strokeStyle = alpha(tint(roof, 0.38), 0.78); g.lineWidth = px * 1.8; g.stroke();
+      ridgeCap(g, -w / 2 - ov * 0.72, rMidY, w / 2 + ov * 0.5, rMidY, roof, px);
     } else {
-      g.beginPath(); g.moveTo(lPeakX, y1 + 0.02); g.lineTo(rPeakX, y1 + 0.02); g.stroke();
+      ridgeCap(g, lPeakX, y1 + 0.02, rPeakX, y1 + 0.02, roof, px);
+      rafterTails(g, -w / 2 - ov * 0.65, w / 2 + ov * 0.25, y0 + 0.10, 0.52);
     }
     // dark underside eave fascia line
     g.strokeStyle = alpha(coolShade(roof, 0.42, 0.3), 0.62); g.lineWidth = px * 1.7;
@@ -600,17 +619,19 @@ function tallHouseSprite(o) {
     shingles(g, rng, pts, roof, top ? 7 : 6);
     poly(g, pts); outline(g, roof, px, 1.3);
     if (!top) {
-      // warm sunlit left verge line + shaded underside eave
-      g.strokeStyle = alpha(tint(roof, 0.42), 0.65); g.lineWidth = px * 1.5;
-      g.beginPath(); g.moveTo(-uw / 2 - 0.26, ry0 + 0.05); g.lineTo(0, ry1 + 0.04); g.stroke();
+      // timber gable bargeboards + sunlit left verge + rafter tails showing roof construction
+      g.strokeStyle = PAL.woodDark; g.lineWidth = Math.max(px * 2.2, 0.09); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(-uw / 2 - 0.28, ry0 + 0.08); g.lineTo(0, ry1); g.lineTo(uw / 2 + 0.24, ry0 + 0.08); g.stroke();
+      g.strokeStyle = alpha(tint(roof, 0.46), 0.75); g.lineWidth = px * 1.5;
+      g.beginPath(); g.moveTo(-uw / 2 - 0.26, ry0 + 0.05); g.lineTo(0, ry1 + 0.03); g.stroke();
+      rafterTails(g, -uw / 2 - 0.1, uw / 2 + 0.1, ry0 + 0.09, 0.5);
       // round attic window in the gable
       g.beginPath(); g.arc(0, ry0 - roofH * 0.33, 0.2, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.5; g.stroke();
     } else {
       const rMid = ry1 + roofH * 0.42;
       poly(g, [[-uw / 2 * 0.7, ry1], [uw / 2 * 0.7, ry1], [uw / 2 + 0.2, rMid], [-uw / 2 - 0.24, rMid]]);
       g.fillStyle = alpha(coolShade(roof, 0.32, 0.28), 0.42); g.fill();
-      g.beginPath(); g.moveTo(-uw / 2 - 0.24, rMid); g.lineTo(uw / 2 + 0.2, rMid);
-      g.strokeStyle = alpha(tint(roof, 0.38), 0.75); g.lineWidth = px * 1.8; g.stroke();
+      ridgeCap(g, -uw / 2 - 0.24, rMid, uw / 2 + 0.2, rMid, roof, px);
     }
     // 3D chimney through the roof slope
     const cx = uw * 0.24, cy = top ? ry1 + roofH * 0.35 : ry0 - roofH * 0.45;
@@ -735,12 +756,25 @@ function thatchHouseSprite(o) {
     g.strokeStyle = alpha(shade(straw, 0.35), 0.4); g.lineWidth = px;
     for (let i = 0; i < 40; i++) { const x = (rng() - 0.5) * (w + 0.8), yy = y0 - rng() * roofH * 0.85; g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (x > 0 ? 0.08 : -0.08), yy + 0.3); g.stroke(); }
     g.fillStyle = alpha(PAL.moss, 0.55); for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.7, y0 - roofH * (0.55 + rng() * 0.3), 0.35, 0.13, 0, 0, TAU); g.fill(); }
-    // soft dark thatch lip underside
+    // soft dark thatch lip underside + stepped tier bands
+    for (const frac of [0.35, 0.68]) {
+      const ty = y0 - roofH * frac, tw = (w * 0.5 + 0.15) * (1 - frac * 0.22);
+      g.strokeStyle = alpha(shade(straw, 0.34), 0.36); g.lineWidth = px * 1.5;
+      g.beginPath(); g.moveTo(-tw, ty); g.quadraticCurveTo(0, ty + 0.14, tw, ty); g.stroke();
+      g.strokeStyle = alpha(tint(straw, 0.35), 0.45); g.lineWidth = px * 1.1;
+      g.beginPath(); g.moveTo(-tw * 0.9, ty - 0.03); g.quadraticCurveTo(0, ty + 0.10, tw * 0.7, ty - 0.03); g.stroke();
+    }
     g.strokeStyle = alpha(coolShade(straw, 0.42, 0.3), 0.42); g.lineWidth = 0.18;
     g.beginPath(); g.moveTo(-w / 2 - 0.35, y0 + 0.04); g.quadraticCurveTo(0, y0 + 0.28, w / 2 + 0.35 + rd * 0.75, y0 - ry * 0.5); g.stroke();
     if (!top) { g.beginPath(); g.ellipse(-0.7, y0 - 0.05, 0.75, 0.22, 0, Math.PI, 0); g.fillStyle = alpha(shade(straw, 0.35), 0.5); g.fill(); }
     g.restore();
     roofPath(); outline(g, straw, px, 1.2);
+    // cross-lashed timber ridge saddle along peak
+    g.strokeStyle = PAL.wood2; g.lineWidth = px * 1.5; g.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      const rx = i * 0.62, ryP = y0 - roofH * 0.80;
+      g.beginPath(); g.moveTo(rx - 0.14, ryP - 0.08); g.lineTo(rx + 0.14, ryP + 0.12); g.moveTo(rx + 0.14, ryP - 0.08); g.lineTo(rx - 0.14, ryP + 0.12); g.stroke();
+    }
     // 3D brick chimney at the gable end
     const cx = w / 2 - 0.55;
     poly(g, [[cx + 0.22, y0 - roofH * 0.3], [cx + 0.36, y0 - roofH * 0.3 - 0.07], [cx + 0.36, y0 - roofH * 0.85 - 0.07], [cx + 0.22, y0 - roofH * 0.85]]);
@@ -1360,8 +1394,11 @@ export function granarySprite() {
       const rMid = -wallH - roofH * 0.56;
       poly(g, [[-w / 2 - 0.1, -wallH - roofH], [w / 2 + 0.1, -wallH - roofH], [w / 2 + 0.2, rMid], [-w / 2 - 0.22, rMid]]);
       g.fillStyle = alpha(coolShade(PAL.roofMoss, 0.32, 0.28), 0.42); g.fill();
-      g.strokeStyle = alpha(tint(PAL.roofMoss, 0.38), 0.72); g.lineWidth = px * 1.6;
-      g.beginPath(); g.moveTo(-w / 2 - 0.22, rMid); g.lineTo(w / 2 + 0.2, rMid); g.stroke();
+      ridgeCap(g, -w / 2 - 0.22, rMid, w / 2 + 0.2, rMid, PAL.roofMoss, px);
+    } else {
+      g.strokeStyle = PAL.woodDark; g.lineWidth = Math.max(px * 2.1, 0.09); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(-w / 2 - 0.35, -wallH + 0.1); g.lineTo(0, -wallH - roofH); g.lineTo(w / 2 + 0.3, -wallH + 0.1); g.stroke();
+      rafterTails(g, -w / 2 - 0.1, w / 2 + 0.05, -wallH + 0.11, 0.58);
     }
     // hay loft
     rr(g, -0.35, -wallH - (top ? roofH * 0.3 : roofH * 0.45), 0.7, 0.5, 0.06); g.fillStyle = PAL.woodDark; g.fill();
@@ -1396,8 +1433,8 @@ export function forgeSprite() {
     g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofPlum, 0.22), shade(PAL.roofPlum, 0.18)); g.fill();
     shingles(g, rng, rPts, PAL.roofPlum, 3);
     poly(g, rPts); outline(g, PAL.roofPlum, px, 1.3);
-    g.strokeStyle = alpha(tint(PAL.roofPlum, 0.36), 0.65); g.lineWidth = px * 1.4;
-    g.beginPath(); g.moveTo(-w / 2 + 0.12, -wallH - roofH + 0.03); g.lineTo(w / 2 - 0.12, -wallH - roofH + 0.03); g.stroke();
+    ridgeCap(g, -w / 2 + 0.12, -wallH - roofH + 0.03, w / 2 - 0.12, -wallH - roofH + 0.03, PAL.roofPlum, px);
+    rafterTails(g, -w / 2 - 0.1, w / 2 + 0.1, -wallH + 0.06, 0.52);
     // 3D chimney stack with shaded right cheek & corbeled cap
     poly(g, [[1.15, -wallH - roofH + 0.4], [1.34, -wallH - roofH + 0.3], [1.34, -wallH - roofH - 1.18], [1.15, -wallH - roofH - 1.1]]);
     g.fillStyle = coolShade(PAL.stoneDark, 0.26, 0.28); g.fill();
@@ -1816,17 +1853,24 @@ export function rockSprite(seed, s = 1) {
   return sprite(`rock:${seed % 5}:${s}`, 1.6 * s, 1.0 * s, (g, view, px) => {
     const rng = mulberry(seed * 3 + 1);
     groundShadow(g, 0.9 * s, 0.3);
-    g.beginPath();
+    const pts = [];
     const n = 7;
     for (let i = 0; i <= n; i++) {
       const a = Math.PI + (i / n) * Math.PI;
       const r = (0.55 + rng() * 0.2) * s;
-      const x = Math.cos(a) * r * 1.2, y = Math.sin(a) * r * 0.85;
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
+      pts.push([Math.cos(a) * r * 1.2, Math.sin(a) * r * 0.85]);
     }
-    g.closePath();
-    g.fillStyle = vgrad(g, -0.8 * s, 0, tint(PAL.stone, 0.15), shade(PAL.stone2, 0.2)); g.fill(); outline(g, PAL.stone2, px);
-    g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.1 * s, -0.55 * s, 0.35 * s, 0.12 * s, 0, 0, TAU); g.fill();
+    poly(g, pts);
+    g.fillStyle = hgrad(g, -0.75 * s, 0.75 * s, tint(PAL.stone, 0.26), coolShade(PAL.stone2, 0.26, 0.24)); g.fill();
+    g.save(); poly(g, pts); g.clip();
+    // sculpted upper-left sunlit stone facet + cool lower-right bevel
+    poly(g, [[-0.6 * s, -0.15 * s], [-0.4 * s, -0.62 * s], [0.18 * s, -0.68 * s], [-0.08 * s, -0.25 * s]]);
+    g.fillStyle = alpha(tint(PAL.stone, 0.42), 0.55); g.fill();
+    poly(g, [[0.08 * s, -0.45 * s], [0.8 * s, -0.35 * s], [0.85 * s, 0.05 * s], [0.12 * s, 0.05 * s]]);
+    g.fillStyle = alpha(coolShade(PAL.stoneDark, 0.24, 0.26), 0.32); g.fill();
+    g.restore();
+    poly(g, pts); outline(g, PAL.stone2, px);
+    g.fillStyle = alpha(PAL.moss, 0.65); g.beginPath(); g.ellipse(-0.14 * s, -0.52 * s, 0.32 * s, 0.11 * s, -0.15, 0, TAU); g.fill();
     return {};
   });
 }
@@ -1952,31 +1996,96 @@ export function propSprite(kind) {
           if (fKey === 'aethelBasin' || fKey === 'clockworkFountain') { g.fillStyle = PAL.core; g.beginPath(); g.arc(0, -1.6, 0.13, 0, TAU); g.fill(); }
         }
       } else {
-        groundShadow(g, 1.0);
-        rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); g.fillStyle = PAL.stone; g.fill();
-        g.save(); rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); g.clip(); brickWall(g, rng, -0.7, 0.7, -0.6, 0, PAL.stone, 0.2); g.restore();
-        rr(g, -0.7, -0.6, 1.4, 0.6, 0.1); outline(g, PAL.stone, px);
-        g.strokeStyle = PAL.wood2; g.lineWidth = 0.09; g.beginPath(); g.moveTo(-0.55, -0.6); g.lineTo(-0.55, -1.5); g.moveTo(0.55, -0.6); g.lineTo(0.55, -1.5); g.stroke();
-        g.beginPath(); g.moveTo(-0.8, -1.45); g.lineTo(0, -1.95); g.lineTo(0.8, -1.45); g.closePath(); g.fillStyle = PAL.roofRed; g.fill(); outline(g, PAL.roofRed, px);
-        g.strokeStyle = PAL.ink; g.lineWidth = 0.03; g.beginPath(); g.moveTo(0, -1.45); g.lineTo(0, -1.0); g.stroke();
-        rr(g, -0.13, -1.0, 0.26, 0.22, 0.04); g.fillStyle = PAL.wood; g.fill();
+        // Cylindrical stone well with deep water interior, windlass drum & shingled 3/4 gable roof
+        groundShadow(g, 1.05);
+        g.beginPath(); g.moveTo(-0.72, -0.62); g.lineTo(-0.72, -0.06); g.quadraticCurveTo(0, 0.18, 0.72, -0.06); g.lineTo(0.72, -0.62); g.closePath();
+        g.fillStyle = cylGrad(g, -0.72, 0.72, PAL.stone, 0.26, 0.30); g.fill();
+        g.save(); g.clip();
+        brickWall(g, rng, -0.75, 0.75, -0.64, 0.14, PAL.stone, 0.22);
+        g.fillStyle = alpha(theme.shadeCol, 0.26);
+        g.fillRect(-0.75, -0.64, 1.5, 0.14);
+        g.restore();
+        outline(g, PAL.stone2, px);
+        // stone coping rim + deep dark water inside
+        g.beginPath(); g.ellipse(0, -0.62, 0.76, 0.19, 0, 0, TAU);
+        g.fillStyle = hgrad(g, -0.76, 0.76, tint(PAL.stone, 0.32), coolShade(PAL.stone2, 0.22, 0.22)); g.fill(); outline(g, PAL.stone2, px);
+        g.beginPath(); g.ellipse(0, -0.61, 0.56, 0.11, 0, 0, TAU); g.fillStyle = shade(PAL.waterDeep, 0.35); g.fill();
+        // chamfered timber posts + windlass roller + hanging bucket
+        for (const px0 of [-0.56, 0.56]) {
+          rr(g, px0 - 0.06, -1.52, 0.12, 0.92, 0.02);
+          g.fillStyle = hgrad(g, px0 - 0.06, px0 + 0.06, tint(PAL.wood2, 0.2), shade(PAL.woodDark, 0.18)); g.fill();
+        }
+        g.fillStyle = PAL.wood; rr(g, -0.58, -1.24, 1.16, 0.11, 0.04); g.fill();
+        g.fillStyle = PAL.wheat; g.fillRect(-0.14, -1.24, 0.28, 0.12);   // wound rope
+        g.strokeStyle = PAL.goldDark; g.lineWidth = px * 1.4;
+        g.beginPath(); g.moveTo(0.58, -1.18); g.lineTo(0.72, -1.18); g.lineTo(0.72, -1.04); g.stroke();
+        g.strokeStyle = PAL.wheat; g.lineWidth = Math.max(px, 0.032);
+        g.beginPath(); g.moveTo(0, -1.12); g.lineTo(0, -0.76); g.stroke();
+        rr(g, -0.13, -0.82, 0.26, 0.22, 0.04); g.fillStyle = cylGrad(g, -0.13, 0.13, PAL.wood, 0.25, 0.25); g.fill();
+        g.strokeStyle = PAL.stoneDark; g.lineWidth = px; g.beginPath(); g.moveTo(-0.13, -0.74); g.lineTo(0.13, -0.74); g.stroke();
+        // 3/4 shingled gable roof
+        poly(g, [[0, -2.02], [0.82, -1.46], [0.98, -1.56], [0.18, -2.08]]);
+        g.fillStyle = coolShade(PAL.roofRed, 0.30, 0.28); g.fill(); outline(g, coolShade(PAL.roofRed, 0.34, 0.25), px);
+        const wPts = [[-0.86, -1.46], [0.82, -1.46], [0, -2.02]];
+        poly(g, wPts); g.fillStyle = vgrad(g, -2.02, -1.46, tint(PAL.roofRed, 0.24), shade(PAL.roofRed, 0.16)); g.fill();
+        shingles(g, rng, wPts, PAL.roofRed, 3);
+        poly(g, wPts); outline(g, PAL.roofRed, px);
+        ridgeCap(g, 0, -2.02, 0.18, -2.08, PAL.roofRed, px);
       }
     } else if (kind === 'hay') {
-      groundShadow(g, 0.9);
-      g.beginPath(); g.moveTo(-0.8, 0); g.quadraticCurveTo(-0.85, -1.2, 0, -1.3); g.quadraticCurveTo(0.85, -1.2, 0.8, 0); g.closePath();
-      g.fillStyle = vgrad(g, -1.3, 0, tint(PAL.mustard, 0.25), shade(PAL.mustard, 0.15)); g.fill(); outline(g, PAL.mustard, px);
-      g.strokeStyle = alpha(shade(PAL.mustard, 0.3), 0.6); g.lineWidth = px;
-      for (let i = 0; i < 12; i++) { const x = (rng() - 0.5) * 1.3; g.beginPath(); g.moveTo(x, -rng() * 1.1); g.lineTo(x + 0.1, -rng() * 0.3); g.stroke(); }
+      groundShadow(g, 0.95);
+      const hay = () => {
+        g.beginPath(); g.moveTo(-0.82, 0); g.quadraticCurveTo(-0.86, -1.22, -0.02, -1.32); g.quadraticCurveTo(0.86, -1.22, 0.82, 0); g.quadraticCurveTo(0, 0.12, -0.82, 0); g.closePath();
+      };
+      hay();
+      const hg = g.createRadialGradient(-0.28, -0.92, 0.06, 0, -0.58, 1.05);
+      hg.addColorStop(0, tint(PAL.mustard, 0.44)); hg.addColorStop(0.55, PAL.mustard); hg.addColorStop(1, coolShade(PAL.mustard, 0.28, 0.22));
+      g.fillStyle = hg; g.fill();
+      g.save(); hay(); g.clip();
+      g.strokeStyle = alpha(shade(PAL.mustard, 0.34), 0.55); g.lineWidth = px * 1.1;
+      for (let i = 0; i < 16; i++) { const x = (rng() - 0.5) * 1.35, y = -0.12 - rng() * 0.95; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (x > 0 ? 0.12 : -0.1), y + 0.24); g.stroke(); }
+      g.fillStyle = alpha(PAL.cream, 0.38); g.beginPath(); g.ellipse(-0.28, -0.94, 0.34, 0.18, -0.3, 0, TAU); g.fill();
+      g.restore();
+      hay(); outline(g, PAL.mustard, px);
+      // leaning wooden pitchfork
+      g.strokeStyle = PAL.wood2; g.lineWidth = 0.065; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(0.36, 0.02); g.lineTo(0.76, -1.42); g.stroke();
+      g.strokeStyle = PAL.stoneDark; g.lineWidth = px * 1.2;
+      g.beginPath(); g.moveTo(0.28, -0.22); g.lineTo(0.44, -0.22); g.moveTo(0.29, -0.22); g.lineTo(0.24, -0.02); g.moveTo(0.43, -0.22); g.lineTo(0.39, -0.02); g.stroke();
     } else if (kind === 'crates') {
-      groundShadow(g, 0.9);
-      for (const [x, y, s] of [[-0.35, 0, 0.6], [0.32, 0, 0.55], [-0.05, -0.6, 0.5]]) {
-        rr(g, x - s / 2, y - s, s, s, 0.04); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
-        g.strokeStyle = PAL.wood2; g.lineWidth = 0.04; g.beginPath(); g.moveTo(x - s / 2, y - s); g.lineTo(x + s / 2, y); g.stroke();
+      groundShadow(g, 0.95);
+      for (const [x, y, s] of [[-0.36, 0, 0.62], [0.30, 0, 0.56], [-0.04, -0.58, 0.50]]) {
+        const d = s * 0.26, dy = s * 0.14;
+        // 3/4 shaded right side + lit top edge + sunlit front planks
+        poly(g, [[x + s / 2, y], [x + s / 2 + d, y - dy], [x + s / 2 + d, y - s - dy], [x + s / 2, y - s]]);
+        g.fillStyle = coolShade(PAL.wood, 0.30, 0.26); g.fill(); outline(g, PAL.woodDark, px);
+        poly(g, [[x - s / 2, y - s], [x + s / 2, y - s], [x + s / 2 + d, y - s - dy], [x - s / 2 + d, y - s - dy]]);
+        g.fillStyle = tint(PAL.wood, 0.30); g.fill(); outline(g, PAL.woodDark, px);
+        rr(g, x - s / 2, y - s, s, s, 0.03);
+        g.fillStyle = vgrad(g, y - s, y, tint(PAL.wood, 0.18), shade(PAL.wood, 0.12)); g.fill(); outline(g, PAL.woodDark, px);
+        g.strokeStyle = alpha(PAL.woodDark, 0.55); g.lineWidth = px;
+        g.beginPath(); g.moveTo(x - s / 2, y - s * 0.5); g.lineTo(x + s / 2, y - s * 0.5); g.stroke();
+        g.strokeStyle = tint(PAL.wood2, 0.12); g.lineWidth = 0.055;
+        g.beginPath(); g.moveTo(x - s * 0.42, y - s * 0.92); g.lineTo(x + s * 0.42, y - s * 0.08); g.stroke();
       }
     } else if (kind === 'barrel') {
-      groundShadow(g, 0.5);
-      rr(g, -0.3, -0.8, 0.6, 0.8, 0.2); g.fillStyle = hgrad(g, -0.3, 0.3, tint(PAL.wood, 0.25), shade(PAL.wood, 0.2)); g.fill(); outline(g, PAL.wood, px);
-      g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.3, -0.2); g.lineTo(0.3, -0.2); g.moveTo(-0.3, -0.6); g.lineTo(0.3, -0.6); g.stroke();
+      groundShadow(g, 0.56);
+      rr(g, -0.32, -0.82, 0.64, 0.82, 0.21);
+      g.fillStyle = cylGrad(g, -0.32, 0.32, PAL.wood, 0.28, 0.28); g.fill();
+      g.save(); rr(g, -0.32, -0.82, 0.64, 0.82, 0.21); g.clip();
+      g.strokeStyle = alpha(PAL.woodDark, 0.45); g.lineWidth = px;
+      for (const sx of [-0.14, 0.0, 0.14]) { g.beginPath(); g.moveTo(sx, -0.82); g.lineTo(sx, 0); g.stroke(); }
+      g.restore();
+      rr(g, -0.32, -0.82, 0.64, 0.82, 0.21); outline(g, PAL.woodDark, px);
+      // recessed barrel head
+      g.beginPath(); g.ellipse(0, -0.76, 0.23, 0.06, 0, 0, TAU); g.fillStyle = shade(PAL.woodDark, 0.25); g.fill();
+      // iron hoops with upper-left specular glint
+      for (const hy of [-0.20, -0.60]) {
+        g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.055;
+        g.beginPath(); g.moveTo(-0.31, hy); g.quadraticCurveTo(0, hy + 0.04, 0.31, hy); g.stroke();
+        g.strokeStyle = alpha(PAL.cream, 0.55); g.lineWidth = px;
+        g.beginPath(); g.moveTo(-0.24, hy - 0.01); g.lineTo(-0.08, hy + 0.01); g.stroke();
+      }
     } else if (kind === 'lamp') {
       groundShadow(g, 0.34, 0.39);
       if (fKey === 'paperGlobe') {
@@ -2001,20 +2110,38 @@ export function propSprite(kind) {
         g.strokeStyle = PAL.gold; g.lineWidth = 0.07; g.beginPath(); g.arc(0.22, -2.02, 0.24, Math.PI * 0.8, Math.PI * 1.9); g.stroke();
         g.fillStyle = hgrad(g, 0.3, 0.58, tint(PAL.glassLit, 0.63), PAL.gold); g.beginPath(); g.arc(0.44, -1.92, 0.14, 0, TAU); g.fill(); outline(g, PAL.goldDark, px);
       } else {
-        g.strokeStyle = PAL.woodDark; g.lineWidth = 0.09; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.9); g.lineTo(0.35, -1.9); g.stroke();
-        rr(g, 0.22, -1.85, 0.26, 0.34, 0.06); g.fillStyle = vgrad(g, -1.85, -1.51, tint(PAL.emberHot, 0.46), PAL.ember); g.fill(); outline(g, PAL.wood2, px);
+        // wrought-iron streetlamp with plinth base, scrolled bracket, cap finial & glass glint
+        rr(g, -0.11, -0.22, 0.22, 0.22, 0.04); g.fillStyle = PAL.stoneDark; g.fill();
+        g.strokeStyle = PAL.woodDark; g.lineWidth = 0.085; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(0, -0.18); g.lineTo(0, -1.96); g.quadraticCurveTo(0.18, -2.14, 0.36, -1.94); g.stroke();
+        poly(g, [[0.18, -1.86], [0.54, -1.86], [0.48, -1.52], [0.24, -1.52]]);
+        g.fillStyle = vgrad(g, -1.86, -1.52, tint(PAL.emberHot, 0.52), PAL.ember); g.fill(); outline(g, PAL.woodDark, px);
+        poly(g, [[0.14, -1.86], [0.36, -2.04], [0.58, -1.86]]); g.fillStyle = PAL.stoneDark; g.fill();
+        g.fillStyle = alpha('#fff8ea', 0.72); g.fillRect(0.27, -1.80, 0.06, 0.20);
       }
     } else if (kind === 'logs') {
-      groundShadow(g, 1.0);
-      for (const [x, y] of [[-0.35, -0.2], [0.05, -0.2], [0.45, -0.2], [-0.15, -0.55], [0.25, -0.55]]) {
-        g.beginPath(); g.arc(x, y, 0.2, 0, TAU); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
-        g.beginPath(); g.arc(x, y, 0.1, 0, TAU); g.fillStyle = PAL.road; g.fill();
+      groundShadow(g, 1.05);
+      for (const [x, y] of [[-0.42, -0.20], [-0.02, -0.20], [0.38, -0.20], [-0.22, -0.54], [0.18, -0.54]]) {
+        const dx = 0.24, dy = -0.14;
+        // receding barked cylinder body
+        g.fillStyle = vgrad(g, y - 0.26, y + 0.14, tint(PAL.wood, 0.14), coolShade(PAL.woodDark, 0.26, 0.24));
+        poly(g, [[x, y - 0.20], [x + dx, y - 0.20 + dy], [x + dx, y + 0.20 + dy], [x, y + 0.20]]); g.fill();
+        g.beginPath(); g.arc(x + dx, y + dy, 0.20, -Math.PI / 2, Math.PI / 2); g.fill();
+        // sawn end-grain face with heartwood ring
+        g.beginPath(); g.arc(x, y, 0.20, 0, TAU); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.woodDark, px);
+        g.beginPath(); g.arc(x, y, 0.135, 0, TAU); g.fillStyle = PAL.road; g.fill();
+        g.strokeStyle = alpha(PAL.wood2, 0.55); g.lineWidth = px; g.beginPath(); g.arc(x, y, 0.075, 0, TAU); g.stroke();
       }
     } else if (kind === 'stones') {
       groundShadow(g, 1.0);
-      for (const [x, y, r] of [[-0.35, -0.18, 0.25], [0.2, -0.16, 0.22], [-0.05, -0.45, 0.22], [0.45, -0.38, 0.16]]) {
-        g.beginPath(); g.ellipse(x, y, r * 1.2, r, 0, 0, TAU); g.fillStyle = vgrad(g, y - r, y + r, tint(PAL.stone, 0.2), PAL.stone2); g.fill(); outline(g, PAL.stone2, px);
+      for (const [x, y, r] of [[-0.36, -0.18, 0.26], [0.22, -0.16, 0.23], [-0.06, -0.46, 0.23], [0.46, -0.36, 0.17]]) {
+        const pts = [[x - r * 1.15, y + r * 0.45], [x - r * 0.95, y - r * 0.65], [x - r * 0.15, y - r * 0.95], [x + r * 1.0, y - r * 0.55], [x + r * 1.15, y + r * 0.55], [x + r * 0.1, y + r * 0.72]];
+        poly(g, pts); g.fillStyle = hgrad(g, x - r, x + r, tint(PAL.stone, 0.25), coolShade(PAL.stone2, 0.28, 0.24)); g.fill();
+        poly(g, [[x - r * 0.95, y - r * 0.65], [x - r * 0.15, y - r * 0.95], [x + r * 0.85, y - r * 0.55], [x - r * 0.05, y - r * 0.25]]);
+        g.fillStyle = alpha(tint(PAL.stone, 0.42), 0.55); g.fill();
+        poly(g, pts); outline(g, PAL.stone2, px);
       }
+      g.fillStyle = alpha(PAL.moss, 0.65); g.beginPath(); g.ellipse(-0.32, -0.36, 0.16, 0.06, -0.2, 0, TAU); g.fill();
     } else if (kind === 'ruin') {
       groundShadow(g, 1.2);
       g.beginPath(); g.moveTo(-0.8, 0); g.lineTo(-0.8, -2.0); g.lineTo(-0.5, -2.2); g.lineTo(-0.3, -1.7); g.lineTo(0.1, -1.9); g.lineTo(0.3, -1.1); g.lineTo(0.8, -0.9); g.lineTo(0.8, 0); g.closePath();
@@ -2022,9 +2149,12 @@ export function propSprite(kind) {
       g.save(); g.clip(); brickWall(g, rng, -0.8, 0.8, -2.2, 0, mixHex(PAL.stone, PAL.lavender, 0.2), 0.3); g.restore();
       g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.4, -1.8, 0.4, 0.15, 0.3, 0, TAU); g.fill();
     } else if (kind === 'sign') {
-      g.strokeStyle = PAL.wood2; g.lineWidth = 0.1; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.3); g.stroke();
-      rr(g, -0.5, -1.35, 1.0, 0.36, 0.05); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
-      g.fillStyle = PAL.cream; g.fillRect(-0.32, -1.2, 0.64, 0.05);
+      groundShadow(g, 0.45);
+      rr(g, -0.07, -1.38, 0.14, 1.38, 0.03); g.fillStyle = hgrad(g, -0.07, 0.07, tint(PAL.wood2, 0.18), shade(PAL.woodDark, 0.15)); g.fill();
+      poly(g, [[-0.54, -1.36], [0.42, -1.36], [0.60, -1.18], [0.42, -1.00], [-0.54, -1.00]]);
+      g.fillStyle = vgrad(g, -1.36, -1.00, tint(PAL.wood, 0.26), shade(PAL.wood, 0.12)); g.fill(); outline(g, PAL.woodDark, px);
+      g.fillStyle = PAL.stoneDark; g.fillRect(-0.08, -1.36, 0.16, 0.36);
+      g.fillStyle = PAL.cream; g.fillRect(-0.40, -1.24, 0.56, 0.045); g.fillRect(-0.40, -1.13, 0.42, 0.04);
     }
     return {};
   });
@@ -2159,7 +2289,10 @@ const GEAR = {
   arcanist: { shape: 'robe', chain: 1 },
   ranger: { shape: 'coat', pack: 1, scarf: 1 },
   pirate: { shape: 'coat', cape: 'jaunty' },
-  miner: { shape: 'apron', apron: 'leather' },
+  miner: { shape: 'apron', apron: 'leather', satchel: 1 },
+  farmer: { shape: 'coat', satchel: 1 },
+  woodcutter: { shape: 'coat', apron: 'leather' },
+  lamplighter: { shape: 'coat', scarf: 1 },
   astronomer: { shape: 'robe', scroll: 1 },
   caravan: { shape: 'coat', scarf: 1 },
   shrinekeeper: { shape: 'robe', tabard: 'gold' },
@@ -2257,25 +2390,42 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   const f = p.facing || 1;
   const H = (p.h || 1) * s;
   const wf = p._wf * (p.role === 'child' ? 1.08 : 1);
-  const big = H > 14, fine = H > 22;
+  const big = H >= 9.5, fine = H > 21;
+  const braced = p.action === 'pick' || p.action === 'chop' || p.action === 'hammer';
   ctx.save();
   ctx.translate(sx, sy);
   const overhead = (p.top ?? (cam.view === 'top' && p.role !== 'hero')) && !p.sit;
   if (!p.noShadow) {
     ctx.fillStyle = alpha(theme.shadeCol, 0.20);
-    ctx.beginPath(); ctx.ellipse(0, 0, 0.38 * H, (overhead ? 0.155 : 0.10) * H, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 0, (braced ? 0.44 : 0.38) * H, (overhead ? 0.155 : 0.10) * H, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = alpha(theme.shadeCol, 0.16);
     ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, (overhead ? 0.09 : 0.055) * H, 0, 0, TAU); ctx.fill();
   }
   if (p.station && !p.moving && H > 9) drawStation(ctx, p, H, f);
   ctx.translate(0, -bob * H);
-  if (p.moving) ctx.rotate(isBack ? walk * 0.025 : f * 0.05 + walk * 0.03);   // lean into the stride
+  // distinctive working posture by trade/action so miner, farmer, woodcutter, and smith read from silhouette
+  const act = p.action ? Math.sin(p.actT * 9) : 0;
+  let postureTilt = 0;
+  if (p.action === 'pick') postureTilt = f * (0.14 + Math.max(0, act) * 0.11);
+  else if (p.action === 'hoe') postureTilt = f * 0.16;
+  else if (p.action === 'chop') postureTilt = f * (0.04 + act * 0.10);
+  else if (p.action === 'hammer') postureTilt = f * (0.08 + Math.max(0, act) * 0.09);
+  else if (p.role === 'miner' && (p.carry || p.moving)) postureTilt = f * 0.09;
+  if (p.moving) ctx.rotate(isBack ? walk * 0.025 : f * 0.05 + walk * 0.03 + postureTilt);   // lean into the stride
+  else if (postureTilt) ctx.rotate(postureTilt);
   if (fx.lean) ctx.rotate(fx.lean * (p.moving ? 1 : 0.7) + Math.sin(t * 5 + seed) * fx.lean * 0.18);   // a gale pushes everyone the same way, with a little stagger
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const lw = Math.max(1.3, 0.14 * H);
-  const act = p.action ? Math.sin(p.actT * 9) : 0;
   const wave = p.greeting ?? (idle && p.role === 'townsfolk' ? Math.max(0, Math.sin(t * 0.37 + seed * 2.3) - 0.93) * 14 : 0);
-  const armA = p.sit ? 0.08 + Math.sin(t * 1.5 + seed) * 0.03 : p.action ? -1.2 + act * 1.0 : (p.moving ? walk * 0.5 : 0.15 - wave * (2.4 + Math.sin(t * 14) * 0.35));
+  const armA = p.sit ? 0.08 + Math.sin(t * 1.5 + seed) * 0.03
+    : p.action === 'pick' ? -1.65 + act * 1.25
+    : p.action === 'chop' ? -1.45 + act * 1.15
+    : p.action === 'hammer' ? -1.55 + act * 1.2
+    : p.action === 'hoe' ? -0.58 + act * 0.55
+    : p.action ? -1.2 + act * 1.0
+    : p.moving ? walk * 0.5
+    : p.role === 'miner' ? -0.32
+    : 0.15 - wave * (2.4 + Math.sin(t * 14) * 0.35);
   const drawArm = (ax, ay, aRot, flip = f) => {
     ctx.save();
     ctx.translate(ax, ay);
@@ -2309,11 +2459,11 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.ellipse(f * 0.28 * H, -0.03 * H, bw, bh, 0, 0, TAU);
     ctx.fill();
   } else {
-    const step = isBack ? walk * 0.06 * H : walk * 0.12 * H;
-    const lx = (isBack ? -0.11 : -0.08) * H, rx = (isBack ? 0.11 : 0.08) * H;
+    const spread = braced ? 0.15 * H : isBack ? walk * 0.06 * H : walk * 0.12 * H;
+    const lx = (isBack ? -0.11 : braced ? -0.13 : -0.08) * H, rx = (isBack ? 0.11 : braced ? 0.13 : 0.08) * H;
     if (shape !== 'robe') {
       ctx.lineWidth = lw;
-      for (const [hip, stride, far] of [[lx, step, true], [rx, -step, false]]) {
+      for (const [hip, stride, far] of [[lx, braced ? -0.04 * H : spread, true], [rx, braced ? 0.06 * H : -spread, false]]) {
         const lift = (isBack ? Math.max(0, far ? walk : -walk) * 0.05 : 0) + (overhead && far ? 0.055 : 0);
         ctx.strokeStyle = far ? shade(p._leg, 0.16) : p._leg;
         ctx.beginPath();
@@ -2324,9 +2474,11 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     }
     ctx.fillStyle = p._boot;
     const bxOff = isBack ? 0 : f * 0.03 * H;
+    const sL = isBack ? 0 : (braced ? -0.04 * H : spread);
+    const sR = isBack ? 0 : (braced ? 0.06 * H : -spread);
     ctx.beginPath();
-    ctx.ellipse(lx + (isBack ? 0 : step) + bxOff, -(overhead ? 0.085 : 0.03) * H - (isBack ? Math.max(0, walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
-    ctx.ellipse(rx - (isBack ? 0 : step) + bxOff, -0.03 * H - (isBack ? Math.max(0, -walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
+    ctx.ellipse(lx + sL + bxOff, -(overhead ? 0.085 : 0.03) * H - (isBack ? Math.max(0, walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
+    ctx.ellipse(rx + sR + bxOff, -0.03 * H - (isBack ? Math.max(0, -walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
     ctx.fill();
   }
   // things carried or worn at the back (drawn behind torso in side view; drawn on top of torso in rear view)
@@ -2352,6 +2504,14 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     ctx.fillStyle = PAL.plaster2; ctx.beginPath(); ctx.ellipse(-f * 0.2 * H, -0.82 * H, 0.2 * H, 0.25 * H, 0.3 * f, 0, TAU); ctx.fill();
     ctx.strokeStyle = alpha(PAL.stone2, 0.8); ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = p._leather; ctx.fillRect(-f * 0.2 * H - 0.07 * H, -1.04 * H, 0.14 * H, 0.05 * H);   // the tied neck
+  } else if (p.carry === 'ore') {
+    // miner's wooden ore hod overflowing with glinting mineral chunks
+    ctx.save(); ctx.translate(-f * 0.24 * H, -0.84 * H); ctx.rotate(0.22 * f);
+    ctx.fillStyle = PAL.wood2; ctx.beginPath(); ctx.roundRect(-0.15 * H, -0.18 * H, 0.30 * H, 0.32 * H, 0.05 * H); ctx.fill();
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.arc(-0.05 * H, -0.20 * H, 0.085 * H, 0, TAU); ctx.arc(0.06 * H, -0.19 * H, 0.075 * H, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(0.0 * H, -0.26 * H, 0.055 * H, 0, TAU); ctx.fill();
+    ctx.restore();
   }
   // body (breathes a little while idle)
   const br = idle ? 1 + Math.sin(t * 2.1 + seed) * 0.025 : 1;
@@ -2637,10 +2797,16 @@ function drawStation(ctx, p, H, f) {
     ctx.fillStyle = PAL.plaster2; ctx.beginPath(); ctx.arc(0, -1.0 * H, 0.1 * H, 0, TAU); ctx.fill();
     ctx.fillStyle = PAL.wheat; ctx.fillRect(-0.12 * H, -0.7 * H, 0.24 * H, 0.3 * H);
   } else if (k === 'anvil') {
-    ctx.fillStyle = PAL.wood2; ctx.fillRect(-0.12 * H, -0.22 * H, 0.24 * H, 0.22 * H);
-    ctx.fillStyle = PAL.stoneDark; ctx.beginPath(); ctx.moveTo(-0.2 * H, -0.22 * H); ctx.lineTo(0.2 * H, -0.22 * H); ctx.lineTo(0.14 * H, -0.34 * H); ctx.lineTo(-0.14 * H, -0.34 * H); ctx.closePath(); ctx.fill();
+    // oak block stump + horned forged iron anvil + glowing heated bar
+    ctx.fillStyle = PAL.wood2; ctx.fillRect(-0.13 * H, -0.24 * H, 0.26 * H, 0.24 * H);
+    ctx.fillStyle = shade(PAL.woodDark, 0.2); ctx.fillRect(0.02 * H, -0.24 * H, 0.11 * H, 0.24 * H);
+    ctx.fillStyle = PAL.stoneDark;
+    ctx.beginPath(); ctx.moveTo(-0.22 * H, -0.34 * H); ctx.lineTo(0.24 * H, -0.34 * H); ctx.lineTo(0.16 * H, -0.22 * H); ctx.lineTo(-0.14 * H, -0.22 * H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, 0.4); ctx.fillRect(-0.14 * H, -0.35 * H, 0.28 * H, 0.03 * H);
+    ctx.fillStyle = PAL.emberHot; ctx.fillRect(-0.08 * H, -0.38 * H, 0.14 * H, 0.035 * H);
   } else if (k === 'crate') {
     ctx.fillStyle = PAL.wood; ctx.fillRect(-0.14 * H, -0.26 * H, 0.28 * H, 0.26 * H);
+    ctx.fillStyle = shade(PAL.wood, 0.25); ctx.fillRect(0.02 * H, -0.26 * H, 0.12 * H, 0.26 * H);
     ctx.fillStyle = PAL.wood2; ctx.fillRect(-0.1 * H, -0.48 * H, 0.2 * H, 0.22 * H);
     ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; ctx.strokeRect(-0.14 * H, -0.26 * H, 0.28 * H, 0.26 * H);
   }
@@ -2650,23 +2816,41 @@ function drawTool(ctx, tool, H) {
   if (!tool) return;
   ctx.lineWidth = Math.max(1, 0.06 * H);
   if (tool === 'axe' || tool === 'pick' || tool === 'hoe' || tool === 'hammer') {
-    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, 0.28 * H); ctx.lineTo(0, 0.75 * H); ctx.stroke();
+    ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, 0.24 * H); ctx.lineTo(0, 0.78 * H); ctx.stroke();
     ctx.fillStyle = PAL.stoneDark;
     ctx.beginPath();
-    if (tool === 'axe') { ctx.moveTo(0, 0.62 * H); ctx.quadraticCurveTo(0.22 * H, 0.66 * H, 0.2 * H, 0.82 * H); ctx.lineTo(0, 0.75 * H); }
-    else if (tool === 'pick') { ctx.moveTo(-0.22 * H, 0.66 * H); ctx.quadraticCurveTo(0, 0.82 * H, 0.22 * H, 0.66 * H); ctx.lineTo(0, 0.76 * H); }
-    else if (tool === 'hammer') { ctx.rect(-0.1 * H, 0.66 * H, 0.2 * H, 0.12 * H); }
-    else { ctx.moveTo(0, 0.75 * H); ctx.lineTo(0.18 * H, 0.75 * H); ctx.lineTo(0.18 * H, 0.82 * H); }
+    if (tool === 'axe') {
+      ctx.moveTo(0, 0.56 * H); ctx.quadraticCurveTo(0.24 * H, 0.60 * H, 0.22 * H, 0.84 * H); ctx.lineTo(0, 0.74 * H);
+    } else if (tool === 'pick') {
+      // curved twin-pointed pickaxe silhouette (sharp spike + mattock blade)
+      ctx.moveTo(-0.26 * H, 0.62 * H); ctx.quadraticCurveTo(0, 0.85 * H, 0.26 * H, 0.62 * H);
+      ctx.lineTo(0.21 * H, 0.72 * H); ctx.quadraticCurveTo(0, 0.79 * H, -0.21 * H, 0.70 * H);
+    } else if (tool === 'hammer') {
+      ctx.rect(-0.11 * H, 0.64 * H, 0.22 * H, 0.14 * H);
+    } else {
+      ctx.moveTo(0, 0.73 * H); ctx.lineTo(0.20 * H, 0.73 * H); ctx.lineTo(0.20 * H, 0.83 * H); ctx.lineTo(0, 0.78 * H);
+    }
     ctx.closePath(); ctx.fill();
+    // crisp pale sunlit metal bevel so tools read at 10-14 px/unit
+    ctx.strokeStyle = alpha(PAL.cream, 0.65); ctx.lineWidth = Math.max(0.8, 0.025 * H);
+    ctx.beginPath();
+    if (tool === 'axe') { ctx.moveTo(0.18 * H, 0.64 * H); ctx.lineTo(0.21 * H, 0.82 * H); }
+    else if (tool === 'pick') { ctx.moveTo(-0.22 * H, 0.64 * H); ctx.quadraticCurveTo(0, 0.80 * H, 0.22 * H, 0.64 * H); }
+    else if (tool === 'hammer') { ctx.moveTo(-0.10 * H, 0.65 * H); ctx.lineTo(0.10 * H, 0.65 * H); }
+    else { ctx.moveTo(0.02 * H, 0.74 * H); ctx.lineTo(0.19 * H, 0.74 * H); }
+    ctx.stroke();
   } else if (tool === 'spear') {
     ctx.strokeStyle = PAL.wood2; ctx.beginPath(); ctx.moveTo(0, -0.4 * H); ctx.lineTo(0, 0.6 * H); ctx.stroke();
-    ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(-0.05 * H, -0.4 * H); ctx.lineTo(0, -0.62 * H); ctx.lineTo(0.05 * H, -0.4 * H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(-0.055 * H, -0.38 * H); ctx.lineTo(0, -0.64 * H); ctx.lineTo(0.055 * H, -0.38 * H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = alpha(PAL.cream, 0.65); ctx.beginPath(); ctx.moveTo(-0.04 * H, -0.40 * H); ctx.lineTo(0, -0.62 * H); ctx.lineTo(0, -0.40 * H); ctx.closePath(); ctx.fill();
   } else if (tool === 'sword') {
     ctx.strokeStyle = PAL.stone; ctx.lineWidth = Math.max(1.2, 0.07 * H); ctx.beginPath(); ctx.moveTo(0, 0.3 * H); ctx.lineTo(0, 0.8 * H); ctx.stroke();
     ctx.strokeStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(-0.08 * H, 0.32 * H); ctx.lineTo(0.08 * H, 0.32 * H); ctx.stroke();
   } else if (tool === 'lantern') {
     ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, 0.28 * H); ctx.lineTo(0, 0.36 * H); ctx.stroke();
-    ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.roundRect(-0.06 * H, 0.36 * H, 0.12 * H, 0.15 * H, 0.03 * H); ctx.fill();
+    ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.roundRect(-0.065 * H, 0.36 * H, 0.13 * H, 0.16 * H, 0.03 * H); ctx.fill();
+    ctx.fillStyle = PAL.stoneDark; ctx.fillRect(-0.075 * H, 0.34 * H, 0.15 * H, 0.035 * H); ctx.fillRect(-0.075 * H, 0.50 * H, 0.15 * H, 0.03 * H);
+    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(0, 0.43 * H, Math.max(0.8, 0.03 * H), 0, TAU); ctx.fill();
   } else if (tool === 'staff') {
     ctx.strokeStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(0, -0.3 * H); ctx.lineTo(0, 0.7 * H); ctx.stroke();
     ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(0, -0.35 * H, 0.07 * H, 0, TAU); ctx.fill();
@@ -2740,9 +2924,11 @@ function drawHat(ctx, p, H, hy, f) {
     ctx.beginPath(); ctx.ellipse(hb * r * 0.15, hy - r * 0.8, r * 1.15, r * 0.42, -0.2 * hb, 0, TAU); ctx.fill();
   }
   if (p.hat === 'straw') {
-    ctx.fillStyle = PAL.mustard; ctx.beginPath(); ctx.ellipse(0, hy - r * 0.6, r * 1.7, r * 0.35, 0, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(0, hy - r * 0.9, r * 0.8, r * 0.5, 0, Math.PI, 0); ctx.fill();
-    if (isBack) { ctx.fillStyle = shade(PAL.mustard, 0.2); ctx.fillRect(-r * 0.78, hy - r * 0.78, r * 1.56, r * 0.16); }
+    ctx.fillStyle = shade(PAL.mustard, 0.14); ctx.beginPath(); ctx.ellipse(0, hy - r * 0.56, r * 1.72, r * 0.36, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = PAL.mustard; ctx.beginPath(); ctx.ellipse(0, hy - r * 0.60, r * 1.66, r * 0.32, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, hy - r * 0.88, r * 0.82, r * 0.52, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = p.role === 'farmer' ? PAL.coral : shade(PAL.mustard, 0.24);
+    ctx.fillRect(-r * 0.78, hy - r * 0.78, r * 1.56, r * 0.16);
   } else if (p.hat === 'hood') {
     ctx.fillStyle = p._hood;
     if (isBack) {
@@ -2803,10 +2989,15 @@ function drawHat(ctx, p, H, hy, f) {
     ctx.strokeStyle = alpha(shade(pc(p.capc || 'cream'), 0.45), 0.8); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, hy - r * 0.55, r * 0.8, Math.PI * 1.1, Math.PI * 1.9); ctx.moveTo(-r * 1.0, hy - r * 0.35); ctx.quadraticCurveTo(0, hy - r * 0.7, r * 1.0, hy - r * 0.3); ctx.stroke();
     if (!isBack) { ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(f * r * 0.35, hy - r * 0.9, r * 0.2, 0, TAU); ctx.fill(); }
   } else if (p.hat === 'minerHelm') {
-    ctx.fillStyle = PAL.mustard; ctx.beginPath(); ctx.arc(0, hy - r * 0.2, r * 1.12, Math.PI, 0); ctx.fill(); ctx.fillRect(-r * 1.25, hy - r * 0.3, r * 2.5, r * 0.2);
+    // volumetric quarry helmet with brim, brass lamp housing & warm cream lens
+    const hc = mixHex(PAL.mustard, PAL.goldDark, 0.28);
+    ctx.fillStyle = hgrad(ctx, -r * 1.15, r * 1.15, tint(hc, 0.34), shade(hc, 0.24));
+    ctx.beginPath(); ctx.arc(0, hy - r * 0.18, r * 1.16, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = shade(hc, 0.18); ctx.fillRect(-r * 1.28, hy - r * 0.28, r * 2.56, r * 0.20);
     if (!isBack) {
-      ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(f * r * 0.6, hy - r * 0.75, r * 0.3, 0, TAU); ctx.fill();   // the lamp
-      drawGlow(ctx, f * r * 0.9, hy - r * 0.75, r * 1.6, PAL.emberHot, 0.55);
+      ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.roundRect(f * r * 0.28, hy - r * 0.96, f * r * 0.48, r * 0.44, r * 0.1); ctx.fill();
+      ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(f * r * 0.66, hy - r * 0.74, r * 0.24, 0, TAU); ctx.fill();
+      drawGlow(ctx, f * r * 0.92, hy - r * 0.74, r * 1.45, PAL.emberHot, 0.45);
     }
   } else if (p.hat === 'mask' && !isBack) {
     ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(0, hy, r * 1.0, r * 1.05, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = alpha(PAL.roofRed, 0.9); ctx.lineWidth = Math.max(1, r * 0.12);
@@ -2919,9 +3110,12 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
     case 'boar': {
       // a stout, mossy-maned boar with curved tusks and a snout you can't miss
       const w = Math.sin(ph * 1.6) * 0.1 * sz, fur = '#8a6f6a';
-      ctx.strokeStyle = C('#5b4a52'); ctx.lineWidth = Math.max(1.3, 0.1 * sz);
+      ctx.strokeStyle = C('#5b4a52'); ctx.lineWidth = Math.max(1.3, 0.095 * sz);
       ctx.beginPath();
-      for (const [x, d] of [[-0.3, 1], [-0.15, -1], [0.18, 1], [0.32, -1]]) { ctx.moveTo(x * sz, -0.25 * sz); ctx.lineTo(x * sz + w * d, -0.03 * sz); }
+      for (const [x, d] of [[-0.3, 1], [-0.15, -1], [0.18, 1], [0.32, -1]]) {
+        const kx = x * sz + w * d * 0.4, fx = x * sz + w * d;
+        ctx.moveTo(x * sz, -0.27 * sz); ctx.quadraticCurveTo(kx, -0.14 * sz, fx, -0.03 * sz);
+      }
       ctx.stroke();
       ctx.fillStyle = C('#3b2e45'); ctx.beginPath(); for (const [x, d] of [[-0.3, 1], [-0.15, -1], [0.18, 1], [0.32, -1]]) EL(x * sz + w * d, -0.02 * sz, 0.06 * sz, 0.035 * sz); ctx.fill();   // hooves
       ctx.strokeStyle = C('#6e555c'); ctx.lineWidth = Math.max(1, 0.04 * sz); ctx.beginPath(); ctx.moveTo(-0.48 * sz, -0.46 * sz); ctx.quadraticCurveTo(-0.62 * sz, -0.5 * sz, -0.58 * sz, -0.34 * sz); ctx.stroke();   // a curly tail
@@ -2945,9 +3139,9 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       ctx.strokeStyle = dark; ctx.lineWidth = 0.17 * sz;
       ctx.beginPath(); ctx.moveTo(-0.15 * sz, -0.35 * sz); ctx.lineTo(-0.15 * sz + w, -0.02 * sz); ctx.moveTo(0.15 * sz, -0.35 * sz); ctx.lineTo(0.15 * sz - w, -0.02 * sz); ctx.stroke();
       ctx.fillStyle = dark; EL(-0.15 * sz + w, -0.02 * sz, 0.1 * sz, 0.045 * sz); ctx.fill(); EL(0.15 * sz - w, -0.02 * sz, 0.1 * sz, 0.045 * sz); ctx.fill();
-      // the far arm hangs; the fist is bigger than the head
+      // the far arm hangs; the fist is bigger than the head (volumetrically shaded)
       ctx.strokeStyle = dark; ctx.lineWidth = 0.15 * sz; ctx.beginPath(); ctx.moveTo(-0.3 * sz, -0.85 * sz); ctx.lineTo(-0.44 * sz, -0.35 * sz + w); ctx.stroke();
-      ctx.fillStyle = C('#8a6a7c'); CI(-0.44 * sz, -0.3 * sz + w, 0.16 * sz); ctx.fill(); ctx.strokeStyle = hook(body); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = mass(C('#8a6a7c'), -0.44, -0.30 + w / sz, 0.18); CI(-0.44 * sz, -0.3 * sz + w, 0.16 * sz); ctx.fill(); ctx.strokeStyle = hook(body); ctx.lineWidth = 1; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-0.38 * sz, -0.3 * sz); ctx.quadraticCurveTo(-0.5 * sz, -0.9 * sz, -0.15 * sz, -1.05 * sz); ctx.quadraticCurveTo(0.35 * sz, -1.12 * sz, 0.42 * sz, -0.7 * sz); ctx.quadraticCurveTo(0.45 * sz, -0.4 * sz, 0.35 * sz, -0.3 * sz); ctx.closePath();
       const gr = ctx.createLinearGradient(-0.4 * sz, 0, 0.4 * sz, 0); gr.addColorStop(0, tint(body, 0.2)); gr.addColorStop(1, shade(body, 0.2));
       ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = hook(body, 0.8); ctx.lineWidth = 1; ctx.stroke();
@@ -2959,7 +3153,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       ctx.strokeStyle = alpha(PAL.emberHot, glowA); ctx.lineWidth = Math.max(1, 0.04 * sz);
       ctx.beginPath(); ctx.moveTo(-0.2 * sz, -0.9 * sz); ctx.lineTo(-0.05 * sz, -0.7 * sz); ctx.lineTo(-0.15 * sz, -0.56 * sz); ctx.moveTo(0.15 * sz, -0.95 * sz); ctx.lineTo(0.25 * sz, -0.72 * sz); ctx.stroke();
       // head set low between the shoulders, a heavy jaw with tusks
-      ctx.fillStyle = body; CI(0.22 * sz, -1.04 * sz, 0.17 * sz); ctx.fill(); ctx.strokeStyle = hook(body); ctx.stroke();
+      ctx.fillStyle = mass(body, 0.22, -1.04, 0.19); CI(0.22 * sz, -1.04 * sz, 0.17 * sz); ctx.fill(); ctx.strokeStyle = hook(body); ctx.stroke();
       ctx.fillStyle = C(shade(body, 0.1)); EL(0.3 * sz, -0.97 * sz, 0.13 * sz, 0.08 * sz); ctx.fill();
       ctx.fillStyle = C(PAL.cream); PT([[0.26, -0.96], [0.3, -0.84], [0.34, -0.96]]); ctx.fill(); PT([[0.36, -0.97], [0.4, -0.86], [0.43, -0.98]]); ctx.fill();
       glowEye(0.3 * sz, -1.1 * sz, Math.max(1, 0.035 * sz), PAL.emberHot);
@@ -3035,7 +3229,9 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       ctx.fillStyle = c2; for (let i = 0; i < 5; i++) { const x = (-0.45 + i * 0.16) * sz, y = (-0.5 - Math.sin(i * 0.7) * 0.15 - 0.1) * sz; ctx.beginPath(); ctx.moveTo(x - 0.04 * sz, y + 0.02 * sz); ctx.lineTo(x, y - 0.1 * sz); ctx.lineTo(x + 0.05 * sz, y + 0.02 * sz); ctx.fill(); }   // dorsal spines
       ctx.fillStyle = alpha(c2, 0.92);
       ctx.beginPath(); ctx.moveTo(0.05 * sz, -0.62 * sz); ctx.quadraticCurveTo(0.0, (-1.3 - fl * 0.4) * sz, -0.24 * sz, (-1.28 - fl * 0.5) * sz); ctx.quadraticCurveTo(-0.05 * sz, -0.82 * sz, 0.05 * sz, -0.62 * sz); ctx.fill();
-      ctx.fillStyle = c1; EL(0.44 * sz, -0.64 * sz, 0.17 * sz, 0.1 * sz, -0.2); ctx.fill(); ctx.strokeStyle = alpha(shade(c1, 0.5), 0.7); ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = alpha(PAL.cream, 0.55); ctx.lineWidth = Math.max(0.8, 0.018 * sz);
+      ctx.beginPath(); ctx.moveTo(0.02 * sz, -0.66 * sz); ctx.quadraticCurveTo(-0.04 * sz, (-1.12 - fl * 0.4) * sz, -0.20 * sz, (-1.22 - fl * 0.45) * sz); ctx.stroke();
+      ctx.fillStyle = mass(c1, 0.44, -0.64, 0.18); EL(0.44 * sz, -0.64 * sz, 0.17 * sz, 0.1 * sz, -0.2); ctx.fill(); ctx.strokeStyle = alpha(shade(c1, 0.5), 0.7); ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = C(PAL.emberHot); PT([[0.5, -0.6], [0.62, -0.58], [0.52, -0.55]]); ctx.fill();   // the glowing jaw
       ctx.fillStyle = c2; PT([[0.4, -0.7], [0.34, -0.86], [0.46, -0.72]]); ctx.fill();   // a horn
       glowEye(0.48 * sz, -0.68 * sz, Math.max(1, 0.03 * sz), PAL.emberHot);

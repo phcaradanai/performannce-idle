@@ -645,7 +645,7 @@ function newPerson(role, x, z) {
   };
   if (role === 'farmer') { v.hat = 'straw'; v.tool = 'hoe'; v.cloth = pick(['sage', 'mustard', 'wheat']); }
   if (role === 'woodcutter') { v.tool = 'axe'; v.hat = 'cap'; v.capc = 'coral'; v.cloth = pick(['wood', 'coral', 'sage']); }
-  if (role === 'miner') { v.tool = 'pick'; v.hat = 'cap'; v.capc = 'mustard'; v.cloth = pick(['stone2', 'sky', 'dirt']); }
+  if (role === 'miner') { v.tool = 'pick'; v.hat = 'minerHelm'; v.cloth = pick(['stone2', 'sky', 'dirt']); v.cloth2 = 'wood2'; }
   if (role === 'smith') { v.tool = 'hammer'; v.hat = 'none'; v.cloth = 'stoneDark'; v.cloth2 = 'woodDark'; }
   if (role === 'lamplighter') { v.tool = 'lantern'; v.hat = 'hood'; v.cloth = 'lavender'; }
   if (role === 'townsfolk' && rand() < 0.15) { v.h = 0.7; v.speed = 2.2; v.child = true; v.hat = 'none'; }
@@ -804,11 +804,16 @@ function cutterAI(v, dt) {
 }
 function minerAI(v, dt) {
   const m = siteAt('mine'), sp = siteAt('stonepile');
-  if (v.state === 'idle') { v.state = 'go'; pathTo(v, m.x, m.z - 0.3); }
-  else if (v.state === 'go') { if (followPath(v, dt)) { v.state = 'inside'; v.visible = false; v.wait = rand(6, 8); } }
-  else if (v.state === 'inside') {
+  if (v.state === 'idle') { v.state = 'go'; pathTo(v, m.x - 1.1, m.z - 0.3); }
+  else if (v.state === 'go') {
+    if (followPath(v, dt)) { v.state = 'mine'; v.action = 'pick'; v.facing = 1; v.wait = rand(2.2, 3.4); }
+  } else if (v.state === 'mine') {
     v.wait -= dt;
-    if (v.wait <= 0) { v.visible = true; v.carry = 'sack'; v.state = 'haul'; pathTo(v, sp.x - 0.8, sp.z - 0.6); burst(m.x, m.z, 0.5, 3, 'dust'); }
+    if (Math.sin(v.actT * 9) > 0.96) burst(v.x + 0.5, v.z - 0.2, 0.45, 2, 'chip', PAL.stone);
+    if (v.wait <= 0) { v.action = null; v.state = 'inside'; v.visible = false; v.wait = rand(4.5, 6.5); }
+  } else if (v.state === 'inside') {
+    v.wait -= dt;
+    if (v.wait <= 0) { v.visible = true; v.carry = 'ore'; v.state = 'haul'; pathTo(v, sp.x - 0.8, sp.z - 0.6); burst(m.x, m.z, 0.5, 3, 'dust'); }
   } else if (v.state === 'haul') {
     if (followPath(v, dt)) { v.carry = null; earn('stone', 7.5 * B.stone, v.x, v.z, 1.8); v.state = 'idle'; }
   }

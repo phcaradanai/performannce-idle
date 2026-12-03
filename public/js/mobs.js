@@ -62,21 +62,66 @@ export const MOBS = {
     g.restore();
   },
   jelly(g, sz, e, t, C, ph) {
-    const c = C(H('#b8a6e0')), pulse = 1 + Math.sin(ph * 2) * 0.1, y = -0.55 * sz;
-    g.strokeStyle = alpha(C(H('#d6c9f0')), 0.8); g.lineWidth = Math.max(1, 0.04 * sz);
-    for (let i = 0; i < 5; i++) { const x = (-0.24 + i * 0.12) * sz; g.beginPath(); g.moveTo(x, y); for (let k = 1; k <= 4; k++) g.lineTo(x + Math.sin(ph * 2 + i + k) * 0.05 * sz, y + k * 0.12 * sz); g.stroke(); }
-    g.fillStyle = alpha(c, 0.85); g.beginPath(); g.ellipse(0, y, 0.34 * sz * pulse, 0.3 * sz / pulse, 0, Math.PI, 0); g.closePath(); g.fill();
-    g.fillStyle = alpha(H('#ffffff'), 0.45); ell(g, -0.1 * sz, y - 0.18 * sz, 0.08 * sz, 0.05 * sz, -0.5);
-    eyes(g, 0.02 * sz, y - 0.1 * sz, 0.045 * sz, 2.4);
+    // translucent scalloped sea-jelly bell, bioluminescent core, ruffled oral arms & ribbon tentacles
+    const base = H('#b8a6e0'), c = C(base), glow = C(H('#f2dffb')), deep = C(shade(base, 0.34));
+    const pulse = 1 + Math.sin(ph * 2) * 0.1;
+    g.save(); g.scale(sz, sz);
+    const y = -0.55;
+    // ribbon tentacles undulating behind
+    for (let i = 0; i < 4; i++) {
+      const tx = -0.21 + i * 0.14;
+      g.strokeStyle = alpha(i % 2 ? glow : c, 0.72); g.lineWidth = 0.026; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(tx, y + 0.02);
+      for (let k = 1; k <= 4; k++) g.lineTo(tx + Math.sin(ph * 2.2 + i * 1.3 + k * 0.9) * 0.055, y + k * 0.115);
+      g.stroke();
+    }
+    // central ruffled oral arms
+    g.fillStyle = alpha(deep, 0.45);
+    for (const dx of [-0.07, 0.05]) { g.beginPath(); E(g, dx, y + 0.14, 0.045, 0.14, dx); g.fill(); }
+    // scalloped bell dome
+    const rw = 0.35 * pulse, rh = 0.31 / pulse;
+    const bell = g.createRadialGradient(-rw * 0.28, y - rh * 0.55, 0.02, 0, y - rh * 0.35, rw * 1.15);
+    bell.addColorStop(0, tint(c, 0.46)); bell.addColorStop(0.55, alpha(c, 0.88)); bell.addColorStop(1, alpha(deep, 0.92));
+    g.fillStyle = bell;
+    g.beginPath(); g.moveTo(-rw, y); g.bezierCurveTo(-rw, y - rh * 1.35, rw, y - rh * 1.35, rw, y);
+    for (let i = 3; i >= -3; i -= 2) g.quadraticCurveTo((i / 4) * rw, y + 0.055, ((i - 1) / 4) * rw, y);
+    g.closePath(); g.fill();
+    // inner luminous organ + wet upper-left rim sheen
+    g.fillStyle = alpha(glow, 0.48); g.beginPath(); E(g, 0, y - rh * 0.45, rw * 0.48, rh * 0.32); g.fill();
+    g.fillStyle = alpha(H('#ffffff'), 0.52); g.beginPath(); E(g, -rw * 0.34, y - rh * 0.65, 0.085, 0.042, -0.45); g.fill();
+    eyesU(g, 0.02, y - 0.10, 0.042, 2.2, sz);
+    g.restore();
   },
   puffer(g, sz, e, t, C, ph) {
-    const puff = e.hit > 0 ? 1.35 : 1 + Math.max(0, Math.sin(ph * 0.7)) * 0.12, c = C(H('#e6c77e')), y = -0.42 * sz, r = 0.3 * sz * puff;
-    g.fillStyle = c; g.beginPath(); g.moveTo(-r * 0.9, y); g.lineTo(-r * 1.5, y - r * 0.5 + Math.sin(ph * 3) * r * 0.2); g.lineTo(-r * 1.5, y + r * 0.5 + Math.sin(ph * 3) * r * 0.2); g.fill();
-    g.fillStyle = shaded(g, c, 0, y, r); circ(g, 0, y, r);
-    g.fillStyle = C(shade(H('#e6c77e'), 0.3));
-    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; g.beginPath(); g.moveTo(Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92); g.lineTo(Math.cos(a + 0.12) * r * 1.22, y + Math.sin(a + 0.12) * r * 1.22); g.lineTo(Math.cos(a + 0.24) * r * 0.92, y + Math.sin(a + 0.24) * r * 0.92); g.fill(); }
-    g.fillStyle = C(H('#fff6e0')); ell(g, 0.05 * sz, y + r * 0.45, r * 0.6, r * 0.35);
-    eyes(g, 0.08 * sz, y - r * 0.25, 0.06 * sz, 1.9);
+    // sculptural puffed reef fish with fluttering side fins, dappled back, spines & pursed snout
+    const puff = e.hit > 0 ? 1.32 : 1 + Math.max(0, Math.sin(ph * 0.7)) * 0.12;
+    const base = H('#e6c77e'), c = C(base), dk = C(shade(base, 0.32)), belly = C(H('#fff6e0'));
+    const y = -0.42, r = 0.30 * puff, wag = Math.sin(ph * 3.4) * 0.14;
+    g.save(); g.scale(sz, sz);
+    // fanning tail fin
+    g.fillStyle = shaded(g, dk, -r * 1.15, y, r * 0.55);
+    g.beginPath(); g.moveTo(-r * 0.85, y); g.quadraticCurveTo(-r * 1.38, y - r * 0.52 + wag, -r * 1.48, y - r * 0.34 + wag);
+    g.quadraticCurveTo(-r * 1.25, y, -r * 1.48, y + r * 0.34 + wag); g.quadraticCurveTo(-r * 1.38, y + r * 0.52 + wag, -r * 0.85, y); g.closePath(); g.fill();
+    // shaded radial spines
+    g.fillStyle = dk;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      g.beginPath(); g.moveTo(Math.cos(a) * r * 0.9, y + Math.sin(a) * r * 0.9);
+      g.lineTo(Math.cos(a + 0.1) * r * 1.22, y + Math.sin(a + 0.1) * r * 1.22);
+      g.lineTo(Math.cos(a + 0.2) * r * 0.9, y + Math.sin(a + 0.2) * r * 0.9); g.fill();
+    }
+    // volumetric body + dappled dorsal spots + pale belly
+    g.fillStyle = shaded(g, c, -r * 0.15, y - r * 0.18, r * 1.05); g.beginPath(); E(g, 0, y, r, r * 0.95); g.fill();
+    g.fillStyle = belly; g.beginPath(); E(g, 0.05, y + r * 0.38, r * 0.68, r * 0.42); g.fill();
+    g.fillStyle = alpha(dk, 0.45);
+    for (const [sx, sy, sr] of [[-0.08, -0.22, 0.04], [-0.20, -0.06, 0.032], [0.02, -0.30, 0.03]]) {
+      g.beginPath(); E(g, sx, y + sy * puff, sr, sr * 0.85); g.fill();
+    }
+    // fluttering pectoral fin + wide eyes + pursed mouth
+    g.fillStyle = alpha(belly, 0.85); g.beginPath(); E(g, -0.04, y + 0.06, 0.09, 0.05, -0.4 + Math.sin(ph * 5) * 0.35); g.fill();
+    eyesU(g, 0.06, y - r * 0.24, 0.056, 1.85, sz);
+    g.fillStyle = dk; g.beginPath(); E(g, r * 0.84, y + 0.02, 0.036, 0.042); g.fill();
+    g.restore();
   },
   // a sea raider: striped shirt, knotted headscarf, a wooden cutlass, sea legs
   raider(g, sz, e, t, C, ph) {
@@ -232,15 +277,42 @@ export const MOBS = {
     g.restore();
   },
   scorpion(g, sz, e, t, C, ph) {
-    const c = C(H('#d39a6a')), y = -0.22 * sz;
-    legs(g, C(shade(H('#d39a6a'), 0.3)), 0.045 * sz, [-0.3, -0.15, 0, 0.15].map((k) => k * sz), y + 0.04 * sz, 0.18 * sz, ph * 1.7, 0.06 * sz);
-    g.fillStyle = shaded(g, c, 0, y, 0.3 * sz); ell(g, 0, y, 0.32 * sz, 0.13 * sz);
-    // the tail curls over, ready to tap
-    const sw = Math.sin(ph * 1.2) * 0.06 * sz;
-    g.strokeStyle = c; g.lineWidth = 0.11 * sz; g.beginPath(); g.moveTo(-0.28 * sz, y); g.quadraticCurveTo(-0.62 * sz, y - 0.25 * sz, -0.42 * sz + sw, y - 0.58 * sz); g.quadraticCurveTo(-0.2 * sz + sw, y - 0.72 * sz, -0.05 * sz + sw, y - 0.55 * sz); g.stroke();
-    g.fillStyle = C(H('#8c5a3e')); circ(g, -0.03 * sz + sw, y - 0.52 * sz, 0.06 * sz);
-    for (const k of [-1, 1]) { g.fillStyle = c; ell(g, 0.38 * sz, y + k * 0.04 * sz - 0.02 * sz, 0.1 * sz, 0.07 * sz, 0.3 * k); }
-    eyes(g, 0.2 * sz, y - 0.08 * sz, 0.035 * sz, 2);
+    // armored desert scorpion: jointed legs, plated abdomen, articulated segmented tail + amber stinger, raised pincers
+    const base = H('#d39a6a'), c = C(base), dk = C(shade(base, 0.32)), lt = C(tint(base, 0.28));
+    const sting = C(H('#8c4a38')), y = -0.22;
+    const sw = Math.sin(ph * 1.2) * 0.045 + (e.atk > 0 ? Math.sin(e.atk * Math.PI) * 0.14 : 0);
+    g.save(); g.scale(sz, sz);
+    // far jointed legs first
+    for (let i = 0; i < 4; i++) {
+      const lx = -0.22 + i * 0.13, step = Math.sin(ph * 2.2 + i * 1.7) * 0.05;
+      limb(g, C(shade(base, 0.4)), 0.028, [[lx, y], [lx - 0.04, y + 0.06], [lx + step, 0]]);
+    }
+    // articulated arching tail segments + curved stinger
+    const segs = [[-0.30, y - 0.04, 0.065], [-0.42, y - 0.16, 0.06], [-0.46, y - 0.32, 0.055], [-0.40 + sw * 0.5, y - 0.47, 0.05], [-0.26 + sw, y - 0.57, 0.045]];
+    for (const [tx, ty, tr] of segs) { g.fillStyle = shaded(g, c, tx, ty, tr * 1.4); g.beginPath(); E(g, tx, ty, tr, tr * 0.9); g.fill(); }
+    g.fillStyle = sting; g.beginPath(); g.moveTo(-0.22 + sw, y - 0.61); g.quadraticCurveTo(-0.08 + sw, y - 0.66, -0.02 + sw, y - 0.51); g.quadraticCurveTo(-0.14 + sw, y - 0.54, -0.22 + sw, y - 0.53); g.closePath(); g.fill();
+    // plated carapace & segmented abdomen
+    for (let i = 0; i < 3; i++) {
+      const bx = -0.18 + i * 0.12;
+      g.fillStyle = shaded(g, i === 2 ? lt : c, bx, y - 0.02, 0.18); g.beginPath(); E(g, bx, y, 0.14, 0.12); g.fill();
+    }
+    g.fillStyle = shaded(g, c, 0.16, y - 0.02, 0.16); g.beginPath(); E(g, 0.16, y, 0.15, 0.11); g.fill();
+    g.fillStyle = alpha(lt, 0.48); g.beginPath(); E(g, -0.02, y - 0.07, 0.18, 0.032, -0.1); g.fill();
+    // near jointed legs
+    for (let i = 0; i < 4; i++) {
+      const lx = -0.20 + i * 0.13, lift = Math.max(0, Math.sin(ph * 2.2 + i * 1.7 + Math.PI)) * 0.035;
+      limb(g, dk, 0.032, [[lx, y + 0.02], [lx + 0.05, y + 0.11 - lift], [lx + 0.02, -lift * 0.4]]);
+    }
+    // hinged pincers (snap during attack)
+    const snap = e.atk > 0 ? Math.sin(e.atk * Math.PI) * 0.35 : Math.max(0, Math.sin(ph * 1.4)) * 0.18;
+    limb(g, dk, 0.035, [[0.24, y - 0.01], [0.35, y - 0.05], [0.43, y - 0.14]]);
+    g.save(); g.translate(0.45, y - 0.16);
+    g.fillStyle = shaded(g, c, 0, 0, 0.12); g.beginPath(); E(g, 0, 0, 0.085, 0.055, -0.35); g.fill();
+    g.fillStyle = lt; g.save(); g.translate(0.05, -0.02); g.rotate(-0.4 - snap);
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(0.07, -0.04, 0.11, 0); g.quadraticCurveTo(0.05, 0.02, 0, 0.025); g.fill(); g.restore();
+    g.restore();
+    eyesU(g, 0.16, y - 0.06, 0.032, 1.5, sz);
+    g.restore();
   },
   // ------------------------------------------------------------ the frost (tundra)
   snowling(g, sz, e, t, C, ph) {
@@ -326,56 +398,140 @@ export const MOBS = {
   },
   // ------------------------------------------------------------ the bloom (fungal garden)
   shroom(g, sz, e, t, C, ph) {
-    const y = -0.2 * sz, wob = Math.sin(ph * 2) * 0.05;
-    legs(g, C(H('#e9dcc9')), 0.08 * sz, [-0.08 * sz, 0.1 * sz], y + 0.02 * sz, 0.18 * sz, ph, 0.06 * sz);
-    g.fillStyle = C(H('#f2e8d8')); g.beginPath(); g.roundRect(-0.16 * sz, y - 0.32 * sz, 0.32 * sz, 0.34 * sz, 0.1 * sz); g.fill();
-    g.save(); g.translate(0, y - 0.32 * sz); g.rotate(wob);
-    g.fillStyle = shaded(g, C(H('#d9849a')), 0, -0.1 * sz, 0.4 * sz); g.beginPath(); g.ellipse(0, 0, 0.42 * sz, 0.32 * sz, 0, Math.PI, 0); g.closePath(); g.fill();
-    g.fillStyle = C(H('#fff4f0')); for (const [x, yy, r] of [[-0.2, -0.12, 0.06], [0.05, -0.22, 0.07], [0.24, -0.08, 0.05]]) circ(g, x * sz, yy * sz, r * sz);
+    // tapered bulbous stalk, pleated gills under tilted spotted cap, bouncy stride
+    const stem = C(H('#f2e8d8')), stemDk = C(shade(H('#f2e8d8'), 0.25)), cap = C(H('#d9849a'));
+    const hop = Math.max(0, Math.sin(ph * 2)) * 0.07, wob = Math.sin(ph * 2) * 0.06;
+    g.save(); g.translate(0, -hop * sz); g.scale(sz, sz);
+    for (const s of [-1, 1]) {
+      const lx = s * 0.09 + Math.sin(ph * 2 + (s > 0 ? Math.PI : 0)) * 0.05;
+      limb(g, s < 0 ? stemDk : stem, 0.075, [[s * 0.07, -0.18], [lx, -0.04]]);
+    }
+    // tapered stem
+    g.fillStyle = shaded(g, stem, -0.04, -0.34, 0.24);
+    g.beginPath(); g.moveTo(-0.15, -0.15); g.quadraticCurveTo(-0.17, -0.34, -0.12, -0.48);
+    g.lineTo(0.12, -0.48); g.quadraticCurveTo(0.17, -0.34, 0.15, -0.15); g.quadraticCurveTo(0, -0.11, -0.15, -0.15); g.fill();
+    g.save(); g.translate(0, -0.47); g.rotate(wob);
+    // pleated gill underside peeking beneath the dome
+    g.fillStyle = stemDk; g.beginPath(); E(g, 0, 0.01, 0.37, 0.08); g.fill();
+    g.fillStyle = shaded(g, cap, -0.08, -0.18, 0.44);
+    g.beginPath(); g.ellipse(0, 0, 0.42, 0.33, 0, Math.PI, 0); g.quadraticCurveTo(0, 0.05, -0.42, 0); g.fill();
+    g.fillStyle = alpha(tint(H('#d9849a'), 0.42), 0.5); g.beginPath(); E(g, -0.16, -0.18, 0.13, 0.055, -0.45); g.fill();
+    g.fillStyle = C(H('#fff4f0'));
+    for (const [x, yy, rx, ry] of [[-0.21, -0.12, 0.06, 0.048], [0.05, -0.23, 0.072, 0.052], [0.24, -0.09, 0.05, 0.042]]) { g.beginPath(); E(g, x, yy, rx, ry, x * 0.7); g.fill(); }
     g.restore();
-    eyes(g, 0.0, y - 0.2 * sz, 0.045 * sz, 2.1);
+    eyesU(g, 0.01, -0.34, 0.044, 1.9, sz);
+    g.restore();
   },
   spore(g, sz, e, t, C, ph) {
-    const y = -0.4 * sz, r = 0.24 * sz * (1 + Math.sin(ph * 2) * 0.06);
-    g.fillStyle = alpha(C(H('#e6d07a')), 0.25); circ(g, 0, y, r * 1.6);
-    g.fillStyle = shaded(g, C(H('#d8c06a')), 0, y, r); circ(g, 0, y, r);
-    g.strokeStyle = alpha(C(H('#efe3a8')), 0.9); g.lineWidth = Math.max(1, 0.02 * sz);
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + t * 0.5; g.beginPath(); g.moveTo(Math.cos(a) * r, y + Math.sin(a) * r); g.lineTo(Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45); g.stroke(); }
-    eyes(g, -0.02 * sz, y - 0.03 * sz, 0.04 * sz, 2.2);
+    // layered dandelion-puff floater with soft luminescent heart and curved seed plumes
+    const base = H('#d8c06a'), c = C(base), puff = C(H('#f3e8be'));
+    const r = 0.24 * (1 + Math.sin(ph * 2) * 0.06);
+    g.save(); g.scale(sz, sz);
+    const y = -0.42;
+    g.fillStyle = alpha(C(H('#fff2b2')), 0.28); g.beginPath(); E(g, 0, y, r * 1.65, r * 1.55); g.fill();
+    // curved radial seed plumes with flared feathery tips
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + t * 0.45 + Math.sin(t * 2 + i) * 0.06;
+      const sx = Math.cos(a), sy = Math.sin(a);
+      limb(g, alpha(puff, 0.85), 0.018, [[sx * r * 0.8, y + sy * r * 0.8], [sx * r * 1.48, y + sy * r * 1.48]]);
+      g.fillStyle = alpha(puff, 0.82); g.beginPath(); E(g, sx * r * 1.54, y + sy * r * 1.54, 0.052, 0.025, a + Math.PI / 2); g.fill();
+    }
+    // delicate trailing rootlets underneath
+    limb(g, alpha(c, 0.65), 0.018, [[-0.04, y + r], [-0.08, y + r + 0.14]]);
+    limb(g, alpha(c, 0.65), 0.018, [[0.04, y + r], [0.07, y + r + 0.13]]);
+    g.fillStyle = shaded(g, c, -0.04, y - 0.06, r * 1.1); g.beginPath(); E(g, 0, y, r, r * 0.96); g.fill();
+    eyesU(g, -0.02, y - 0.02, 0.042, 2.0, sz);
+    g.restore();
   },
   snail(g, sz, e, t, C, ph) {
-    const y = -0.08 * sz, str = Math.sin(ph) * 0.04 * sz;
-    g.fillStyle = C(H('#cfd4a8')); g.beginPath(); g.moveTo(-0.45 * sz, y + 0.06 * sz); g.quadraticCurveTo(0, y - 0.12 * sz + str, 0.42 * sz, y + 0.06 * sz); g.lineTo(0.5 * sz, y - 0.25 * sz); g.quadraticCurveTo(0.42 * sz, y - 0.38 * sz, 0.32 * sz, y - 0.2 * sz); g.lineTo(-0.45 * sz, y + 0.06 * sz); g.fill();
-    stroke(g, C(H('#aeb486')), 0.025 * sz, [[0.42 * sz, y - 0.28 * sz], [0.5 * sz, y - 0.5 * sz]]); stroke(g, C(H('#aeb486')), 0.025 * sz, [[0.36 * sz, y - 0.28 * sz], [0.38 * sz, y - 0.5 * sz]]);
-    g.fillStyle = C(H('#3b2e45')); circ(g, 0.5 * sz, y - 0.5 * sz, 0.03 * sz); circ(g, 0.38 * sz, y - 0.5 * sz, 0.03 * sz);
-    const cx = -0.08 * sz, cy = y - 0.3 * sz;
-    g.fillStyle = shaded(g, C(H('#b98fb8')), cx, cy, 0.32 * sz); circ(g, cx, cy, 0.3 * sz);
-    g.strokeStyle = C(H('#8c6a91')); g.lineWidth = Math.max(1, 0.04 * sz); g.beginPath();
-    for (let a = 0; a < TAU * 2.2; a += 0.3) { const rr = 0.26 * sz * (1 - a / (TAU * 2.4)); g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.stroke();
-    g.fillStyle = C(H('#f2b8c8')); circ(g, cx - 0.05 * sz, cy - 0.32 * sz, 0.06 * sz); g.fillStyle = C(H('#9bbf7f')); ell(g, cx + 0.06 * sz, cy - 0.32 * sz, 0.06 * sz, 0.03 * sz, 0.5);
+    // sculpted spiral shell with flared lip + soft undulating foot + bobbing eye stalks
+    const body = C(H('#cfd4a8')), bodyDk = C(H('#aeb486')), sh = C(H('#b98fb8')), shDk = C(H('#8c6a91'));
+    const str = Math.sin(ph) * 0.035;
+    g.save(); g.scale(sz, sz);
+    const y = -0.08;
+    // soft undulating foot & head neck
+    g.fillStyle = shaded(g, body, 0.05, y - 0.12, 0.48);
+    g.beginPath(); g.moveTo(-0.46, y + 0.06); g.quadraticCurveTo(-0.08, y - 0.08 + str, 0.34, y + 0.06);
+    g.quadraticCurveTo(0.46, y + 0.07, 0.50, y - 0.16); g.quadraticCurveTo(0.42, y - 0.35, 0.31, y - 0.20);
+    g.lineTo(0.24, y - 0.08); g.closePath(); g.fill();
+    // eye stalks with glowing bulbs
+    for (const [bx, tx] of [[0.42, 0.50], [0.35, 0.38]]) {
+      limb(g, bodyDk, 0.024, [[bx, y - 0.24], [tx, y - 0.46]]);
+      g.fillStyle = H('#fffaf2'); g.beginPath(); E(g, tx, y - 0.47, 0.034, 0.034); g.fill();
+      g.fillStyle = H('#3b2e45'); g.beginPath(); E(g, tx + 0.008, y - 0.47, 0.018, 0.018); g.fill();
+    }
+    // coiled shell + flared aperture collar + wet highlight + sprout
+    const cx = -0.08, cy = y - 0.29;
+    g.fillStyle = shaded(g, sh, cx - 0.06, cy - 0.08, 0.33); g.beginPath(); E(g, cx, cy, 0.30, 0.29); g.fill();
+    g.fillStyle = alpha(H('#ffffff'), 0.42); g.beginPath(); E(g, cx - 0.12, cy - 0.14, 0.08, 0.04, -0.5); g.fill();
+    g.strokeStyle = shDk; g.lineWidth = 0.038; g.lineCap = 'round'; g.beginPath();
+    for (let a = 0; a < TAU * 2.1; a += 0.28) { const rr = 0.25 * (1 - a / (TAU * 2.3)); g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    g.stroke();
+    g.fillStyle = tint(sh, 0.26); g.beginPath(); E(g, cx + 0.25, cy + 0.08, 0.065, 0.15, -0.35); g.fill();
+    g.fillStyle = C(H('#f2b8c8')); g.beginPath(); E(g, cx - 0.05, cy - 0.31, 0.055, 0.055); g.fill();
+    g.fillStyle = C(H('#9bbf7f')); g.beginPath(); E(g, cx + 0.06, cy - 0.31, 0.06, 0.03, 0.5); g.fill();
+    g.restore();
   },
   // ------------------------------------------------------------ the clockwork (toy box)
   tinsoldier(g, sz, e, t, C, ph) {
-    const y = 0, sw = Math.sin(ph * 2) * 0.07 * sz;
-    g.fillStyle = C(H('#3e4a6b')); g.fillRect(-0.12 * sz + sw, y - 0.3 * sz, 0.09 * sz, 0.3 * sz); g.fillRect(0.03 * sz - sw, y - 0.3 * sz, 0.09 * sz, 0.3 * sz);
-    g.fillStyle = C(H('#c95f5f')); g.beginPath(); g.roundRect(-0.17 * sz, y - 0.66 * sz, 0.34 * sz, 0.38 * sz, 0.06 * sz); g.fill(); rim(g, H('#8a3e44'), 0.024 * sz);
-    g.fillStyle = C(H('#e8c06a')); g.fillRect(-0.17 * sz, y - 0.5 * sz, 0.34 * sz, 0.04 * sz); circ(g, 0, y - 0.58 * sz, 0.025 * sz); circ(g, 0, y - 0.44 * sz, 0.025 * sz);
-    g.fillStyle = C(H('#f0c8a8')); circ(g, 0.02 * sz, y - 0.76 * sz, 0.12 * sz);
-    g.fillStyle = C(H('#3b2e45')); g.beginPath(); g.roundRect(-0.1 * sz, y - 1.06 * sz, 0.22 * sz, 0.26 * sz, 0.06 * sz); g.fill();
-    g.fillStyle = C(H('#e8c06a')); g.fillRect(-0.1 * sz, y - 0.84 * sz, 0.22 * sz, 0.03 * sz);
-    stroke(g, C(H('#c8c4cc')), 0.04 * sz, [[0.2 * sz, y - 0.6 * sz], [0.24 * sz, y - 1.15 * sz]]);
-    g.fillStyle = C(H('#3b2e45')); circ(g, 0.08 * sz, y - 0.77 * sz, 0.022 * sz);
-    g.fillStyle = C(H('#e6a3a3')); circ(g, 0.1 * sz, y - 0.71 * sz, 0.03 * sz);
+    // cylindrical painted-tin jacket, cream cross-belt, brass epaulettes, tall shako with plume, rifle & bayonet
+    const jacket = C(H('#c95f5f')), navy = C(H('#3e4a6b')), brass = C(H('#e8c06a')), cream = C(H('#fff6e4')), skin = C(H('#f0c8a8'));
+    const sw = Math.sin(ph * 2) * 0.08;
+    g.save(); g.scale(sz, sz);
+    for (const [s, off] of [[-1, sw], [1, -sw]]) {
+      const lx = s * 0.075 + off;
+      limb(g, s < 0 ? C(shade(H('#3e4a6b'), 0.25)) : navy, 0.082, [[s * 0.06, -0.29], [lx, -0.04]]);
+      g.fillStyle = H('#3b2e45'); g.beginPath(); E(g, lx + 0.025, -0.025, 0.065, 0.032); g.fill();
+    }
+    // cylindrical painted torso + diagonal cross-belt + epaulettes
+    const tg = g.createLinearGradient(-0.17, 0, 0.17, 0);
+    tg.addColorStop(0, tint(jacket, 0.28)); tg.addColorStop(0.55, jacket); tg.addColorStop(1, shade(jacket, 0.28));
+    g.fillStyle = tg; g.beginPath(); g.roundRect(-0.17, -0.66, 0.34, 0.38, 0.06); g.fill();
+    limb(g, cream, 0.04, [[-0.14, -0.63], [0.14, -0.32]]);
+    g.fillStyle = brass; g.fillRect(-0.17, -0.44, 0.34, 0.042);
+    for (const kx of [-0.15, 0.15]) { g.beginPath(); E(g, kx, -0.62, 0.065, 0.038); g.fill(); }
+    // head + rose cheek + eye
+    g.fillStyle = shaded(g, skin, 0, -0.77, 0.13); g.beginPath(); E(g, 0.02, -0.76, 0.12, 0.12); g.fill();
+    g.fillStyle = C(H('#e6a3a3')); g.beginPath(); E(g, 0.09, -0.71, 0.03, 0.025); g.fill();
+    g.fillStyle = H('#3b2e45'); g.beginPath(); E(g, 0.08, -0.77, 0.023, 0.023); g.fill();
+    // tall shako hat with brass band, visor & swaying plume
+    const sg = g.createLinearGradient(-0.11, 0, 0.13, 0);
+    sg.addColorStop(0, H('#54445e')); sg.addColorStop(1, H('#2b2133'));
+    g.fillStyle = sg; g.beginPath(); g.roundRect(-0.10, -1.06, 0.22, 0.25, 0.05); g.fill();
+    g.fillStyle = H('#2b2133'); g.fillRect(0.02, -0.84, 0.14, 0.035);
+    g.fillStyle = brass; g.fillRect(-0.10, -0.86, 0.22, 0.032);
+    g.fillStyle = cream; g.beginPath(); E(g, 0.02, -1.11 + Math.sin(ph * 2) * 0.015, 0.042, 0.075); g.fill();
+    // musket & gleaming bayonet
+    limb(g, C(PAL.wood2), 0.042, [[0.14, -0.34], [0.22, -0.72]]);
+    limb(g, C(H('#d6d3de')), 0.032, [[0.22, -0.72], [0.25, -1.15]]);
+    g.restore();
   },
   gearling(g, sz, e, t, C, ph) {
-    const r = 0.32 * sz, y = -r, rot = -e.x * 2.2;
+    // beveled brass cogwheel + counter-rotating dark spoked core + sunlit teeth glints + ticking feet
+    const brass = C(H('#d8b46a')), bronze = C(H('#8a6f45')), lit = C(H('#fff2c4'));
+    const r = 0.30, rot = -e.x * 2.2, tick = Math.sin(ph * 4) * 0.05;
+    g.save(); g.scale(sz, sz);
+    const y = -0.34;
+    for (const s of [-1, 1]) limb(g, bronze, 0.055, [[s * 0.10, -0.10], [s * 0.10 + (s > 0 ? -tick : tick), -0.02]]);
     g.save(); g.translate(0, y); g.rotate(rot);
-    g.fillStyle = C(H('#c9a55e'));
-    for (let i = 0; i < 10; i++) { g.save(); g.rotate((i / 10) * TAU); g.fillRect(-0.05 * sz, -r * 1.18, 0.1 * sz, r * 0.3); g.restore(); }
-    g.fillStyle = shaded(g, C(H('#d8b46a')), 0, 0, r); circ(g, 0, 0, r);
-    g.fillStyle = C(H('#8a6f45')); for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; circ(g, Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, r * 0.14); }
+    // beveled cog teeth
+    for (let i = 0; i < 10; i++) {
+      g.save(); g.rotate((i / 10) * TAU);
+      g.fillStyle = shaded(g, brass, -0.02, -r * 1.05, 0.12);
+      g.beginPath(); g.roundRect(-0.048, -r * 1.22, 0.096, r * 0.32, 0.015); g.fill();
+      g.fillStyle = alpha(lit, 0.45); g.fillRect(-0.042, -r * 1.21, 0.035, r * 0.22);
+      g.restore();
+    }
+    g.fillStyle = shaded(g, brass, -0.10, -0.12, r * 1.1); g.beginPath(); E(g, 0, 0, r, r); g.fill();
+    g.fillStyle = bronze; g.beginPath(); E(g, 0, 0, r * 0.72, r * 0.72); g.fill();
+    // four radial brass spokes inside recessed bronze ring
+    g.strokeStyle = brass; g.lineWidth = 0.045;
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * r * 0.70, Math.sin(a) * r * 0.70); g.stroke(); }
     g.restore();
-    g.fillStyle = C(H('#fff6dc')); circ(g, 0, y, r * 0.38); eyes(g, -0.05 * sz, y - 0.02 * sz, 0.04 * sz, 2.4);
+    // luminous clockwork face plate + riveted brow + eyes
+    g.fillStyle = shaded(g, C(H('#fff6dc')), -0.04, y - 0.04, r * 0.45); g.beginPath(); E(g, 0, y, r * 0.42, r * 0.42); g.fill();
+    eyesU(g, -0.045, y - 0.01, 0.038, 2.2, sz);
+    g.restore();
   },
   // a wind-up tin beetle: a pressed-tin dome with a brass band and rivets, wire legs, a key that turns in its back
   keybug(g, sz, e, t, C, ph) {

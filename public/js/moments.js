@@ -136,22 +136,40 @@ function drawDeer(ctx, d, t, dx, small, white = false) {
   const p = Pc(d.x + dx, d.z + (small ? -0.6 : 0), 0), s = cam.ks * (small ? 0.55 : white ? 1.0 : 0.8), f = d.face;
   const coat = white ? '#f3f0ec' : mixHex(PAL.wood, PAL.peach, 0.35);
   const graze = d.graze, step = d.moving ? Math.sin(t * 7 + dx) : 0;
-  ctx.fillStyle = 'rgba(70,55,79,0.15)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.6, s * 0.12, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = shade(coat, 0.2); ctx.lineWidth = Math.max(1, s * 0.08); ctx.lineCap = 'round';
+  ctx.fillStyle = alpha(theme.shadeCol, 0.16); ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.62, s * 0.13, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = shade(coat, 0.24); ctx.lineWidth = Math.max(1, s * 0.08); ctx.lineCap = 'round';
   for (const [lx, ph] of [[-0.38, 0], [-0.24, 1], [0.22, 1], [0.36, 0]]) { ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.55); ctx.lineTo(p[0] + f * lx * s + step * (ph ? 1 : -1) * s * 0.08, p[1]); ctx.stroke(); }
-  ctx.fillStyle = coat; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.68, s * 0.5, s * 0.2, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(p[0] - f * s * 0.48, p[1] - s * 0.74, s * 0.07, s * 0.09, 0, 0, TAU); ctx.fill();
-  if (small) { ctx.fillStyle = alpha(PAL.cream, 0.8); for (const k of [-0.2, 0, 0.18]) { ctx.beginPath(); ctx.arc(p[0] + k * s, p[1] - s * 0.74, s * 0.04, 0, TAU); ctx.fill(); } }
+  // volumetric body + soft cream chest/tail + subtle spotted fawn back
+  ctx.fillStyle = creatureWash(ctx, coat, p[0], p[1] - s * 0.72, s * 0.58);
+  ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.68, s * 0.5, s * 0.21, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(p[0] - f * s * 0.48, p[1] - s * 0.74, s * 0.075, s * 0.095, 0, 0, TAU); ctx.fill();
+  if (small) { ctx.fillStyle = alpha(PAL.cream, 0.85); for (const k of [-0.2, 0, 0.18]) { ctx.beginPath(); ctx.arc(p[0] + k * s, p[1] - s * 0.74, s * 0.04, 0, TAU); ctx.fill(); } }
   // neck and head: lowered to graze, lifted to listen
   const nx = p[0] + f * s * 0.4, ny = p[1] - s * 0.78;
   const hx = nx + f * s * (0.18 + graze * 0.12), hy = ny - s * (0.5 - graze * 0.85);
   ctx.strokeStyle = coat; ctx.lineWidth = Math.max(1.5, s * 0.16); ctx.beginPath(); ctx.moveTo(nx, ny); ctx.lineTo(hx, hy); ctx.stroke();
-  ctx.fillStyle = coat; ctx.beginPath(); ctx.ellipse(hx + f * s * 0.08, hy, s * 0.15, s * 0.09, f * 0.4, 0, TAU); ctx.fill();
-  ctx.fillStyle = shade(coat, 0.15); ctx.beginPath(); ctx.ellipse(hx - f * s * 0.06, hy - s * 0.12, s * 0.05, s * 0.1, -f * 0.6, 0, TAU); ctx.fill();
+  ctx.fillStyle = creatureWash(ctx, coat, hx + f * s * 0.06, hy - s * 0.02, s * 0.24);
+  ctx.beginPath(); ctx.ellipse(hx + f * s * 0.08, hy, s * 0.16, s * 0.095, f * 0.35, 0, TAU); ctx.fill();
+  ctx.fillStyle = shade(coat, 0.18); ctx.beginPath(); ctx.ellipse(hx - f * s * 0.06, hy - s * 0.12, s * 0.055, s * 0.11, -f * 0.6, 0, TAU); ctx.fill();
+  ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(hx + f * s * 0.12, hy - s * 0.02, Math.max(0.9, s * 0.026), 0, TAU); ctx.fill();
   if (white) {
-    // a crown of antlers that catches the light
-    ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(1, s * 0.05);
-    for (const side of [-1, 1]) { ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.1); ctx.quadraticCurveTo(hx + side * s * 0.25, hy - s * 0.4, hx + side * s * 0.15, hy - s * 0.65); ctx.moveTo(hx + side * s * 0.12, hy - s * 0.3); ctx.lineTo(hx + side * s * 0.3, hy - s * 0.42); ctx.moveTo(hx + side * s * 0.18, hy - s * 0.48); ctx.lineTo(hx + side * s * 0.32, hy - s * 0.62); ctx.stroke(); }
+    // a luminous crown of gilded antlers with crisp starlight glints & drifting motes
+    ctx.strokeStyle = PAL.gold; ctx.lineWidth = Math.max(1.1, s * 0.055);
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.1); ctx.quadraticCurveTo(hx + side * s * 0.25, hy - s * 0.4, hx + side * s * 0.15, hy - s * 0.65);
+      ctx.moveTo(hx + side * s * 0.12, hy - s * 0.3); ctx.lineTo(hx + side * s * 0.3, hy - s * 0.42);
+      ctx.moveTo(hx + side * s * 0.18, hy - s * 0.48); ctx.lineTo(hx + side * s * 0.32, hy - s * 0.62); ctx.stroke();
+      const gx = hx + side * s * 0.17, gy = hy - s * 0.64;
+      const gr = Math.max(2.0, s * 0.20) * (0.75 + 0.25 * Math.sin(t * 3.8 + side));
+      ctx.save(); ctx.translate(gx, gy); ctx.fillStyle = alpha('#fffaf0', 0.85);
+      ctx.beginPath(); ctx.moveTo(0, -gr); ctx.quadraticCurveTo(0, 0, gr, 0); ctx.quadraticCurveTo(0, 0, 0, gr); ctx.quadraticCurveTo(0, 0, -gr, 0); ctx.quadraticCurveTo(0, 0, 0, -gr); ctx.fill();
+      ctx.restore();
+    }
+    for (let i = 0; i < 4; i++) {
+      const u = (t * 0.32 + i / 4) % 1;
+      ctx.fillStyle = alpha(i % 2 ? PAL.gold : '#fffaf0', Math.sin(u * Math.PI) * 0.72);
+      ctx.beginPath(); ctx.arc(p[0] + Math.sin(u * 4 + i * 2) * s * 0.65, p[1] - s * (0.4 + u * 1.4), Math.max(0.9, s * 0.04), 0, TAU); ctx.fill();
+    }
   } else if (!small) { ctx.strokeStyle = PAL.parchment; ctx.lineWidth = Math.max(1, s * 0.05); ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.1); ctx.lineTo(hx - f * s * 0.05, hy - s * 0.38); ctx.lineTo(hx - f * s * 0.15, hy - s * 0.48); ctx.moveTo(hx - f * s * 0.04, hy - s * 0.28); ctx.lineTo(hx + f * s * 0.08, hy - s * 0.4); ctx.stroke(); }
 }
 

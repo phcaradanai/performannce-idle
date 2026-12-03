@@ -179,6 +179,17 @@ function lamp(g, x, y, size, color, glow = .55) {
   oval(g, x, y, r, r, wash);
   oval(g, x, y, size, size, color);
 }
+function glint(g, x, y, r, col = cream, a = .85) {
+  if (a <= .02) return;
+  g.save(); g.translate(x, y);
+  for (const [rad, fill] of [[r, alpha(col, a * .7)], [r * .52, alpha('#fffaf0', a)]]) {
+    g.fillStyle = fill; g.beginPath();
+    g.moveTo(0, -rad); g.quadraticCurveTo(0, 0, rad, 0);
+    g.quadraticCurveTo(0, 0, 0, rad); g.quadraticCurveTo(0, 0, -rad, 0);
+    g.quadraticCurveTo(0, 0, 0, -rad); g.fill();
+  }
+  g.restore();
+}
 function wing(g, side, power, bright, dark) {
   g.save();
   g.scale(side, power);
@@ -429,22 +440,35 @@ function catBus(g, t) {
   }
   shape(g, `M-1.55 -.15Q-2.35 ${-.55 + sw} -2.55 ${-.2 + sw}Q-2.05 .12 -1.45 .08Z`, paint(g, '#e49f66', '#9e5c42'));
   shape(g, 'M-1.58 -.45Q-.95 -.9 .55 -.85Q1.48 -.82 1.62 -.22Q1.64 .38 .85 .42H-1.28Q-1.65 .35 -1.58 -.45Z', paint(g, '#f0be7a', '#b56e4c'));
-  for (const sx of [-.9, -.35, .2]) oval(g, sx, -.62, .13, .22, alpha('#8d5646', .55));
+  for (const sx of [-.9, -.35, .2]) oval(g, sx, -.62, .13, .22, alpha('#8d5646', .58));
   for (const wx of [-.85, -.3, .25, .75]) {
-    shape(g, `M${wx - .15} -.42h.3v.38h-.3Z`, paint(g, '#fff2c9', '#d8a65a'), ink, .04);
+    shape(g, `M${wx - .15} -.42h.3v.38h-.3Z`, paint(g, '#fff6d6', '#e2ad58'), ink, .04);
   }
+  // expressive glowing cat-eyes + cheerful crescent grin
+  oval(g, 1.30, -.46, .085, .075, '#fff6c8'); oval(g, 1.48, -.44, .075, .07, '#fff6c8');
+  oval(g, 1.31, -.46, .025, .055, ink); oval(g, 1.49, -.44, .022, .05, ink);
+  stroke(g, 'M1.18 -.18Q1.38 -.04 1.56 -.18', '#fff4d4', .048);
   shape(g, 'M.9 -.78L1.18 -1.16L1.35 -.72Z', '#e49f66');
   shape(g, 'M1.25 -.74L1.52 -1.1L1.58 -.62Z', '#e49f66');
   lamp(g, 1.48, -.28, .12, '#fff4b0', .85);
+  glint(g, 1.54, -.28, .18, '#fffaf0', .75);
 }
 function broomWitch(g, t) {
-  const bob = Math.sin(t * 4) * .08;
+  const bob = Math.sin(t * 4) * .08, sw = Math.sin(t * 6) * .08;
   stroke(g, `M-1.45 ${.12 + bob}L1.35 ${-.08 + bob}`, '#876049', .09);
   shape(g, `M-1.92 ${.04 + bob}L-1.28 ${.06 + bob}L-1.35 ${.22 + bob}L-1.88 ${.3 + bob}Z`, paint(g, '#e0ba72', '#a67b42'));
+  // streaming starry cloak behind witch
+  shape(g, `M-.22 ${-.26 + bob}Q-.95 ${-.15 + bob + sw} -1.42 ${-.02 + bob - sw}Q-.85 ${.16 + bob} -.25 ${.12 + bob}Z`, paint(g, '#7c629e', '#46385e'), '');
   shape(g, `M-.52 ${-.25 + bob}Q-.05 ${-.55 + bob} .45 ${-.18 + bob}L.25 ${.12 + bob}Q-.25 .24 -.65 .18Z`, paint(g, '#9a7eb8', '#52436e'));
   oval(g, .28, -.42 + bob, .2, .2, '#e8c4a6');
   shape(g, `M-.08 ${-.52 + bob}L.66 ${-.52 + bob}L.12 ${-1.15 + bob}Z`, paint(g, '#7c629e', '#46385e'));
-  lamp(g, 1.38, .02 + bob, .11, '#ffe49e', .8);
+  stroke(g, `M.04 ${-.58 + bob}H.50`, brass, .05);
+  lamp(g, 1.38, .02 + bob, .12, '#ffe49e', .85);
+  glint(g, 1.38, .02 + bob, .24, '#fffaf0', .82);
+  for (let i = 0; i < 3; i++) {
+    const u = (t * .9 + i / 3) % 1;
+    glint(g, -0.5 - u * 1.4, -.12 + bob + Math.sin(u * 5 + i) * .16, .14 * (1 - u * .4), cream, (1 - u) * .78);
+  }
 }
 function paperBoat(g, t) {
   g.save(); g.rotate(Math.sin(t * 2.5) * .068);
@@ -490,22 +514,40 @@ function clockworkOwl(g, t) {
 function fireflyWhale(g, t) {
   const und = Math.sin(t * 1.6) * .12;
   shape(g, `M-1.55 ${.08 + und}Q-.95 -.62 .45 -.48Q1.55 -.36 1.75 .06Q1.45 .52 .25 .46Q-.85 .42 -1.55 ${.08 + und}Z`, paint(g, '#b4e4ec', '#5e88a6'));
-  shape(g, `M-1.52 ${.08 + und}L-2.15 ${-.32 + und * 1.3}L-1.92 ${.08 + und}L-2.15 ${.45 + und * 1.3}Z`, '#7eb4c8');
-  shape(g, 'M-.55 .14Q.45 .48 1.55 .12Q.85 .55 -.25 .48Z', alpha(cream, .55), '');
-  oval(g, 1.18, -.05, .055, .055, ink);
-  for (let i = 0; i < 4; i++) lamp(g, -.7 + i * .52, -.12 + Math.sin(t * 3 + i) * .08, .085, '#fff4b0', .75);
+  shape(g, `M-1.52 ${.08 + und}L-2.18 ${-.34 + und * 1.3}L-1.92 ${.08 + und}L-2.18 ${.46 + und * 1.3}Z`, paint(g, '#8cc8d8', '#4c7596'));
+  shape(g, 'M-.55 .14Q.45 .48 1.55 .12Q.85 .55 -.25 .48Z', alpha(cream, .58), '');
+  // sculpted pectoral fin + glowing ventral pleats + upper sheen
+  shape(g, 'M.45 .20Q.15 .52 -.22 .46Q.08 .22 .35 .16Z', paint(g, '#a4dbe6', '#5e88a6'), '');
+  stroke(g, 'M-.45 .24Q.25 .38 .85 .28 M-.30 .32Q.35 .44 .75 .35', alpha('#6f96b0', .48), .035);
+  oval(g, .4, -.32, .45, .07, alpha('#ffffff', .45), .1);
+  oval(g, 1.18, -.05, .062, .062, ink); oval(g, 1.16, -.07, .02, .02, cream);
+  for (let i = 0; i < 4; i++) {
+    const lx = -.7 + i * .52, ly = -.12 + Math.sin(t * 3 + i) * .08;
+    lamp(g, lx, ly, .09, '#fff4b0', .8);
+    glint(g, lx, ly, .22, '#fffaf0', .55 + .35 * Math.sin(t * 4 + i));
+  }
+  for (let i = 0; i < 4; i++) {
+    const u = (t * .55 + i / 4) % 1;
+    glint(g, -1.6 - u * 1.3, .06 + Math.sin(u * 4 + i * 2) * .25, .14 * (1 - u * .4), '#fff4b0', (1 - u) * .8);
+  }
 }
 function moonRabbit(g, t) {
   const hop = Math.abs(Math.sin(t * 2.8)) * .16;
-  // glowing crescent vessel + little white rabbit with mortar
-  shape(g, 'M-1.1 -.35Q-.35 .65 1.15 .05Q.25 .95 -1.1 -.35Z', paint(g, '#fff3c4', '#e4b968'));
+  // glowing golden crescent vessel + starlight glints + white moon rabbit with pestle
+  shape(g, 'M-1.1 -.35Q-.35 .65 1.15 .05Q.25 .95 -1.1 -.35Z', paint(g, '#fff6cf', '#e4b968'));
+  stroke(g, 'M-.82 .02Q-.15 .58 .82 .16', alpha('#ffffff', .65), .04);
   const fur = paint(g, '#fff6e8', '#a4a4b7', -.70 - hop, .23 - hop);
   oval(g, .05, -.15 - hop, .34, .26, fur);
   oval(g, .25, -.38 - hop, .2, .18, fur);
   oval(g, .16, -.66 - hop, .07, .22, fur, -.18);
   oval(g, .3, -.66 - hop, .07, .22, fur, .1);
-  oval(g, .31, -.4 - hop, .035, .045, ink);
-  lamp(g, .05, -.18 - hop, .14, '#fff6cc', .45);
+  oval(g, .31, -.4 - hop, .038, .048, ink); oval(g, .30, -.41 - hop, .014, .016, '#ffffff');
+  // wooden pestle bobbing gently
+  const pest = Math.sin(t * 5.6) * .08;
+  stroke(g, `M.38 ${-.12 - hop}L.50 ${-.32 - hop + pest}`, brass, .055);
+  lamp(g, .05, -.18 - hop, .16, '#fff6cc', .55);
+  glint(g, -.95, -.28, .22, '#fffaf0', .65 + .3 * Math.sin(t * 3.5));
+  glint(g, 1.05, .02, .20, '#fff2b0', .65 + .3 * Math.cos(t * 3.5));
 }
 
 function cameoSize(flow) {
