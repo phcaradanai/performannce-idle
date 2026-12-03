@@ -42,6 +42,7 @@ function setField(pid, fn) {
 // ------------------------------------------------------------------ open
 export async function openModel(id) {
   const L = host();
+  id = L?.rig.modelFor?.(id) ?? id;   // an event's catalog entry opens its first character
   if (!L || !L.rig.models[id]) return false;
   st.id = id; st.sel = null; st.t = 0; st.dirty = false; $('mdDirty').hidden = true;
   const m = L.rig.models[id];
@@ -66,12 +67,14 @@ function backdrop(g, w, h, gy) {
 }
 function viewport(cv, which) {
   const g = cv.getContext('2d'), w = cv.width, h = cv.height, L = host();
-  const ppu = 95 * st.zoom, ox = w / 2 + st.panX, oy = h * 0.52 + st.panY, gy = oy + 0.6 * ppu;
+  // cameos stand on the cameo ground line (y = 0.6); event characters on their feet (y = 0) and may ask for a wider frame
+  const m = L.rig.models[st.id], gU = m.ground ?? 0.6, ppu = 95 * st.zoom * (m.viewScale ?? 1), ox = w / 2 + st.panX;
+  const gy = gU === 0.6 ? h * 0.52 + st.panY + 0.6 * ppu : h * 0.82 + st.panY, oy = gy - gU * ppu;
   backdrop(g, w, h, gy);
   // a soft contact shadow, the same for both versions
   g.fillStyle = 'rgba(70,55,79,.16)'; g.beginPath(); g.ellipse(ox, gy, ppu * 1.5, ppu * 0.12, 0, 0, Math.PI * 2); g.fill();
   g.save(); g.translate(ox, oy); g.scale(ppu, ppu);
-  if (which === 'old') { if (!L.rig.drawOld(g, st.id, st.t)) { g.restore(); g.fillStyle = '#7a6a80'; g.font = '13px Segoe UI'; g.fillText('No previous painting for this asset', 20, 30); return; } }
+  if (which === 'old') { if (!L.rig.drawOld(g, st.id, st.t, st.clip)) { g.restore(); g.fillStyle = '#7a6a80'; g.font = '13px Segoe UI'; g.fillText('No previous painting for this asset', 20, 30); return; } }
   else L.rig.draw(g, st.id, viewOpts(st.sil ? { flat: '#46374f', select: null } : {}));
   g.restore();
   if (which === 'new' && st.pivots && !st.sil) {
@@ -95,8 +98,8 @@ function gameStrip(cv) {
   backdrop(q, cw, ch, gy);
   for (const [which, x] of [['old', cw * 0.27], ['new', cw * 0.73]]) {
     q.fillStyle = 'rgba(70,55,79,.16)'; q.beginPath(); q.ellipse(x, gy, px * 1.4, px * 0.1, 0, 0, Math.PI * 2); q.fill();
-    q.save(); q.translate(x, gy - 0.6 * px); q.scale(px, px);
-    if (which === 'old') L.rig.drawOld(q, st.id, st.t); else L.rig.draw(q, st.id, { t: st.t, clip: st.clip });
+    q.save(); q.translate(x, gy - (L.rig.models[st.id].ground ?? 0.6) * px); q.scale(px, px);
+    if (which === 'old') L.rig.drawOld(q, st.id, st.t, st.clip); else L.rig.draw(q, st.id, { t: st.t, clip: st.clip });
     q.restore();
   }
   g.imageSmoothingEnabled = false; g.clearRect(0, 0, w, h); g.drawImage(gameCv, 0, 0, cw * mag, ch * mag);
@@ -311,4 +314,4 @@ async function save() {
   if (r?.ok) { st.snapshot = JSON.stringify(model(), (k, v) => (k === '_rev' ? undefined : v)); st.dirty = false; $('mdDirty').hidden = true; HOST.log(`${st.id}: saved to public/js/models/${st.id}.js (the game loads it on its next start)`); }
   else HOST.log(`${st.id}: saving needs the dev server started with CD_LAB_WRITE=1 (status ${r?.status ?? 'offline'}). Use Copy JSON instead.`);
 }
-export const hasModel = (id) => !!host()?.rig.models[id];
+export const hasModel = (id) => !!(host()?.rig.modelFor?.(id) ?? host()?.rig.models[id]);

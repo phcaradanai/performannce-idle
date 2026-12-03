@@ -8,6 +8,15 @@ import { cam } from './cam.js';
 import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen, H } from './util.js';
 import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
+import { RIG } from './artdir.js';
+import { drawRig } from './rig.js';
+import { MODELS } from './models/index.js';
+
+// Living Ink: Juniper and the horde are rigged models (js/models/constable.js, shambler.js); the painters keep the
+// previous drawings for the Lab's version comparison
+let OLD = false;
+const rigged = (id) => (RIG && !OLD && MODELS[id]) || null;
+const HATS = { tuft: 'tuft', cone: 'hatCone', party: 'hatParty', bun: 'hatBun', bowler: 'hatBowler' };
 
 let INK = '#4e3e4d', inkGen = -1;
 const CREAM = '#fff5dc';
@@ -42,6 +51,15 @@ function comicWord(g, text, x, y, size, fill, a, rot = -0.1) {
 // pose: run phase, stride amount, lean, aim, recoil, radio, gesture, panic, hat lift, talk, skid
 function drawOfficer(g, u, P) {
   const { run = 0, amt = 0, lean = 0, aim = 0, recoil = 0, radio = 0, gest = '', gt = 0, panic = 0, hatUp = 0, talk = 0, skid = 0, t = 0, ledOn = 0 } = P;
+  const rm = rigged('constable');
+  if (rm) {
+    oval(g, 0, 0, u * 0.52, u * 0.1, alpha(INK, 0.22));
+    const base = skid ? 'skid' : amt > 0.05 ? 'run' : 'stand', tt = amt > 0.05 && !skid ? run / (TAU * 2.6) : t;
+    const o = aim > 0.02 ? { clip: 'aim', from: base, mix: aim } : radio > 0.02 ? { clip: 'radio', from: base, mix: radio }
+      : gest === 'shrug' ? { clip: 'shrug', from: base, mix: smooth(gt) } : { clip: base };
+    g.save(); g.translate(0, -hatUp * u * 0.2); g.rotate(lean * 0.5 - recoil * 0.05); g.scale(u, u); drawRig(g, rm, { t: tt, ...o }); g.restore();
+    return;
+  }
   g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
   oval(g, 0, 0, u * 0.52, u * 0.1, alpha(INK, 0.22));
   const bob = amt ? Math.abs(Math.sin(run)) * 0.07 * u * amt : Math.sin(t * 2.2) * 0.008 * u;
@@ -165,6 +183,15 @@ const ZK = [
 function drawZombie(g, u, Z) {
   const { ph = 0, kind = 0, daze = 0, trip = 0, t = 0, hatOff = false } = Z;
   const K = ZK[kind % ZK.length];
+  const rm = rigged('shambler');
+  if (rm) {
+    const us = u * K.sz, hide = Object.values(HATS).filter((id) => hatOff || id !== HATS[K.hat]);
+    if (!K.tie) hide.push('tie');
+    oval(g, 0, 0, us * 0.5, us * 0.1, alpha(INK, 0.2));
+    const o = trip > 0.02 ? { clip: 'trip', from: 'shamble', mix: trip } : daze > 0.3 ? { clip: 'daze' } : { clip: 'shamble' };
+    g.save(); g.scale(us, us); drawRig(g, rm, { t: daze > 0.3 ? t : ph / (TAU * 0.9), tint: { tee: K.tee, pants: K.pants }, hide, ...o }); g.restore();
+    return;
+  }
   g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
   u *= K.sz;
   oval(g, 0, 0, u * 0.5, u * 0.1, alpha(INK, 0.2));
@@ -394,3 +421,15 @@ function radioBubble(g, x, y, text, a, t) {
   lines.forEach((l, i) => g.fillText(l, lx + 28, ly + 12 + i * 14));
   g.restore();
 }
+
+// ------------------------------------------------------------------ the previous painters, for the Visual Lab's version comparison
+const oldP = (fn) => (g, t, clip) => {   // drawn in pixel space at the frame's scale k (the painters size lines in pixels)
+  const tf = g.getTransform(), k = Math.hypot(tf.a, tf.b) || 1;
+  OLD = true; g.save(); g.scale(1 / k, 1 / k);
+  try { fn(g, t, clip, k); } finally { g.restore(); OLD = false; }
+};
+export const patrolPainters = {
+  constable: oldP((g, t, clip, k) => drawOfficer(g, k, { t, run: t * 16, amt: clip === 'run' ? 1 : 0, skid: clip === 'skid' ? 1 : 0, aim: clip === 'aim' ? 1 : 0,
+    radio: clip === 'radio' ? 1 : 0, gest: clip === 'shrug' ? 'shrug' : '', gt: 1, talk: clip === 'radio' ? 1 : 0 })),
+  shambler: oldP((g, t, clip, k) => drawZombie(g, k, { ph: t * 6.4, kind: 0, t, daze: clip === 'daze' ? 1 : 0, trip: clip === 'trip' ? 1 : 0 })),
+};

@@ -9,6 +9,9 @@ import * as A from './art.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU, H as hx } from './util.js';
 import { inkCol } from './inkwell.js';
 import { t as tr } from './i18n.js';
+import { RIG } from './artdir.js';
+import { drawRig } from './rig.js';
+import { MODELS } from './models/index.js';
 
 export const STAGE_X = 24.5;
 const SC = 1.4;   // the touring troupe is drawn larger than life: the wagon reads as a landmark, Lumen stands over the folk
@@ -113,6 +116,8 @@ function folk(i, cloth, hat, h = 0.96) {
   return { cloth, cloth2: 'cream', skin: [PAL.skin, PAL.skin2, PAL.skin3][i % 3], hair: ['#6b4a3a', '#3e3040', '#c9925a'][i % 3],
     hat, tool: null, facing: 1, phase: 0, seed: 300 + i * 7, moving: false, h, role: h < 0.8 ? 'child' : 'townsfolk' };
 }
+let OLD = false;   // the Lab's version comparison draws the previous painters even under Living Ink
+const BAND_K = 0.95;   // a rigged player's model unit, in units of the show's s
 const BAND = [
   { ox: -1.45, p: { cloth: 'teal', cloth2: 'cream', skin: null, hair: '#3e3040', hat: 'plume', capc: 'mustard', tool: 'lute', facing: 1, phase: 0, seed: 411, moving: false, h: 0.92, role: 'bard' } },
   { ox: 1.3, p: { cloth: 'coral', cloth2: 'cream', skin: null, hair: '#c9925a', hat: 'none', tool: null, facing: -1, phase: 0, seed: 417, moving: false, h: 0.88, role: 'townsfolk' } },
@@ -237,7 +242,13 @@ function drawShow(ctx, px, py, s, dir, st, t, night, light) {
       d.emote = st.high > 0.4 ? 'joy' : null;
       d.facing = (i ? -1 : 1);
       const bx = b.ox * s, by = hinge;
-      if (i === 1) { ctx.beginPath(); ctx.ellipse(bx - 0.34 * s, by - 0.28 * s, 0.24 * s, 0.28 * s, 0, 0, TAU); inkFill(PAL.coral, iw2); ctx.beginPath(); ctx.ellipse(bx - 0.34 * s, by - 0.55 * s, 0.24 * s, 0.07 * s, 0, 0, TAU); inkFill(PAL.cream, iw2); }
+      if (i === 1 && !(RIG && MODELS.drummer)) { ctx.beginPath(); ctx.ellipse(bx - 0.34 * s, by - 0.28 * s, 0.24 * s, 0.28 * s, 0, 0, TAU); inkFill(PAL.coral, iw2); ctx.beginPath(); ctx.ellipse(bx - 0.34 * s, by - 0.55 * s, 0.24 * s, 0.07 * s, 0, 0, TAU); inkFill(PAL.cream, iw2); }
+      const bm = RIG && !OLD && MODELS[i ? 'drummer' : 'bard'];
+      if (bm) {   // Living Ink: the rigged players (js/models/bard.js, drummer.js) face the singer and play through the song
+        ctx.save(); ctx.globalAlpha = bandIn; ctx.translate(bx, by); ctx.scale(s * BAND_K, s * BAND_K);
+        drawRig(ctx, bm, { t: t + i * 0.37, clip: d.action ? 'play' : 'stand' }); ctx.restore();
+        return;
+      }
       ctx.save(); ctx.globalAlpha = bandIn; d.noShadow = true; A.drawPerson(ctx, bx, by, s * 0.7, d, t); ctx.restore();
     });
   }
@@ -254,6 +265,8 @@ function wheel(ctx, x, y, r, rot, ink, iw, wood) {
 }
 
 function drawPony(ctx, s, st, t, ink, iw) {
+  // Living Ink: the rigged pony (js/models/pony.js), walking while the wagon rolls, grazing once it stands
+  if (RIG && !OLD && MODELS.pony) { ctx.save(); ctx.translate(3.25 * s, 0); ctx.scale(s, s); drawRig(ctx, MODELS.pony, { t, clip: st.moving ? 'walk' : 'graze' }); ctx.restore(); return; }
   const coat = mixHex(PAL.cream, PAL.wheat, 0.4), mane = mixHex(PAL.woodDark, PAL.wood2, 0.3), walk = st.moving ? t * 7 : 0;
   const graze = !st.moving ? Math.max(0, Math.sin(t * 0.35)) ** 3 : 0;
   ctx.save(); ctx.translate(3.25 * s, 0);
@@ -304,9 +317,18 @@ function drawLumen(ctx, x, y, s, st, t, ink, iw0, light, px, py, dir) {
   // moonlight-silver hair, a rose bodice and cream puffed sleeves: every part reads against the night backdrop
   const cloth = mixHex(PAL.rose, PAL.coral, 0.3), sleeve = mixHex(PAL.cream, PAL.lavender, 0.25), skin = PAL.skin2, hair = hx('#e6def2');
   ctx.save(); ctx.translate(x, y); ctx.globalAlpha = k;
-  const sway = st.bow ? 0 : Math.sin(t * 1.6) * 0.05 + (st.pose === 'heart' ? 0.04 : 0);
+  const rig = RIG && !OLD && MODELS.lumen;   // the model carries its own sway and bow
+  const sway = st.bow || rig ? 0 : Math.sin(t * 1.6) * 0.05 + (st.pose === 'heart' ? 0.04 : 0);
   ctx.rotate(sway);
-  if (st.bow) { ctx.translate(0, -0.9 * s); ctx.rotate(-0.45 * Math.sin(Math.PI * clamp(st.bow * 1.4)) ); ctx.translate(0, 0.9 * s); }
+  if (st.bow && !rig) { ctx.translate(0, -0.9 * s); ctx.rotate(-0.45 * Math.sin(Math.PI * clamp(st.bow * 1.4)) ); ctx.translate(0, 0.9 * s); }
+  // Living Ink: the rigged Lumen (js/models/lumen.js). Her staged poses are clips; each phrase eases from the last pose
+  const pu = st.singing ? ease(st.phraseU / 0.3) : 1;
+  let cx2 = -0.04 * s, cy2 = -1.7 * s - 0.31 * s - 0.42 * s;
+  if (rig) {
+    ctx.save(); ctx.scale(s, s);
+    drawRig(ctx, MODELS.lumen, { t, clip: st.pose, from: st.prev, mix: st.bow ? clamp(st.bow * 1.4) : pu, glow: 0.6 + glow * 0.8 });
+    ctx.restore();
+  } else {
   // the ribbon behind her
   const rw = Math.sin(t * 2.1) * 0.18;
   ctx.strokeStyle = ink; ctx.lineWidth = s * 0.08 + iw * 2; ctx.beginPath(); ctx.moveTo(-0.1 * s, -1.15 * s); ctx.bezierCurveTo(-0.6 * s, (-1.0 + rw) * s, -0.75 * s, (-0.5 - rw) * s, -1.05 * s, (-0.45 + rw) * s); ctx.stroke();
@@ -328,7 +350,7 @@ function drawLumen(ctx, x, y, s, st, t, ink, iw0, light, px, py, dir) {
   // bodice
   ctx.beginPath(); ctx.moveTo(-0.16 * s, -1.4 * s); ctx.lineTo(0.16 * s, -1.4 * s); ctx.lineTo(0.2 * s, -1.02 * s); ctx.lineTo(-0.2 * s, -1.02 * s); ctx.closePath(); ctx.fillStyle = cloth; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = iw; ctx.stroke();
   // arms: eased between the previous phrase's pose and this one
-  const pu = st.singing ? ease(st.phraseU / 0.3) : 1, A0 = POSES[st.prev] || POSES.rest, A1 = POSES[st.pose] || POSES.rest;
+  const A0 = POSES[st.prev] || POSES.rest, A1 = POSES[st.pose] || POSES.rest;
   const aL = lerp(A0[0], A1[0], pu) + Math.sin(t * 2.4) * 0.06, aR = lerp(A0[1], A1[1], pu) + Math.sin(t * 2.4 + 1) * 0.06;
   const arm = (sx2, a, side) => {
     ctx.save(); ctx.translate(sx2, -1.34 * s); ctx.rotate(side * a);
@@ -354,10 +376,11 @@ function drawLumen(ctx, x, y, s, st, t, ink, iw0, light, px, py, dir) {
   ctx.fillStyle = hx('#7b3a3a'); ctx.beginPath(); ctx.ellipse(r * 0.3, hc + r * 0.55, r * 0.13, r * Math.max(0.03, mo), 0, 0, TAU); ctx.fill(); ctx.stroke();
   // the crescent headdress on a slender stalk, and the star at its tip that glints
   ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1, s * 0.06); ctx.beginPath(); ctx.moveTo(0, hc - r); ctx.lineTo(-0.04 * s, hc - r - 0.22 * s); ctx.stroke();
-  const cx2 = -0.04 * s, cy2 = hc - r - 0.42 * s;
+  cx2 = -0.04 * s; cy2 = hc - r - 0.42 * s;
   ctx.beginPath(); ctx.arc(cx2, cy2, 0.2 * s, Math.PI * 0.25, Math.PI * 1.75); ctx.arc(cx2 + 0.08 * s, cy2 - 0.02 * s, 0.15 * s, Math.PI * 1.75, Math.PI * 0.25, true); ctx.closePath();
   ctx.fillStyle = PAL.gold; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = iw; ctx.stroke();
   arm(0.17 * s, aR, -1);
+  }
   // the high note and the reveal: a glint off the crescent and a shimmer rising from the gown
   const gl = Math.max(st.glint, st.high);
   if (gl > 0.02) {
@@ -383,3 +406,20 @@ function sparkle(ctx, x, y, r) {
   ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
   ctx.fill();
 }
+
+// ------------------------------------------------------------------ the previous painters, for the Visual Lab's version comparison
+// Each draws one troupe member in its model's unit space (feet at y = 0), mid-song, so old and new can be compared live.
+const LAB_ST = (t, pose = 'open') => ({ e: T_SING + 2 + t, left: 60, singing: true, bow: 0, pose, prev: pose, phraseU: 0.5, high: pose === 'reach' ? 0.8 : 0, glint: 0,
+  moving: true, roll: t * 2, q: 1, c: 1, reveal: 1, step: 1, lit: () => 1, cheer: false });
+const noLight = () => {};
+const old = (fn) => (g, t, clip) => {   // drawn in pixel space at the frame's scale k (the painters size lines in pixels)
+  const tf = g.getTransform(), k = Math.hypot(tf.a, tf.b) || 1;
+  OLD = true; g.save(); g.scale(1 / k, 1 / k);
+  try { fn(g, t, clip, k); } finally { g.restore(); OLD = false; }
+};
+export const concertPainters = {
+  lumen: old((g, t, clip, k) => drawLumen(g, 0, 0, k, LAB_ST(t, POSES[clip] ? clip : 'open'), t, inkCol(), k * 0.07, noLight, 0, 0, 1)),
+  pony: old((g, t, clip, k) => { g.save(); g.translate(-3.25 * k, 0); drawPony(g, k, { ...LAB_ST(t), moving: clip !== 'graze' }, t, inkCol(), Math.max(1, k * 0.07)); g.restore(); }),
+  bard: old((g, t, clip, k) => { const d = { ...BAND[0].p, skin: PAL.skin2, action: 'play', actT: t * 0.6, facing: 1, noShadow: true }; A.drawPerson(g, 0, 0, k / BAND_K * 0.7, d, t); }),
+  drummer: old((g, t, clip, k) => { const d = { ...BAND[1].p, skin: PAL.skin3, action: 'play', actT: t * 0.9, facing: -1, noShadow: true }; A.drawPerson(g, 0, 0, k / BAND_K * 0.7, d, t); }),
+};

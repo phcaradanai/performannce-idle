@@ -29,6 +29,8 @@
 //   glow (true: self-lit, no shadow)
 // Clips: { name: { ch: { partId: { rz: ['sin', amp, hz, phase, bias] | ['spin', radPerSec] | ['keys', period, [[u,v],...]] } } } }
 //   channel targets: x y z (pivot offset), rx ry rz, s (uniform scale), sx sy sz, vis (shown while > 0)
+// drawRig(g, model, { t, clip, from, mix, yaw, pitch, tint, hide, ... }): `from` + `mix` ease between two clips' poses;
+//   `tint` { matId: '#hex' } recolours materials for this draw, `hide` [partId] leaves parts (and their children) out
 import { PAL, theme, themeGen, mixHex, alpha, H, clamp } from './util.js';
 import { inkCol } from './inkwell.js';
 import { drawFire, fireCols } from './fire.js';
@@ -65,17 +67,29 @@ export function viewM(yaw, pitch) {
 
 // ---------------------------------------------------------------- materials (resolved per palette generation)
 const matCache = new WeakMap();
-function resolveMats(model) {
+function resolveMats(model, tint) {
+  const key = tint ? JSON.stringify(tint) : '';
   let c = matCache.get(model);
-  if (c && c.gen === themeGen && c.rev === model._rev) return c.m;
-  const m = {};
-  for (const [id, d] of Object.entries(model.mats || {})) {
+  if (c && c.gen === themeGen && c.rev === model._rev && c.key === key) return c.m;
+  if (tint) {   // one model, many looks (a crowd's shirts): a small cache of tinted material sets per model
+    c = matCache.get(model)?.tints?.get(key);
+    if (c && c.gen === themeGen && c.rev === model._rev) return c.m;
+  }
+  const m = {}, src = tint ? Object.fromEntries(Object.entries(model.mats || {}).map(([id, d]) => [id, tint[id] ? { ...d, base: tint[id], shade: undefined } : d])) : model.mats || {};
+  for (const [id, d] of Object.entries(src)) {
     const raw = d.base || '#cccccc', base = raw[0] === '#' ? H(raw, d.glow ? 0.03 : 0.08) : (PAL[raw] || '#cccccc');
     const shade = d.shade ? (d.shade[0] === '#' ? H(d.shade, 0.1) : PAL[d.shade]) : mixHex(base, mixHex(theme.shadeCol, '#2a2340', 0.35), 0.34);
     m[id] = { base, shade, lite: mixHex(base, '#fffdf4', 0.45), back: d.back ? (d.back[0] === '#' ? H(d.back, 0.08) : PAL[d.back]) : shade,
       gloss: d.gloss || 0, ink: d.ink !== false, glow: !!d.glow, alpha: d.alpha ?? 1 };
   }
-  matCache.set(model, { gen: themeGen, rev: model._rev, m });
+  if (tint) {
+    let base = matCache.get(model);
+    if (!base) { resolveMats(model); base = matCache.get(model); }
+    (base.tints ||= new Map()).set(key, { gen: themeGen, rev: model._rev, m });
+    if (base.tints.size > 24) base.tints.delete(base.tints.keys().next().value);
+    return m;
+  }
+  matCache.set(model, { gen: themeGen, rev: model._rev, key, m, tints: matCache.get(model)?.tints });
   return m;
 }
 export const touch = (model) => { model._rev = (model._rev || 0) + 1; };
@@ -128,18 +142,36 @@ function kitChannels(model, clip) {
   }
   return out;
 }
-// the pose: every part's matrix in model space for clip `clip` at time t
-export function pose(model, t, clip) {
+// one part's channel values for a clip at time t ({ rz: 0.4, ... }), or null when the clip does not move it
+function chVals(p, C, K, t) {
+  const kc = K[p.id], mc = C[p.id];
+  const ch = kc ? (mc ? { ...kc.ch, ...mc } : kc.ch) : mc;
+  if (!ch) return null;
+  const v = {};
+  for (const k in ch) v[k] = chan(ch[k], kc && !(mc && k in mc) ? t + kc.phase : t);
+  return v;
+}
+// the pose: every part's matrix in model space for clip `clip` at time t. With `from` and `mix` (0..1) the channels
+// ease from clip `from` to `clip` (an event stepping between staged poses: a singer's phrases, a bow)
+export function pose(model, t, clip, from, mix = 1) {
   const name = clip || model.clip, C = model.clips?.[name]?.ch || {}, K = kitChannels(model, name), out = new Map();
+  const blend = from && from !== name && mix < 1, C0 = blend ? model.clips?.[from]?.ch || {} : null, K0 = blend ? kitChannels(model, from) : null;
   for (const p of flatParts(model)) {
-    const kc = K[p.id], mc = C[p.id];
-    const ch = kc ? (mc ? { ...kc.ch, ...mc } : kc.ch) : mc, tt = kc && !mc ? t + kc.phase : t;
+    let ch = chVals(p, C, K, t);
+    if (blend) {
+      const a = chVals(p, C0, K0, t) || {}, b = ch || {}, m = {};
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const z0 = k === 'vis' ? 1 : 0;
+        m[k] = k === 'vis' ? (b[k] ?? z0) : (a[k] ?? z0) + ((b[k] ?? z0) - (a[k] ?? z0)) * mix;
+      }
+      ch = m;
+    }
     const at = p.at || [0, 0, 0], r = p.rot || [0, 0, 0];
-    let x = at[0], y = at[1], z = at[2], rx = r[0], ry = r[1], rz = r[2], s = p.s ?? 1, vis = 1; void tt;
+    let x = at[0], y = at[1], z = at[2], rx = r[0], ry = r[1], rz = r[2], s = p.s ?? 1, vis = 1;
     let sx = Array.isArray(s) ? s[0] : s, sy = Array.isArray(s) ? s[1] : s, sz = Array.isArray(s) ? s[2] : s;
     if (ch) {
       for (const k in ch) {
-        const v = chan(ch[k], kc && !(mc && k in mc) ? t + kc.phase : t);
+        const v = ch[k];
         if (k === 'x') x += v; else if (k === 'y') y += v; else if (k === 'z') z += v;
         else if (k === 'rx') rx += v; else if (k === 'ry') ry += v; else if (k === 'rz') rz += v;
         else if (k === 's') { sx *= 1 + v; sy *= 1 + v; sz *= 1 + v; }
@@ -360,14 +392,15 @@ export function drawRig(g, model, o = {}) {
   const tf = g.getTransform(), ppu = o.ppu || Math.max(1e-3, Math.hypot(tf.a, tf.b)), mirrored = tf.a * tf.d < 0;
   const cam = model.cam || {};
   const V = viewM(o.yaw ?? cam.yaw ?? 0.3, o.pitch ?? cam.pitch ?? 0.16);
-  const P = pose(model, o.t || 0, o.clip);
-  const mats = resolveMats(model);
+  const P = pose(model, o.t || 0, o.clip, o.from, o.mix);
+  const mats = resolveMats(model, o.tint);
   mats._ = mats._ || { base: '#cccccc', shade: '#999999', lite: '#eeeeee', back: '#999999', ink: true };
   // key light from the upper left of the picture (mirrored cameos keep the light where the world has it)
   const S = { ppu, t: o.t || 0, mats, ink: o.ink || inkCol(), inkU: model.ink ?? 0.045, lx: mirrored ? 0.55 : -0.55, ly: -0.84,
     flat: o.flat || null, glow: o.glow ?? 1, wind: o.wind, fc: fireCols() };
-  const items = [];
+  const items = [], hidden = o.hide?.length ? new Set() : null;
   for (const { M, vis, p } of P.values()) {
+    if (hidden && (o.hide.includes(p.id) || hidden.has(p.parent))) { hidden.add(p.id); continue; }
     if (vis <= 0 || p.hide) continue;
     for (const it of build(p, M, V, g)) { it.id = p.id; items.push(it); }
   }
@@ -395,5 +428,5 @@ export function drawRig(g, model, o = {}) {
 // pivots projected to the picture, for the Lab's handles: [{ id, x, y, depth }]
 export function pivots(model, o = {}) {
   const V = viewM(o.yaw ?? model.cam?.yaw ?? 0.3, o.pitch ?? model.cam?.pitch ?? 0.16);
-  return [...pose(model, o.t || 0, o.clip).values()].filter(({ p }) => !p.hide).map(({ M, p }) => { const q = ap(mul(V, M), 0, 0, 0); return { id: p.id, x: q[0], y: q[1], depth: q[2] }; });
+  return [...pose(model, o.t || 0, o.clip, o.from, o.mix).values()].filter(({ p }) => !p.hide).map(({ M, p }) => { const q = ap(mul(V, M), 0, 0, 0); return { id: p.id, x: q[0], y: q[1], depth: q[2] }; });
 }

@@ -6,7 +6,16 @@ import { earn, toast, S } from './world.js';
 import { PAL, alpha, clamp, lerp, smooth, TAU, mixHex, theme, themeGen, H } from './util.js';
 import { sfx } from './audio.js';
 import { t as tr } from './i18n.js';
-import { renderLastPatrol } from './egg-patrol.js';
+import { renderLastPatrol, patrolPainters } from './egg-patrol.js';
+import { RIG } from './artdir.js';
+import { drawRig } from './rig.js';
+import { MODELS } from './models/index.js';
+
+// Living Ink: each cast member is a rigged model (js/models/*.js) drawn in the painter's own unit space (feet at the
+// origin, s px per unit); the painters below keep the previous drawings for the Lab's version comparison.
+let OLD = false;
+const rigged = (id) => (RIG && !OLD && MODELS[id]) || null;
+function rigAt(g, s, model, o) { g.save(); g.scale(s, s); drawRig(g, model, o); g.restore(); }
 
 let INK = '#4e3e4d', inkGen = -1;
 // outlines lean toward the biome's shadow hue instead of staying one fixed near-black
@@ -99,6 +108,11 @@ function playOnce(flow, cue, soundName, shakeAmt = 0) {
 // ------------------------------------------------------------------ 1) Pink Door Boy
 function drawTimidBoy(g, s, t, opts = {}) {
   const { tremble = 0, lookDir = 0, blink = false, facingKing = 0, wave = 0 } = opts;
+  const rm = rigged('shyKid');
+  if (rm) {
+    oval(g, 0, 0, s * 0.42, s * 0.11, alpha(INK, 0.22));
+    return rigAt(g, s, rm, { t, clip: wave ? 'wave' : facingKing >= 0.7 ? 'peek' : opts.look ? 'look' : tremble ? 'tremble' : 'stand' });
+  }
   const shX = tremble ? Math.sin(t * 42) * 0.03 * s : 0;
   g.save();
   g.translate(shX, 0);
@@ -190,6 +204,11 @@ function drawTimidBoy(g, s, t, opts = {}) {
 function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   const sc = vanishAmt;
   if (sc <= 0.02) return;
+  const rm = rigged('roseDoor');
+  if (rm) {
+    oval(g, 0, 0.04 * s * sc, 0.72 * s * sc, 0.14 * s * sc, alpha(INK, 0.24));
+    return rigAt(g, s * sc, rm, { t, clip: 'open', from: 'closed', mix: openAmt });
+  }
   g.save();
   g.scale(sc, sc);
   oval(g, 0, 0.04 * s, 0.72 * s, 0.14 * s, alpha(INK, 0.24));
@@ -274,6 +293,7 @@ function renderPinkDoor(g, flow, hover, layer) {
       blink,
       facingKing,
       wave: flow._clicked && (flow.age - flow._clicked) < 1.5,
+      look: lookViewer,
     });
     g.restore();
 
@@ -292,6 +312,8 @@ function renderPinkDoor(g, flow, hover, layer) {
 // ------------------------------------------------------------------ 2) Bat Noble + Glass Crack
 function drawBat(g, s, flap, opts = {}) {
   const { dizzy = false, t = 0, flat = false } = opts;
+  const rm = rigged('bat');
+  if (rm) return rigAt(g, s, rm, { t: dizzy ? t : flap / 16, clip: flat ? 'splat' : dizzy ? 'dizzy' : 'fly' });
   g.save();
   g.lineJoin = 'round';
   g.lineCap = 'round';
@@ -346,6 +368,11 @@ function drawBat(g, s, flap, opts = {}) {
 }
 
 function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
+  const rm = rigged('velvetCount');
+  if (rm) {
+    oval(g, 0, 0, s * 0.56, s * 0.12, alpha(INK, 0.26));
+    return rigAt(g, s, rm, { t, clip: bow > 0.02 ? 'bow' : Math.abs(lookDir) > 0.3 ? 'flourish' : 'stand', from: 'stand', mix: bow > 0.02 ? bow : 1 });
+  }
   g.save();
   g.lineJoin = 'round';
   g.lineCap = 'round';
@@ -545,6 +572,12 @@ function renderBatNoble(g, flow, hover, layer) {
 // ------------------------------------------------------------------ 3) Rival Fighters Duel
 function drawFighter(g, s, t, opts = {}) {
   const { red = false, pose = 'stance', spin = 0, facing = 1 } = opts;
+  const rm = rigged(red ? 'ember' : 'sorrel');
+  if (rm) {
+    oval(g, 0, 0, s * 0.46, s * 0.11, alpha(INK, 0.24));
+    g.save(); g.scale(facing, 1); rigAt(g, s, rm, { t, clip: spin > 0.02 && spin < 0.98 ? 'spin' : pose }); g.restore();
+    return;
+  }
   const gi = red ? H('#cf5b52') : H('#f4eee6');
   const giDark = red ? H('#9b3d3a') : H('#cfc5bc');
   const belt = H('#3d313d');
@@ -779,3 +812,22 @@ export function interactStaged(flow) {
   sfx('coin');
   return true;
 }
+
+// ------------------------------------------------------------------ the previous painters, for the Visual Lab's version comparison
+// Each draws one cast member in its model's unit space (feet at y = 0; the bat centred on its body), whatever the art
+// direction, so old and new can be compared live with the same clock.
+// (they size their lines and dots in pixels, so they draw in pixel space at the frame's scale k)
+const oldP = (fn) => (g, t, clip) => {
+  const tf = g.getTransform(), k = Math.hypot(tf.a, tf.b) || 1;
+  OLD = true; freshInk(); g.save(); g.scale(1 / k, 1 / k);
+  try { fn(g, t, clip, k); } finally { g.restore(); OLD = false; }
+};
+export const eggPainters = {
+  shyKid: oldP((g, t, clip, k) => drawTimidBoy(g, k, t, { tremble: clip === 'tremble', wave: clip === 'wave', facingKing: clip === 'peek' ? 1 : 0 })),
+  roseDoor: oldP((g, t, clip, k) => drawPinkDoor(g, k, clip === 'open' ? 1 : 0, 1, t)),
+  velvetCount: oldP((g, t, clip, k) => drawVampireNoble(g, k, t, clip === 'bow' ? 1 : 0, 0)),
+  bat: oldP((g, t, clip, k) => drawBat(g, k, t * 16, { dizzy: clip === 'dizzy', flat: clip === 'splat', t })),
+  sorrel: oldP((g, t, clip, k) => drawFighter(g, k, t, { red: false, pose: clip === 'spin' ? 'kick' : clip || 'stance', spin: clip === 'spin' ? (t % 1) : 0 })),
+  ember: oldP((g, t, clip, k) => drawFighter(g, k, t, { red: true, pose: clip === 'spin' ? 'kick' : clip || 'stance', spin: clip === 'spin' ? (t % 1) : 0 })),
+  ...patrolPainters,
+};

@@ -11,6 +11,8 @@ import { cameos } from './cameos.js';
 import { wonderDebug, cameoPainter, cameoSizeFor } from './wonders.js';
 import { drawRig, pivots as rigPivots, touch as rigTouch, flatParts } from './rig.js';
 import { MODELS } from './models/index.js';
+import { concertPainters } from './iw-concert.js';
+import { eggPainters } from './easter-eggs.js';
 import { CELEB_KEYS, celebrationDebug } from './celebrations.js';
 import { SPECTACLE_KEYS, SKY_CHARMS, spectacleDebug } from './spectacles.js';
 import { MOMENT_KEYS, CREATURE_KEYS, lifeDebug } from './moments.js';
@@ -498,20 +500,36 @@ export function advance(secs = 1) {
 // ---------------------------------------------------------------- the model workspace (lab.html "Models")
 // lab.html draws into its own canvases with these painters, and edits the very model objects this frame's game draws,
 // so a change shows in the viewport, at game size and in the running scene on the next frame.
+// event characters: the previous painters (same unit space as each model: feet at y = 0) and the model unit at game scale
+const EVENT_OLD = { ...concertPainters, ...eggPainters };
+const oldPainter = (id) => cameoPainter(id) || EVENT_OLD[id] || null;
 const RIG_API = {
   models: MODELS,
-  list: () => Object.keys(MODELS).map((id) => ({ id, name: MODELS[id].name || id, kind: cameos[id] ? 'cameo' : 'event', old: !!cameoPainter(id) })),
+  list: () => Object.keys(MODELS).map((id) => ({ id, name: MODELS[id].name || id, kind: cameos[id] ? 'cameo' : 'event', event: MODELS[id].event || null, old: !!oldPainter(id) })),
+  // the model a catalog item opens: its own, or the first character of that event (the concert opens Lumen)
+  modelFor: (id) => (MODELS[id] ? id : Object.keys(MODELS).find((k) => MODELS[k].event === id) || null),
   draw(ctx, id, o = {}) { if (MODELS[id]) drawRig(ctx, MODELS[id], o); },
   // the previous painter (the flat illustration) in the same unit space, for side-by-side comparison
-  drawOld(ctx, id, t) { const fn = cameoPainter(id); if (!fn) return false; fn(ctx, t); return true; },
+  drawOld(ctx, id, t, clip) { const fn = oldPainter(id); if (!fn) return false; fn(ctx, t, clip); return true; },
   pivots: (id, o) => (MODELS[id] ? rigPivots(MODELS[id], o) : []),
   // every part as drawn (kit instances expanded to '<instance>.<part>')
   parts: (id) => (MODELS[id] ? flatParts(MODELS[id]) : []),
   touch: (id) => MODELS[id] && rigTouch(MODELS[id]),
   // pixels per model unit when this frame shows the cameo (its real size at this dock)
-  gameSize: (id) => (cameos[id] ? cameoSizeFor(id) : cam.ks * 1.4),
-  // run the cameo in this frame's kingdom from `age` seconds in, held there (the event-scene preview)
-  scene(id, age = 0, play = false) { if (cameos[id]) { wonderDebug.start(id, age); hold(!play); return true; } return false; },
+  gameSize: (id) => (cameos[id] ? cameoSizeFor(id) : cam.ks * (MODELS[id]?.gameScale ?? 1.4)),
+  // run the cameo (or the model's event) in this frame's kingdom from `age` seconds in, held there (the event-scene preview)
+  scene(id, age = 0, play = false) {
+    if (cameos[id]) { wonderDebug.start(id, age); hold(!play); return true; }
+    const ev = MODELS[id]?.event;
+    if (ev && CELEB_KEYS.includes(ev)) {
+      celebrationDebug.start(ev);
+      const a = W.S.celeb?.active, back = (MODELS[id].sceneAt ?? 0) + age;
+      if (a) { a.start -= back; a.until -= back; }
+      hold(!play); return true;
+    }
+    if (ev) { wonderDebug.start(ev, (MODELS[id].sceneAt ?? 0) + age); hold(!play); return true; }
+    return false;
+  },
   replace(id, data) { if (!MODELS[id]) return; for (const k of Object.keys(MODELS[id])) delete MODELS[id][k]; Object.assign(MODELS[id], JSON.parse(JSON.stringify(data))); rigTouch(MODELS[id]); },
   palette: () => ({ pal: themeId, PAL: { ...PAL } }),
   // an inspection sheet: three camera angles, a motion strip and the squint silhouette at game size, the old painting
