@@ -3,12 +3,13 @@
 // through i18n so English and Thai stay complete.
 import { S, live, act, COSTS, canAfford, towerStats, smite, say, chatterFor, rates, resetSave, rankOf, B, gateMax,
   PROJECTS, projDef, projLvl, projCost, projMax, startProject, RELIC_SETS, setDone, relicCount, sendExpedition, suggestDest, expCost, expTime,
-  holdFestival, festActive, festReady, FEST_COST, season, seasonDay, SEASON_DAYS, TRADE, trade, projTitle, projPerk } from './world.js';
+  holdFestival, festActive, festReady, FEST_COST, season, seasonDay, SEASON_DAYS, TRADE, trade, tradeQuote, projTitle, projPerk } from './world.js';
 import { tele, SCENARIOS, setMode, setScenario, fmtBytes } from './telemetry.js';
 import { audio, setSound } from './audio.js';
 import { clamp, THEMES, themeId, applyTheme, PAL } from './util.js';
 import { clearSprites, drawEnemy, fx, setGlow } from './art.js';
 import './atmosphere-text.js';
+import './trade-text.js';
 import { chooseSave, exportSave, offerLegacySave } from './save-transfer.js';
 import { artMode, setArtMode } from './watercolor.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
@@ -196,6 +197,7 @@ export function showTip(x, y, h) {
   else if (h.kind === 'spectacle') hint = tr('spec.' + h.ref + '.desc');
   else if (h.kind === 'easter') hint = tr('eg.tip');
   else if (h.kind === 'barn') hint = tr('tip.manage');
+  else if (h.kind === 'trade') hint = tr('tip.trade');
   else if (h.kind === 'spot') hint = tr('tip.focusSpot');
   else if (h.kind === 'focusEco') hint = tr('tip.ecoCritter');
   else if (h.kind === 'adventure') hint = tr(h.ref === 'pane' ? 'adv.paneTip' : h.ref === 'open' ? 'adv.openTip' : 'adv.closeTip');
@@ -242,6 +244,18 @@ function wire(el, map) {
 }
 let lastOpen = null;
 function reopen() { if (lastOpen) { const [x, y, h] = lastOpen; openFor(x, y, h); } }
+// buy and sell offers shared by the merchant wagon and the Market Square card (prices come from world.js's one quote table)
+const TRADE_KEYS = ['wood', 'stone', 'sellWood', 'sellStone'];
+function tradeActs() {
+  const lvl = projLvl('market');
+  if (!lvl) return '';
+  return TRADE_KEYS.filter((k) => !TRADE[k].req || lvl >= TRADE[k].req).map((k) => {
+    const q = tradeQuote(k), have = q.sell ? (S.res[q.res] || 0) : S.res.gold;
+    const label = q.sell ? tr('trade.' + k, { g: q.give.toLocaleString(), n: q.take }) : tr('trade.' + k, { n: q.give, g: q.take.toLocaleString() });
+    return `<button class="act" data-a="t_${k}" ${have >= q.take ? '' : 'disabled'}><div><b>${label}</b></div></button>`;
+  }).join('') + (lvl < 2 ? `<div class="sub">${tr('trade.sellLocked')}</div>` : '');
+}
+const tradeWires = () => Object.fromEntries(TRADE_KEYS.map((k) => ['t_' + k, () => { trade(k); return true; }]));
 const followAct = () => `<button class="act" data-a="follow"><div><b>◎ ${tr('follow.card')}</b><span class="d">${tr('follow.card.d')}</span></div></button>`;
 const stat = (k, v) => `<div class="stat"><span>${tr(k)}</span><b>${v}</b></div>`;
 const sub = (s) => `<div class="sub">${s}</div>`;
@@ -343,6 +357,13 @@ export function openFor(x, y, h) {
       (el) => wire(el, { r: () => act('guard'), p: () => { closeCard(); tab = 'projects'; toggleAlmanac(true); refreshAlmanac(); updateAlmanacLive(); }, inspect: () => { closeCard(); toggleFocusUI('keep'); return false; } }));
     return;
   }
+  if (k === 'trade') {
+    // the passing merchant's wagon: the same buy and sell offers as the Market Square, right where the player is looking
+    openCard(x, y, `<h3>${tr('trade.title')}</h3>${sub(tr(projLvl('market') ? 'trade.sub' : 'trade.none'))}<div class="acts">${tradeActs()}
+      ${projLvl('market') ? '' : `<button class="act" data-a="plan"><div><b>${tr('trade.go')}</b><span class="d">${tr('trade.go.d')}</span></div></button>`}</div>`,
+      (el) => wire(el, { ...tradeWires(), plan: () => { closeCard(); tab = 'projects'; toggleAlmanac(true); showTab('projects'); return false; } }));
+    return;
+  }
   if (k === 'project') {
     const pj = projDef(ref), lvl = projLvl(ref), c = projCost(pj);
     const building = S.build && S.build.k === ref;
@@ -352,10 +373,10 @@ export function openFor(x, y, h) {
     const spotId = spotMap[ref] || null;
     openCard(x, y, `<h3>${projName(ref, building || !lvl ? lvl + 1 : lvl)}</h3>${sub(tr('projd.' + ref))}
       <div class="sub"><b>${tr('pj.perk')}</b> ${projPerk(ref, Math.min(projMax(pj), lvl + (building || lvl < projMax(pj) ? 1 : 0)))}</div>${status ? sub('<em>' + status + '</em>') : ''}
-      <div class="acts">${c && !building ? actBtn('b', tr(lvl ? 'pj.upgrade' : 'pj.build'), tr('pj.time', { t: Math.round(pj.time[lvl] / 60) }), c, !S.build) : ''}
+      <div class="acts">${ref === 'market' ? tradeActs() : ''}${c && !building ? actBtn('b', tr(lvl ? 'pj.upgrade' : 'pj.build'), tr('pj.time', { t: Math.round(pj.time[lvl] / 60) }), c, !S.build) : ''}
       ${c && !building && S.pin !== ref ? `<button class="act" data-a="pin"><div><b>${tr('pj.pin')}</b><span class="d">${tr('pj.pin.d')}</span></div></button>` : ''}
       ${spotId ? `<button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.' + spotId)}</span></div></button>` : ''}</div>`,
-      (el) => wire(el, { b: () => startProject(ref), pin: () => { S.pin = ref; return true; }, inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; } }));
+      (el) => wire(el, { ...tradeWires(), b: () => startProject(ref), pin: () => { S.pin = ref; return true; }, inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; } }));
     return;
   }
   const mean = tr('mean.' + ref);
@@ -628,7 +649,9 @@ function buildAlmanac() {
   $('findSaveBtn').onclick = () => offerLegacySave(true);
   $('resetBtn').onclick = () => { if (confirm(tr('alm.resetAsk'))) { resetSave(); location.reload(); } };
   // delegated buttons inside live-rendered panes
-  el.addEventListener('click', (e) => {
+  // #almanac itself survives a language rebuild (only its innerHTML is replaced), so bind these listeners once —
+  // otherwise EN → TH → EN stacks a second and third handler and one click buys three times
+  if (!el._almWired) el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-do]');
     if (!b || b.disabled) return;
     const [d, arg] = b.dataset.do.split(':');
@@ -708,7 +731,8 @@ function buildAlmanac() {
     }
     updateAlmanacLive();
   });
-  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  if (!el._almWired) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el._almWired = true;
 }
 function refreshAlmanac() {
   const el = $('almanac');
@@ -876,10 +900,10 @@ function updateAlmanacLive() {
   }
   if (tab === 'projects') {
     setHTML('projHead', S.build ? tr('pj.head.busy', { name: projName(S.build.k, projLvl(S.build.k) + 1), p: Math.floor(100 * S.build.t / S.build.total), t: mmss(S.build.total - S.build.t) }) : tr('pj.head.free'));
-    const buyBtns = ['wood', 'stone'].map((k) => `<button class="mini go" data-do="trade:${k}" ${S.res.gold >= TRADE[k].gold ? '' : 'disabled'}>${tr('trade.' + k, { n: Math.round(TRADE[k].n * B.trade), g: TRADE[k].gold.toLocaleString() })}</button>`).join('');
+    const buyBtns = ['wood', 'stone'].map((k) => { const q = tradeQuote(k); return `<button class="mini go" data-do="trade:${k}" ${S.res.gold >= q.take ? '' : 'disabled'}>${tr('trade.' + k, { n: q.give, g: q.take.toLocaleString() })}</button>`; }).join('');
     const sellBtns = projLvl('market') >= 2 ? ['sellWood', 'sellStone'].map((k) => {
-      const def = TRADE[k], resKey = k === 'sellWood' ? 'wood' : 'stone', need = def[resKey];
-      return `<button class="mini" data-do="trade:${k}" ${(S.res[resKey] || 0) >= need ? '' : 'disabled'}>${tr('trade.' + k, { g: Math.round(def.gold * B.trade).toLocaleString(), n: need })}</button>`;
+      const q = tradeQuote(k);
+      return `<button class="mini" data-do="trade:${k}" ${(S.res[q.res] || 0) >= q.take ? '' : 'disabled'}>${tr('trade.' + k, { g: q.give.toLocaleString(), n: q.take })}</button>`;
     }).join('') : '';
     setHTML('tradeBox', projLvl('market') ? `<span class="scen">${tr('trade.note')}</span>${buyBtns}${sellBtns}` : '');
     setHTML('pgrid', PROJECTS.map((pj) => {

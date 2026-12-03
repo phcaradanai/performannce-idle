@@ -2,7 +2,7 @@ const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const number = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const dicts = ['total', 'econ', 'stats', 'seen', 'proj', 'relics', 'profSeen', 'locs', 'bestiary',
   'guests', 'keepOff', 'glass', 'banner', 'cosmetics', 'showpieces', 'adv', 'farm', 'layout', 'rifts', 'celeb', 'build', 'exp'];
-export const settingKeys = ['lang', 'theme', 'artMode', 'glow', 'heralds', 'lens', 'fps', 'performanceMode', 'edge'];
+export const settingKeys = ['lang', 'theme', 'artMode', 'glow', 'heralds', 'lens', 'fps', 'performanceMode', 'edge', 'uiMode'];
 export function parseTransfer(data) {
   const wrapped = data?.format === 'core-defender-save';
   if (wrapped && data.version !== 1) throw new Error('Unsupported transfer format');
@@ -29,5 +29,6 @@ export function parseTransfer(data) {
     if (typeof value === 'string' && value.length <= 64) settings[key] = value;
   }
   if (!['en', 'th'].includes(settings.lang)) delete settings.lang;
+  if (!['quiet', 'scenic', 'full'].includes(settings.uiMode)) delete settings.uiMode;   // a file from before display modes keeps the current one
   return { save, settings, prefs: wrapped && record(data.window) ? data.window : {} };
 }

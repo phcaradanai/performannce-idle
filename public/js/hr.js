@@ -88,6 +88,11 @@ export function wireHR(pane) {
   });
   pane.addEventListener('keydown', (e) => { if (e.target.closest('.hr-row')) e.stopPropagation(); });
   st.sig = '';
+  if (st.dlg) {   // a language change rebuilt the pane: an open confirmation comes back in the new language…
+    renderDlg();
+    // …and keeps the keyboard inside it (the new pane may not be attached yet, so the first focus() can be lost)
+    requestAnimationFrame(() => { const dd = $('hrDlg'); if (st.dlg && dd && !dd.contains(document.activeElement)) dd.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); });
+  }
 }
 export function hrSelect(key) { st.sel = key; st.sig = ''; st.arch = 'all'; st.q = ''; const q = $('hrQ'); if (q) q.value = ''; }
 function selectGroup(key) {
@@ -192,16 +197,32 @@ function findCitizen(key) {
 
 // ------------------------------------------------------------------ ending a task (always deliberate)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the control that opened the dialog, remembered by what it IS (the list re-renders under it), so Cancel can hand focus back
+function openerSelector(el) {
+  const b = el?.closest?.('[data-hr]');
+  if (!b) return null;
+  const at = (k) => (b.dataset[k] != null ? `[data-${k}="${CSS.escape(b.dataset[k])}"]` : '');
+  return `[data-hr="${CSS.escape(b.dataset.hr)}"]${at('key')}${at('pid')}${at('v')}`;
+}
+function restoreFocus() {
+  const host = st.host?.isConnected ? st.host : document;
+  const el = (st.opener && host.querySelector(st.opener + ':not(:disabled)')) || host.querySelector('.hr-detail [data-hr]:not(:disabled)') || $('hrQ') || $('almanacBtn');
+  el?.focus({ preventScroll: true });
+}
 function startEnd(targets, what, force) {
   if (!targets.length || !rosterIsLive()) return;
+  if (!st.dlg) st.opener = openerSelector(document.activeElement);
   const anyWindow = targets.some((r) => r.win);
   st.dlg = { stage: 'confirm', mode: force || !anyWindow ? 'force' : 'close', targets: targets.slice(0, 64), what, res: null, text: '', noWindow: !anyWindow };
   st.dlgAt = performance.now();
   renderDlg();
 }
+let trapWired = false;
 function renderDlg() {
   const d = $('hrDlg'), s = st.dlg;
   if (!d) return;
+  const wrap = d.parentElement?.querySelector('.hr-wrap');
+  if (wrap) wrap.inert = !!s;   // everything behind the dialog is out of reach of Tab, pointer and screen readers
   if (!s) { d.hidden = true; d.innerHTML = ''; return; }
   const list = s.targets.slice(0, 5).map((r) => `<li><b>${esc(r.name)}</b> <small>PID ${r.pid}${r.start ? ' · ' + esc(ago(r.start)) : ''}</small><span>${esc(shortPath(r.path))}</span></li>`).join('')
     + (s.targets.length > 5 ? `<li class="more">${esc(tr('hr.confirm.more', { n: s.targets.length - 5 }))}</li>` : '');
@@ -230,7 +251,20 @@ function renderDlg() {
     e.stopPropagation();   // typing in the dialog must never reach the Almanac's shortcuts
     if (e.key === 'Escape') { e.preventDefault(); closeDlg(); }
     else if (e.key === 'Enter' && e.repeat) e.preventDefault();
+    else if (e.key === 'Tab') {   // focus stays inside the dialog: Tab and Shift+Tab wrap around its buttons
+      const f = [...d.querySelectorAll('button:not(:disabled)')];
+      if (!f.length) { e.preventDefault(); return; }
+      const i = f.indexOf(document.activeElement);
+      if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus({ preventScroll: true }); }
+    }
   };
+  if (!trapWired) {   // anything that still steals focus (a click on the backdrop edge, a late re-render) is pulled back in
+    trapWired = true;   // one listener for the page: the Almanac (and this dialog's element) is rebuilt on a language change
+    document.addEventListener('focusin', (e) => {
+      const dd = $('hrDlg');
+      if (st.dlg && dd && !dd.hidden && !dd.contains(e.target)) dd.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    });
+  }
   d.onclick = (e) => {
     const b = e.target.closest('[data-d]');
     if (!b && e.target === d) { closeDlg(); return; }
@@ -245,7 +279,7 @@ function renderDlg() {
     }
   };
 }
-function closeDlg() { st.dlg = null; renderDlg(); }
+function closeDlg(restore = true) { const had = !!st.dlg; st.dlg = null; renderDlg(); if (had && restore) restoreFocus(); }
 // the same process (id, start time and name) is still in the latest live feed
 const stillThere = (t) => roster.rows.some((r) => r.pid === t.pid && r.start === t.start && r.name === t.name);
 async function confirmEnd() {
@@ -291,4 +325,4 @@ async function confirmEnd() {
   s.offerForce = s.mode === 'close' && left.length > 0;
   st.sig = ''; renderDlg(); updateHR();
 }
-export function hrOpen(open) { setRosterPace(!!open); if (!open && st.dlg) closeDlg(); }
+export function hrOpen(open) { setRosterPace(!!open); if (!open && st.dlg) closeDlg(false); }

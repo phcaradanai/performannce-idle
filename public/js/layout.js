@@ -172,7 +172,7 @@ function obstacleList(excludeKey) {
       const tz = clamp(s.z, -5.2, 5.2);
       list.push({ key: `${k}:trough`, x: tx, z: tz, r: smallSelf ? 0.9 : 1.25, rx: 0.7, rz: 0.28, label: tr('lbl.barn') });
     }
-    if (sk === 'mine') {
+    if (sk === 'mine' && excludeKey !== 'site:mine') {   // while the mine itself is moved, its old pile is not in the way
       const sp = W.siteAt('stonepile');
       if (sp) list.push({ key: `${k}:stones`, x: sp.x, z: sp.z, r: smallSelf ? 1.05 : 1.45, rx: 0.9, rz: 0.3, label: tr('lbl.stones') });
     }
@@ -240,7 +240,9 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
 
   // 2. Coastal shore / water
   const loc = W?.S?.loc || 'vale';
-  if ((cam.view === 'top' || loc !== 'vale') && z > topShoreZ(x) - 1.25) reasons.push('water');
+  // the world clamps buildings to exactly shore - 1.25; z is rounded to 2 places here, so allow that much (the default mine sits on the limit)
+  const EDGE = 0.011;
+  if ((cam.view === 'top' || loc !== 'vale') && z > topShoreZ(x) - 1.25 + EDGE) reasons.push('water');
 
   // 3. Duck pond (5.2, -4.6)
   const pdx = (x - 5.2) / (3.15 + fp.rx * 0.35), pdz = (z + 4.6) / (1.35 + fp.rz * 0.4);
@@ -297,14 +299,21 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
       || obs.some((o) => Math.hypot(tx - o.x, (tz - o.z) * 1.15) < Math.min(o.r, 1.25));
     if (troughBad) reasons.push('barn_trough');
   } else if (key === 'site:mine') {
+    // the very same pile and rail the world will draw and the carts will travel (world.js), judged here before the mine is dropped
     const top = cam.view === 'top';
-    const dx = x < 14 ? 3.2 : -3.0;
-    let spx = clamp(x + dx, 8.2, gateX - 2.0);
-    const spz = z >= rz ? Math.max(rz + 1.45, z - (top ? 0.7 : 2.2)) : Math.min(rz - 1.45, z + (top ? 0.7 : 1.8));
-    if (((spx - 5.2) / 3.4) ** 2 + ((spz + 4.6) / 1.6) ** 2 < 1) spx = clamp(x + 3.2, 8.2, gateX - 2.0);
-    const defMine = Math.abs(x - 44) < 0.25 && Math.abs(z - 5.6) < 0.25;
-    const mineBad = ((top || loc !== 'vale') && spz > topShoreZ(spx) - 1.25)
-      || obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
+    const { x: spx, z: spz } = W.stoneSpotFor(x, z, { top, shore: false });
+    const rail = W.mineRail({ x, z }, { x: spx, z: spz });
+    // the mine at its home spot (or where the shoreline nudge puts it) may keep touching the house that is built beside it
+    const home = W.mineHome();
+    const homeZ = [home.z, (top || loc !== 'vale') ? Math.min(home.z, topShoreZ(home.x) - 1.25) : home.z];
+    const defMine = Math.abs(x - home.x) < 0.25 && homeZ.some((hz) => Math.abs(z - hz) < 0.25);
+    const wet = (px, pz) => (top || loc !== 'vale') && pz > topShoreZ(px) - 1.05;
+    const pond = (px, pz) => ((px - 5.2) / 3.2) ** 2 + ((pz + 4.6) / 1.45) ** 2 < 1;
+    let mineBad = ((top || loc !== 'vale') && spz > topShoreZ(spx) - 1.25 + EDGE) || obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
+    for (let i = 0; i <= 6 && !mineBad; i++) {   // the rail itself, end to end: no water, no pond, nothing in the way
+      const u = i / 6, rx = rail.A[0] + (rail.B[0] - rail.A[0]) * u, rzz = rail.A[1] + (rail.B[1] - rail.A[1]) * u;
+      if (wet(rx, rzz) || pond(rx, rzz) || rx > gateX - 0.3) mineBad = true;
+    }
     if (mineBad) reasons.push('mine_rail');
   }
 
@@ -764,12 +773,12 @@ export function drawArrangeOverlay(ctx, t, hover) {
     ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * fp.rx, cam.ks * fp.rz, 0, 0, TAU); ctx.fill(); ctx.stroke();
     // Linked compound footprints when dragging structures with dependencies
     if (dragging.key === 'site:mine') {
-      const stp = W.siteAt('stonepile');
-      if (stp) {
-        const qp = Pc(stp.x, stp.z, 0);
+      const stp = W.stoneSpotFor(activeEv.x, activeEv.z, { top: cam.view === 'top', shore: false });
+      {
+        const qp = Pc(stp.x, stp.z, 0), rl = W.mineRail({ x: activeEv.x, z: activeEv.z }, stp), ra = Pc(rl.A[0], rl.A[1], 0), rb = Pc(rl.B[0], rl.B[1], 0);
         ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.72);
         ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(qp[0], qp[1]); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ra[0], ra[1]); ctx.lineTo(rb[0], rb[1]); ctx.stroke();   // the rail the carts will run on
         ctx.beginPath(); ctx.ellipse(qp[0], qp[1], cam.ks * 1.0, cam.ks * 0.34, 0, 0, TAU); ctx.stroke();
       }
     } else if (dragging.key === 'site:granary') {

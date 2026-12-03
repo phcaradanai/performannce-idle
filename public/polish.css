@@ -739,3 +739,64 @@ body.ui-full #rail #wonderRibbon:not(.rare) { padding: 1px 10px 1px 6px; }
 @container (max-width: 465px) { body.ui-full:not(.v) #rail { top: 64px; } }
 #scenicBtn[data-mode="full"] svg { stroke-width: 1.7; }
 #scenicBtn[data-mode="scenic"] { color: var(--p-gold); }
+
+/* ---------- the dedicated interface area (Quiet and Scenic displays, and while arranging) ----------
+   main.js measures the HUD band (and the Arrange toolbar under it) and shrinks the world canvas to what is left, so the interface
+   sits OUTSIDE the scenery: nothing overlays the kingdom, a notice can never cover a control, and the toolbar never hides what is dragged. */
+#cv { top: var(--ct, 0px); height: calc(100% - var(--ct, 0px)); }
+body.hud-gutter #stage #hud {
+  top: 0 !important; left: 0 !important; right: var(--pane-r, 0px) !important; padding: 3px 6px; gap: 3px 4px; row-gap: 2px; flex-direction: row; flex-wrap: wrap; align-items: center;
+  background: color-mix(in srgb, var(--p-parchment) 94%, var(--p-cream)); border-bottom: 1px solid var(--line); pointer-events: auto; z-index: 4;
+  display: flex; opacity: 1;
+}
+body.hud-gutter #hud .spacer { display: block; flex: 1 1 0; min-width: 0; }
+body.hud-gutter #hud .grp { margin-left: auto; align-self: center; flex-wrap: wrap; gap: 3px; }
+body.hud-gutter #hud .pill { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; height: 24px; padding-inline: 5px; }
+body.hud-gutter #hud .ibtn { width: 24px; height: 24px; box-shadow: none; }
+body.quiet.idle.hud-gutter #hud { opacity: .62; }
+body.quiet.idle.hud-gutter #hud * { pointer-events: auto; }
+@container (max-width: 170px) {
+  body.hud-gutter #hud { padding: 2px 3px; gap: 2px; }
+  body.hud-gutter #hud .grp { gap: 2px; }
+  body.hud-gutter #hud .ibtn { width: 22px; height: 22px; }
+  body.hud-gutter #hud .pill { padding-inline: 3px; gap: 4px; }
+}
+/* Scenic: the strip shrinks to the numbers and the two controls that matter (display and Almanac) */
+/* (#stage in the selectors outranks the Scenic fade-out above, which would otherwise keep the Almanac button invisible) */
+body.scenic.hud-gutter #stage #hud .pill { opacity: .8; pointer-events: auto; }
+body.scenic.hud-gutter #stage #hud .ibtn { opacity: 1; pointer-events: auto; }
+body.scenic.hud-gutter #stage #hud .ibtn:not(#scenicBtn):not(#almanacBtn), body.scenic.hud-gutter #stage #hud #realmPill { display: none; }
+body.scenic.hud-gutter #stage #hud #scenicBtn { opacity: .85; }
+/* the three resource numbers must stay readable on the narrowest docks (they used to clip to "3…") */
+@container (max-width: 170px) {
+  #stage #hud .pill { font-size: 9.5px; gap: 3px; padding-inline: 4px; }
+  #stage #hud .res { gap: 1px; }
+  #stage #hud .ic { width: 6px; height: 6px; }
+}
+/* in a narrow strip the realm line (core health / building) sits on a row of its own. That row is reserved (blank) while
+   nothing is being built or hurt, so a build starting or the core healing never resizes the world or moves a button */
+@container (max-width: 360px) {
+  body.hud-gutter:not(.scenic) #stage #hud #realmPill:not(:has(.meter:not([hidden]))) { display: flex; visibility: hidden; }
+  /* always its own row, so the resource numbers growing or shrinking ("9M" / "10.2M") can never pull it up beside them */
+  body.hud-gutter:not(.scenic) #stage #hud #realmPill { flex: 1 0 100%; }
+}
+/* the lightning chip comes and goes with every wave; in a 140px strip it would add a row (and move the Almanac button
+   under the pointer, and resize the world) each time, so there a click on any foe is the way to call it */
+@container (max-width: 170px) {
+  body.hud-gutter #stage #hud #smiteChip { display: none; }
+}
+/* Full mode on the narrowest docks: five controls plus the smite chip no longer fit one row, so the group wraps instead of
+   pushing the Almanac button past the dock edge */
+@container (max-width: 190px) {
+  body.ui-full #stage #hud .grp { flex-wrap: wrap; row-gap: 3px; max-width: 100%; }
+  body.ui-full #stage #hud .ibtn { width: 24px; height: 24px; }
+}
+/* when the controls float over the world (Full), the offers rail starts below however many rows they wrap into */
+body.ui-full.v:not(.hud-gutter) #rail { top: calc(var(--hb, 30px) + 6px); }
+/* the notices keep to the world's own area, under the strip */
+body.hud-gutter #rail { top: calc(var(--ct, 0px) + 6px); }
+body.hud-gutter:not(.v) #focusBar { top: calc(var(--ct, 0px) + 6px); }
+body.hud-gutter #arrangeBar {
+  top: var(--gt, 0px); left: 0; right: var(--pane-r, 0px); bottom: auto; transform: none; width: auto; max-width: none; border-radius: 0; border-width: 0 0 1px;
+  box-shadow: none; max-height: calc(100% - var(--gt, 0px) - 64px); overflow-y: auto; background: color-mix(in srgb, var(--p-parchment) 92%, var(--p-cream)); z-index: 4;
+}

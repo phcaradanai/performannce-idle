@@ -69,7 +69,7 @@ function seeEvent(key, toastTitleKey, toastSubKey, offer = false) {
     toast(title, 'moment', toastSubKey ? tr(toastSubKey) : '', jump);
   }
   if (offer || first) {
-    suggestFocus({ id: 'sky:' + key, label: tr('focus.sg.sky', { name: title }), sub, anchor: () => [a.x, a.z, a.y], zoom: a.zoom, half: a.half, rise: a.rise, ttl: 20, pri: 1 });
+    suggestFocus({ id: 'sky:' + key, label: () => tr('focus.sg.sky', { name: toastTitleKey ? tr(toastTitleKey) : key }), sub: () => (toastSubKey ? tr(toastSubKey) : tr('focus.sg.sky.sub')), anchor: () => [a.x, a.z, a.y], zoom: a.zoom, half: a.half, rise: a.rise, ttl: 20, pri: 1 });
   }
   const pool = tl(key);
   const folk = live.villagers.filter((v) => v.visible && v.role === 'townsfolk');

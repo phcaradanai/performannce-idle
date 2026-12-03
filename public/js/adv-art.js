@@ -350,6 +350,10 @@ export function contrastWith(col, bgs) {
 
 // ------------------------------------------------------------------ the eight guardians
 // local space: origin near the body's centre, +x away from the party (the guardian faces left), bs = size
+// how far each guardian reaches from its origin, in units of its size: [left, right, top, bottom] (measured from the drawn pixels, the
+// "rearing" telegraph pose included). The director frames the fight with these, so a guardian is never cropped by the pane.
+export const BOSS_EXT = { leviathan: [-0.98, 0.99, -1.09, 0.57], default: [-0.9, 1.0, -1.2, 0.86] };
+export const bossExt = (kind) => BOSS_EXT[kind] || BOSS_EXT.default;
 export function drawBossModel(g, kind, bs, col, glow, t, o) {
   const body = o.flash ? '#fff6e5' : col, dark = shade(body, 0.32), lite = tint(body, 0.3);
   const tele = o.tele, lean = tele ? Math.sin(t * 28) * bs * 0.014 : 0;

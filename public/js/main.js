@@ -24,7 +24,7 @@ import { initGuests, updateGuests, updateGlass, pointerAt, pointerGone, touch, s
 import { updateWonders, wonderDebug, currentWonder, hitTestWonder } from './wonders.js';
 import { updateCelebrations, celebrationDebug } from './celebrations.js';
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
-import { cycleMode, setMode, setScenic } from './scenic.js';
+import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
 import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
 import './focus-places.js';
@@ -164,7 +164,34 @@ function placeDesk(r) {
 let ghost = null, layoutKey = '';
 // The kingdom's share of the strip: all of it, or (while an expedition is followed) the part
 // beside the expedition pane. The camera is fitted to that share, so the two never overlap.
-const STAGE = { w: 0, h: 0, dpr: 1, vertical: false };
+const STAGE = { w: 0, h: 0, dpr: 1, vertical: false, gt: 0, ct: 0 };
+// The dedicated interface area. In the Quiet and Scenic displays (and while arranging) the resource strip and the icons live in a
+// band ABOVE the world canvas, and the Arrange toolbar in a band below that: the canvas itself shrinks to what is left, so nothing
+// of the interface is ever drawn over the scenery or over anything the player can drag. Full keeps its overlay for management.
+function measureChrome() {
+  const body = document.body, arranging = isArranging();
+  body.classList.toggle('hud-gutter', !body.classList.contains('ui-full') || arranging);
+  const gt = body.classList.contains('hud-gutter') ? Math.ceil($('hud').offsetHeight) : 0;
+  const bar = $('arrangeBar');
+  const bt = arranging && bar && !bar.hidden ? Math.ceil(bar.offsetHeight) : 0;
+  const ct = gt + bt;
+  // where the controls end (also when they float over the world in Full), so the offers rail can sit below them
+  const hb = Math.ceil($('hud').offsetTop + $('hud').offsetHeight);
+  if (hb !== STAGE.hb) { STAGE.hb = hb; stage.style.setProperty('--hb', hb + 'px'); }
+  if (gt === STAGE.gt && ct === STAGE.ct) return false;
+  STAGE.gt = gt; STAGE.ct = ct;
+  stage.style.setProperty('--gt', gt + 'px');
+  stage.style.setProperty('--ct', ct + 'px');
+  return true;
+}
+let chromeQueued = false;
+function scheduleChrome() {
+  if (chromeQueued) return;
+  chromeQueued = true;
+  requestAnimationFrame(() => { chromeQueued = false; if (measureChrome()) applyLayout(false); });
+}
+if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(scheduleChrome); ro.observe($('hud')); ro.observe($('arrangeBar')); }
+onScenicChange(scheduleChrome);
 let splitKey = '', split = null;
 function fitKingdom(force) {
   if (!STAGE.w) return;
@@ -196,24 +223,27 @@ function applyLayout(animate) {
     document.body.appendChild(ghost);
     stage.style.opacity = 0;
   }
-  const r = stageRect(edge);
-  Object.assign(stage.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-  UI.placeAlmanac(r, edge);
-  const key = [edge, r.w, r.h, devicePixelRatio].join('|');
+  const r0 = stageRect(edge);
+  Object.assign(stage.style, { left: r0.x + 'px', top: r0.y + 'px', width: r0.w + 'px', height: r0.h + 'px' });
+  document.body.classList.toggle('v', edge === 'left' || edge === 'right');   // the HUD wraps by orientation: measure it in the new one
+  measureChrome();
+  UI.placeAlmanac(r0, edge);
+  const r = { ...r0, h: Math.max(40, r0.h - STAGE.ct) };   // the world's share of the strip
+  const key = [edge, r.w, r.h, STAGE.ct, devicePixelRatio].join('|');
   if (key === layoutKey && !animate) return;   // window grew for a panel: the strip itself is unchanged
   layoutKey = key;
   stage.className = 'edge-' + edge;
   const vertical = edge === 'left' || edge === 'right';
-  document.body.classList.toggle('v', vertical);
+  scheduleChrome();   // the HUD may wrap differently once the new width settles
   const dpr = Math.min(window.devicePixelRatio || 1, app.prefs ? 1.25 : edge === 'showcase' ? 1.5 : 2);
   cv.width = Math.max(1, Math.round(r.w * dpr)); cv.height = Math.max(1, Math.round(r.h * dpr));
   Object.assign(STAGE, { w: r.w, h: r.h, dpr, vertical });
   fitKingdom(true);
-  placeDesk(r);
+  placeDesk(r0);
   if (animate && ghost) {
     const g = ghost;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      Object.assign(g.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', opacity: 0 });
+      Object.assign(g.style, { left: r0.x + 'px', top: r0.y + 'px', width: r0.w + 'px', height: r0.h + 'px', opacity: 0 });
       stage.style.opacity = 1;
     }));
     setTimeout(() => g.remove(), 800);
@@ -401,14 +431,14 @@ bindFocusWorld({
 bindFollowWorld({ S: W.S });
 // notable moments offer a gentle "look here" chip; the camera never moves unless the player says yes
 setNoteHook((kind, a) => {
-  const sg = (id, spot, key, pri = 1) => suggestFocus({ id, spot, label: tr('focus.sg.' + key), sub: tr('focus.sg.' + key + '.sub'), pri });
+  const sg = (id, spot, key, pri = 1) => suggestFocus({ id, spot, label: () => tr('focus.sg.' + key), sub: () => tr('focus.sg.' + key + '.sub'), pri });
   if (kind === 'rift') sg('rift:' + a, 'rift', 'rift');
   else if (kind === 'celeb') sg('celeb:' + a, 'plaza', 'celeb');
   else if (kind === 'proj' && getFocusSpot('w:' + a)) sg('proj:' + a, 'w:' + a, 'proj', 2);
   // a passing merchant or a deer: offered while they are actually there, and the offer follows them
   else if (kind === 'seen' && (a === 'caravan' || a === 'deer') && lifeDebug.M[a]) {
     const m = lifeDebug.M;
-    suggestFocus({ id: 'seen:' + a, label: tr('focus.sg.' + a), sub: tr('focus.sg.' + a + '.sub'), anchor: () => [m[a]?.x ?? 60, m[a]?.z ?? 1.2, 0.9], zoom: 2, subject: a === 'deer' ? 1.5 : 2, half: [3, 2], rise: 2, alive: () => !!m[a], ttl: 18 });
+    suggestFocus({ id: 'seen:' + a, label: () => tr('focus.sg.' + a), sub: () => tr('focus.sg.' + a + '.sub'), anchor: () => [m[a]?.x ?? 60, m[a]?.z ?? 1.2, 0.9], zoom: 2, subject: a === 'deer' ? 1.5 : 2, half: [3, 2], rise: 2, alive: () => !!m[a], ttl: 18 });
   }
 });
 initGuests();

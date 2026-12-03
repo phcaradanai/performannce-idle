@@ -754,6 +754,8 @@ export function suggestFocus(sg) {
   if (F.activeId === '__custom__' && F.custom?.id === 'sug:' + sg.id) return;
   if (SUG.cur && (SUG.cur.pri || 1) > (sg.pri || 1) && SUG.cur.t < SUG.cur.ttl - 4) return;
   SUG.cur = { pri: 1, ttl: 24, ...sg, t: 0 };
+  // text given as a function is read each time it is shown, so a prompt that is still waiting follows a language change
+  for (const k of ['label', 'sub']) if (typeof sg[k] === 'function') Object.defineProperty(SUG.cur, k, { get: sg[k], enumerable: true, configurable: true });
   changed();
 }
 export const currentSuggestion = () => SUG.cur;
@@ -777,7 +779,7 @@ export function acceptSuggestion() {
   SUG.cur = null;
   const spot = sg.spot && getFocusSpot(sg.spot);
   if (spot && !(spot.when && !spot.when())) setFocusSpot(sg.spot);
-  else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, label: sg.label, desc: sg.sub || '', zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject });
+  else if (sg.anchor) focusWorldTarget({ id: 'sug:' + sg.id, anchor: sg.anchor, get label() { return sg.label; }, get desc() { return sg.sub || ''; }, zoom: sg.zoom || 2.1, half: sg.half, rise: sg.rise, alive: sg.alive, ring: sg.ring, subject: sg.subject });
   else { changed(); return false; }
   sg.onAccept?.();
   return true;

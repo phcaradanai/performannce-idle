@@ -468,11 +468,17 @@ export function collectLife(api, t, night) {
     });
   }
   // merchant caravan on the road
-  if (M.caravan && onScreenX(M.caravan.x, 8)) add(M.caravan.x, roadZ(M.caravan.x) - 0.55, (ctx) => {
-    ctx.globalAlpha = clamp(Math.min((74 - M.caravan.x) / 3, 1));
-    drawCaravan(ctx, M.caravan, t);
-    ctx.globalAlpha = 1;
-  });
+  if (M.caravan && onScreenX(M.caravan.x, 8)) {
+    add(M.caravan.x, roadZ(M.caravan.x) - 0.55, (ctx) => {
+      ctx.globalAlpha = clamp(Math.min((74 - M.caravan.x) / 3, 1));
+      drawCaravan(ctx, M.caravan, t);
+      ctx.globalAlpha = 1;
+    });
+    // the wagon, its merchant and the pony are one tap target: it opens the trade card (see ui.js)
+    const cp = Pc(M.caravan.x, roadZ(M.caravan.x) - 0.55, 0), s = cam.ks, f = M.caravan.dir;
+    const x0 = Math.min(cp[0] - f * s * 2.8, cp[0] + f * s * 1.1), x1 = Math.max(cp[0] - f * s * 2.8, cp[0] + f * s * 1.1);
+    if (M.caravan.x < 72) hit(x0, cp[1] - s * 2.5, x1, cp[1] + 2, 'trade', 'caravan', tr('lbl.caravan'));
+  }
   if (top && M.balloon) add(-50, 0, (ctx) => drawBalloon(ctx, t, M.balloon, false), 1e6);
 }
 // bird's-eye: the sky isles pass over as slow, soft shadows
@@ -547,8 +553,8 @@ export function updateLife(dt) {
       M[k] = { u: 0, dur, x: rand(76, 84), z: 4.4, face: Math.random() < 0.5 ? 1 : -1, graze: 1, moving: false };
       const yOff = k === 'dragon' || k === 'spirit' || k === 'owl' ? 2.4 : 0.9;
       const rareTarget = { id: 'cr:' + k, anchor: () => [M[k]?.x ?? 80, M[k]?.z ?? 4.4, yOff], zoom: 2.05, half: [3.2, 2.2], rise: 2.5, alive: () => !!M[k], ring: true };
-      see(k, 'cr.' + k + '.m', true, () => { if (M[k]) focusWorldTarget({ ...rareTarget, label: tr('cr.' + k), desc: tr('cr.' + k + '.m') }); });
-      suggestFocus({ ...rareTarget, label: tr('focus.sg.rare', { name: tr('cr.' + k) }), sub: tr('focus.sg.rare.sub'), ttl: 26, pri: 2 });
+      see(k, 'cr.' + k + '.m', true, () => { if (M[k]) focusWorldTarget({ ...rareTarget, get label() { return tr('cr.' + k); }, get desc() { return tr('cr.' + k + '.m'); } }); });
+      suggestFocus({ ...rareTarget, label: () => tr('focus.sg.rare', { name: tr('cr.' + k) }), sub: () => tr('focus.sg.rare.sub'), ttl: 26, pri: 2 });
     } else if (!k) M.cnext = 60;
   }
   // a festival or celebration brings the merchants by day and lanterns by night

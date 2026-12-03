@@ -726,7 +726,7 @@ function start(e) {
   };
   toast(tr('g.' + e.k + '.m'), 'moment', '', focusGuest);
   note('seen', e.k, 'g');
-  suggestFocus({ id: 'guest:' + e.k, label: tr('focus.sg.guest'), sub: tr('focus.sg.guest.sub'), anchor: () => [v.x, v.z, (v.y || 0) + 0.9], zoom: 2.25, half: [2.4, 1.8], rise: 2.2, alive: () => V.cur === v, ttl: 20, ring: true, subject: 2.3 });
+  suggestFocus({ id: 'guest:' + e.k, label: () => tr('focus.sg.guest'), sub: () => tr('focus.sg.guest.sub'), anchor: () => [v.x, v.z, (v.y || 0) + 0.9], zoom: 2.25, half: [2.4, 1.8], rise: 2.2, alive: () => V.cur === v, ttl: 20, ring: true, subject: 2.3 });
   // a returning visitor is recognised by the keepsake they left: it glows softly as they arrive
   if (keepShown(e.k)) setTimeout(() => { if (V.cur === v) pingKeepsake(KEEPS[e.k], { dur: 3.4, kind: 'locate', burstNow: false }); }, 1400);
   const folk = live.villagers.filter((p) => p.visible && p.role === 'townsfolk');
@@ -778,7 +778,7 @@ export function greet(k) {
     };
     pingKeepsake(kid, { dur: 7.0, kind: 'new', burstNow: true });
     toast(tr('t.keep', { who: tr('g.' + k), k: tr('k.' + kid) }), 'win', tr('kd.' + kid), goKeep);
-    suggestFocus({ id: 'keep:' + kid, label: tr('focus.sg.keep', { k: tr('k.' + kid) }), sub: tr('focus.sg.keep.sub', { who: tr('g.' + k) }), anchor: () => { const sp = keepsakeSpot(kid); return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7]; }, zoom: 2.15, half: [2.2, 1.5], rise: 1.8, ttl: 26, pri: 2, onAccept: () => pingKeepsake(kid, { dur: 6.5, kind: 'locate', burstNow: true }) });
+    suggestFocus({ id: 'keep:' + kid, label: () => tr('focus.sg.keep', { k: tr('k.' + kid) }), sub: () => tr('focus.sg.keep.sub', { who: tr('g.' + k) }), anchor: () => { const sp = keepsakeSpot(kid); return sp ? [sp.x, sp.z, sp.y || 0.7] : [20, 0, 0.7]; }, zoom: 2.15, half: [2.2, 1.5], rise: 1.8, ttl: 26, pri: 2, onAccept: () => pingKeepsake(kid, { dur: 6.5, kind: 'locate', burstNow: true }) });
   }
   if (V.cur && V.cur.k === k) {
     V.cur.st.greeted = 1;

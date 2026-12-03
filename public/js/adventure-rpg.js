@@ -590,7 +590,7 @@ export function completeJourney(exp) {
   const A = ensureAdv();
   if (!exp || !A) return null;
   hydrateLegacyExp();
-  suggestFocus({ id: 'journey', spot: 'gate', label: tr('focus.sg.journey'), sub: tr('focus.sg.journey.sub'), pri: 2 });
+  suggestFocus({ id: 'journey', spot: 'gate', label: () => tr('focus.sg.journey'), sub: () => tr('focus.sg.journey.sub'), pri: 2 });
   const destId = DESTS[exp.dest] ? exp.dest : 'crown';
   const def = DESTS[destId];
   const discId = exp.discoveryId || def.discoveries[0];

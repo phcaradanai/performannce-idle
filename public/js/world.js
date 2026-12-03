@@ -67,21 +67,28 @@ const TOP_PROJ = {
   spire: { x: 66.5, z: 3.2 },
   keep: { x: CORE_X, z: 0.0 },
 };
+// The stone pile always belongs to the mine: one rule, shared by the world, the rail, the carts and the Arrange check, in both views
+// (the default mine in the side view gives the classic pile at 41 / 3.0).
+export function stoneSpotFor(mx, mz, { top = cam.view === 'top', shore = true } = {}) {
+  const rz = roadOffset(mx);
+  let x = clamp(mx + (mx < 14 ? 3.2 : -3.0), 8.2, GATE_X - 2.0);
+  let z = mz >= rz ? Math.max(rz + 1.45, mz - (top ? 0.7 : 2.6)) : Math.min(rz - 1.45, mz + (top ? 0.7 : 1.8));
+  // keep the derived pile clear of the duck pond
+  if (((x - 5.2) / 3.4) ** 2 + ((z + 4.6) / 1.6) ** 2 < 1) x = clamp(mx + 3.2, 8.2, GATE_X - 2.0);
+  if (shore && (top || S.loc !== 'vale')) z = Math.min(z, topShoreZ(x) - 1.25);
+  return { x: +x.toFixed(2), z: +z.toFixed(2) };
+}
+// the ore rail from the mine mouth past the pile: drawn (vitals.js), travelled by the carts (below) and checked by Arrange (layout.js)
+export function mineRail(m = siteAt('mine'), sp = siteAt('stonepile')) {
+  const dir = sp.x >= m.x ? 1 : -1;
+  return { dir, A: [m.x - dir * 1.4, m.z - 0.7], B: [sp.x + dir * 1.6, sp.z - 0.4] };
+}
+// the mine's home spot in the current view (before the shoreline nudge): where it stands until the player moves it
+export const mineHome = () => (cam.view === 'top' ? TOP_SITES.mine : SITES.mine);
 export function siteAt(k) {
-  if (k === 'stonepile' && S.layout?.pos?.['site:mine']) {
-    const m = siteAt('mine'), top = cam.view === 'top';
-    const rz = roadOffset(m.x);
-    let dx = m.x < 14 ? 3.2 : -3.0;
-    let x = clamp(m.x + dx, 8.2, GATE_X - 2.0);
-    let z = m.z >= rz
-      ? Math.max(rz + 1.45, m.z - (top ? 0.7 : 2.2))
-      : Math.min(rz - 1.45, m.z + (top ? 0.7 : 1.8));
-    // keep derived stonepile clear of the duck pond
-    if (((x - 5.2) / 3.4) ** 2 + ((z + 4.6) / 1.6) ** 2 < 1) {
-      x = clamp(m.x + 3.2, 8.2, GATE_X - 2.0);
-    }
-    if (cam.view === 'top' || S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 1.25);
-    return { x: +x.toFixed(2), z: +z.toFixed(2) };
+  if (k === 'stonepile') {   // judged from where the mine was PLACED (before any shoreline nudge), exactly as Arrange judges it
+    const b = cam.view === 'top' ? TOP_SITES.mine : SITES.mine, m = layoutPos('site:mine', b.x, b.z);
+    return stoneSpotFor(m.x, m.z);
   }
   const base = (cam.view === 'top' && TOP_SITES[k]) ? TOP_SITES[k] : (k === 'elder' ? ELDER : SITES[k]);
   if (!base || k === 'field1' || k === 'field2') return base;
@@ -449,19 +456,32 @@ export const TRADE = {
   sellWood: { wood: 180, gold: 1250, req: 2 },
   sellStone: { stone: 130, gold: 1250, req: 2 },
 };
-export function trade(kind) {
+// One price table: buying pays the listed rate and selling pays that same rate times the merchant's spread, so a
+// buy→sell round trip can only lose. Market levels, festivals and the night market improve the spread (never above
+// 95%) and never the listed rate, so no combination of bonuses can turn gold into more gold.
+export const SELL_SPREAD_MAX = 0.95;
+export const sellSpread = () => Math.min(SELL_SPREAD_MAX, 0.7 + 0.5 * (B.trade - 1));
+export function tradeQuote(kind) {
   const c = TRADE[kind];
-  const m = projLvl('market');
-  if (!c || !m || (c.req && m < c.req)) return false;
+  if (!c) return null;
   if (kind === 'sellWood' || kind === 'sellStone') {
-    const resKey = kind === 'sellWood' ? 'wood' : 'stone';
-    if (S.res[resKey] < c[resKey]) return false;
-    S.res[resKey] -= c[resKey];
-    earn('gold', Math.round(c.gold * B.trade));
+    const resKey = kind === 'sellWood' ? 'wood' : 'stone', buy = TRADE[resKey];
+    return { res: resKey, take: c[resKey], give: Math.floor(c[resKey] * (buy.gold / buy.n) * sellSpread()), sell: true };
+  }
+  return { res: kind, take: c.gold, give: c.n, sell: false };
+}
+export function trade(kind) {
+  const q = tradeQuote(kind);
+  const m = projLvl('market');
+  if (!q || !m || (TRADE[kind].req && m < TRADE[kind].req)) return false;
+  if (q.sell) {
+    if (S.res[q.res] < q.take) return false;
+    S.res[q.res] -= q.take;
+    earn('gold', q.give);
     return true;
   }
-  if (S.res.gold < c.gold) return false;
-  S.res.gold -= c.gold; earn(kind, Math.round(c.n * B.trade));
+  if (S.res.gold < q.take) return false;
+  S.res.gold -= q.take; earn(kind, q.give);
   return true;
 }
 export function holdFestival() {
@@ -1119,10 +1139,10 @@ function updateAmbient(dt) {
   live.millAngle += dt * (0.25 + s.cpu * 4.5);
   live.riftPulse = Math.max(0, live.riftPulse - dt * 0.5);
   // Disk: ore carts roll along the actual mine ↔ stonepile rail
-  const minePos = siteAt('mine'), stonePos = siteAt('stonepile');
-  const mDir = stonePos.x >= minePos.x ? 1 : -1;
-  const railAx = minePos.x + mDir * 0.4, railAz = minePos.z - 0.65;
-  const railBx = stonePos.x - mDir * 0.8, railBz = stonePos.z - 0.35;
+  const minePos = siteAt('mine'), rail = mineRail(minePos);
+  const mDir = rail.dir;
+  const railAx = rail.A[0], railAz = rail.A[1];
+  const railBx = rail.B[0], railBz = rail.B[1];
   const railLen = Math.max(1.5, Math.hypot(railBx - railAx, railBz - railAz));
   live.cartAcc += dt * (s.disk * 0.55 + 0.01);
   if (live.cartAcc > 1 && live.carts.length < 3) {
@@ -1513,7 +1533,7 @@ function bindSubsystems() {
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   const shared = {
     S, SITES, GATE_X, CORE_X, coreZ, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
-    siteAt, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter, recenterPasture,
+    siteAt, stoneSpotFor, mineRail, mineHome, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter, recenterPasture,
     saveNow: () => pushToServer(save()),
     seen: (id, kind = 'spec') => {
       const k = `${kind}:${id}`;

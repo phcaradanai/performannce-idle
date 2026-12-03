@@ -11,7 +11,7 @@
 // hysteresis so a reading on the edge does not flicker.
 import { atm } from './atmos.js';
 import { cam, P, Pc, onScreenX, ZMAX, topShoreZ } from './cam.js';
-import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ } from './world.js';
+import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ, mineRail } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
@@ -255,8 +255,7 @@ function silos(add, light, hit, t) {
 function mine(add, light, hit, t, dt) {
   const m = siteAt('mine'), sp = siteAt('stonepile'), d = smooth(clamp(V.disk)), tier = V.tier.disk;
   if (!onScreenX(m.x, 10) && !onScreenX(sp.x, 6)) return;
-  const dir = sp.x >= m.x ? 1 : -1;
-  const A0 = [m.x - dir * 1.4, m.z - 0.7], B0 = [sp.x + dir * 1.6, sp.z - 0.4];   // rail from the mine mouth past the stone pile
+  const { A: A0, B: B0 } = mineRail(m, sp);   // rail from the mine mouth past the stone pile (the same one the ore carts travel)
   V.cartU = ((V.cartU || 0) + dt * (tier === 0 ? 0 : tier === 1 ? 0.08 + d * 0.12 : 0.3 + d * 0.25)) % 1;
   add(Math.min(m.x, sp.x) - 1, Math.min(m.z, sp.z) - 1.4, (ctx) => {
     const k = cam.ks, a = Pc(A0[0], A0[1], 0), b = Pc(B0[0], B0[1], 0);

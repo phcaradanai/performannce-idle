@@ -1985,7 +1985,7 @@ const HIT_PRIO = {
   focusEco: 7,
   adventure: 6, keepBeacon: 6, lens: 6, enemy: 6,
   guest: 5, celeb: 5,
-  animal: 4, spot: 4,
+  animal: 4, spot: 4, trade: 4, // the merchant wagon wins over villagers who happen to stand in front of it
   villager: 3, guard: 3, keep: 3, statue: 3,
   tower: 2, house: 2, gate: 2, castle: 2, barn: 2, project: 2, work: 2,
   farm: 1, lumber: 1, quarry: 1, vital: 1, info: 1,

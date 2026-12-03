@@ -4,7 +4,7 @@ addText({
   // Tier 3 projects & new landmarks
   'proj.fountain.3': 'Royal Crystal Fountain', 'perk.fountain.3': '+45% cottage taxes in all',
   'proj.gardens.3': 'Sovereign Gardens', 'perk.gardens.3': '+30% harvest gold in all',
-  'proj.market.3': 'Imperial Exchange', 'perk.market.3': 'Caravans pay triple; trades give 50% more',
+  'proj.market.3': 'Imperial Exchange', 'perk.market.3': 'Caravans pay triple; merchants buy at the best prices',
   'proj.wards.3': 'Aegis Monoliths', 'perk.wards.3': 'Foes deeply slowed near the gate; gate +450',
   'proj.bell.3': 'Grand Carillon', 'perk.bell.3': 'Towers reload 27% faster; up to 7 guards',
   'proj.library.3': 'Athenaeum', 'perk.library.3': 'Expeditions 95% faster and never bring duplicates',
@@ -70,7 +70,7 @@ addText({
 }, {
   'proj.fountain.3': 'น้ำพุคริสตัลหลวง', 'perk.fountain.3': 'ภาษีบ้านรวม +45%',
   'proj.gardens.3': 'อุทยานหลวง', 'perk.gardens.3': 'ทองจากการเก็บเกี่ยวรวม +30%',
-  'proj.market.3': 'ศูนย์การค้าหลวง', 'perk.market.3': 'คาราวานจ่ายสามเท่า และแลกของได้มากขึ้น 50%',
+  'proj.market.3': 'ศูนย์การค้าหลวง', 'perk.market.3': 'คาราวานจ่ายสามเท่า และพ่อค้ารับซื้อในราคาดีที่สุด',
   'proj.wards.3': 'ศิลาพิทักษ์เอกราช', 'perk.wards.3': 'ศัตรูช้าลงอย่างมากใกล้ประตู และประตู +450',
   'proj.bell.3': 'หอคีตระฆังหลวง', 'perk.bell.3': 'หอคอยบรรจุเร็วขึ้น 27% และรับยามได้สูงสุด 7 คน',
   'proj.library.3': 'มหาหอสมุดอธีเนียม', 'perk.library.3': 'การสำรวจเร็วขึ้น 95% และไม่ได้ของซ้ำ',

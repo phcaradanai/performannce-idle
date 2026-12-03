@@ -232,7 +232,9 @@ function stageLayout(M, kind, sailing = false) {
   const tall = H > W * 1.45;   // a tall docked pane: bring the action up to the middle and make the cast bigger
   const gy = narrow ? y + H - capH - 14 : y + (H - capH) * (tall ? 0.72 : 0.78);
   const rawS = tall ? clamp(Math.min(H * 0.19, W * 0.15), 12, 54) : clamp(H * (wide ? 0.19 : 0.16), 12, 42);
-  const s = Math.max(12, Math.min(rawS, W / (sailing && inCombat ? 8.8 : inCombat ? 8.0 : 7.4)));
+  let s = Math.max(12, Math.min(rawS, W / (sailing && inCombat ? 8.8 : inCombat ? 8.0 : 7.4)));
+  // the sea guardian rears tall: the layout shrinks the whole cast just enough that it stands entirely between the banner plate and the water
+  if (sailing && kind === 'boss') s = Math.max(12, Math.min(s, (H - capH - 4 - (narrow ? 58 : 66)) / 2.62));
   const waterY = gy + s * 0.14;
   const deckY = sailing && kind !== 'camp' ? waterY - s * 0.56 : gy;
   const npcY = sailing && kind !== 'camp' ? waterY : gy;
@@ -585,6 +587,11 @@ function scenePane(ctx, t, e, R, M) {
   // The comic page: the panel's inked border, a soft vignette, a danger flash, then every piece of lettering.
   // All of it is drawn after the painted pass so type stays crisp.
   const zb = Zp(bossX, bossBaseY), zs = s * cm.k;
+  if (kind === 'boss') {   // where the guardian really is on screen (also read by the QA probe through bossFrame())
+    const bsz = s * 1.55, ex = A2.bossExt(e.boss.kind), o = Zp(bossX, bossBaseY - (sailing && e.boss.kind === 'leviathan' ? 0.42 : 0.78) * bsz), ky = cm.k * cm.sy;
+    BOSS_FRAME.box = [o[0] + ex[0] * bsz * cm.k, o[1] + ex[2] * bsz * ky, o[0] + ex[1] * bsz * cm.k, o[1] + ex[3] * bsz * ky];
+    BOSS_FRAME.pane = [x, y, x + W, y + H - capH]; BOSS_FRAME.shot = cm.name; BOSS_FRAME.k = +cm.k.toFixed(2);
+  } else BOSS_FRAME.box = null;
   const zHeroes = heroesPos.map((h) => { const q = Zp(h.x, h.y); return { x: q[0], y: q[1] }; });
   drawBars(ctx, M, cm.bars);
   drawPanelFrame(ctx, M, e, kind, t);
@@ -596,7 +603,11 @@ function scenePane(ctx, t, e, R, M) {
     ctx.font = `900 ${Math.round(clamp(zs * 0.62, 12, 26))}px "Segoe UI", "Leelawadee UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3b2e45'; ctx.fillText('!', q[0], q[1] + 1); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
   const hasChoice = kind === 'choice' && e.choice?.picked == null;
-  const cardOut = cm.tS <= (M.narrow ? 2.0 : 2.5) && M.H >= 150 && !(M.narrow && e.bubble);
+  let cardOut = cm.tS <= (M.narrow ? 2.0 : 2.5) && M.H >= 150 && !(M.narrow && e.bubble);
+  if (cardOut && kind === 'boss' && BOSS_FRAME.box) {   // the chapter ribbon never covers the guardian it announces: the banner plate already names it
+    const cy0 = M.y + (M.narrow ? 60 : 64) + (M.narrow ? 0 : 2), b = BOSS_FRAME.box;
+    if (b[0] < M.x + 8 + Math.min(M.W - 20, 170) && b[2] > M.x + 8 && b[1] < cy0 + (M.narrow ? 22 : 34) && b[3] > cy0) cardOut = false;
+  }
   if (e.bubble) drawSpeechBubble(ctx, e.bubble, zHeroes, Zp(npcX, npcY)[0], zb[1], zs, x, y, W, capH, H, inCombat, hasChoice, cardOut, M.narrow);
   if (inCombat) drawCombatBar(ctx, M, e, kind);
   if (hasChoice) drawChoicePills(ctx, M, e, st);
@@ -1289,11 +1300,18 @@ function drawChoicePills(ctx, M, e, st) {
   ctx.textBaseline = 'alphabetic';
 }
 
+export const BOSS_FRAME = { box: null, pane: null, shot: '', k: 1 };
+export const bossFrame = () => ({ ...BOSS_FRAME });
+const TRAVEL_OWN = new Set(['crown', 'deep', 'star', 'desert', 'forbidden', 'sunken']);   // wild and ocean start in a village: their own lines describe a later scene
 function drawCaptionStrip(ctx, M, e, cur) {
   const { x, y, W, H, narrow, capH } = M;
   const st = cur.stage, kind = st.kind;
   let cap = '';
-  if (kind === 'travel') cap = tr('adv.cap.travel.' + e.dest, { place: tr('dest.' + e.dest) });
+  if (kind === 'travel') {
+    // the line describes the scenery actually on screen: the destination's own caption only where its travel scene is that place
+    const own = TRAVEL_OWN.has(e.dest) && DESTS[e.dest]?.scenes?.[0] === st.scene;
+    cap = tr(own ? 'adv.cap.travel.' + e.dest : 'adv.cap.travelIn.' + (st.scene || 'village'), { place: tr('dest.' + e.dest) });
+  }
   else if (kind === 'choice') cap = e.choiceOutcome || (e.bubble ? tr('adv.choiceAuto', { s: Math.max(1, Math.ceil(e.choice?.timer || 0)) }) : tr('adv.ev.' + (st.evId || e.choice.evId) + '.q'));
   else if (kind === 'skirmish') cap = tr('adv.cap.skirmish', { hero: tr('adv.hero.aerin.name') });
   else if (kind === 'wonder') cap = tr('adv.cap.wonder');

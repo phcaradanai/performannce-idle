@@ -13,6 +13,7 @@
 // ease slowly and hold for ten seconds or more; action eases faster but never switches shots more than every few
 // seconds. The pose is shared by drawing and by tap hit-areas, so what you see is what you can touch.
 import { clamp, lerp } from './util.js';
+import { bossExt } from './adv-art.js';
 import { atm } from './atmos.js';
 
 const ease = (u) => (u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u));
@@ -106,12 +107,15 @@ function targetPose(M, L, e, cur) {
     const boss = kind === 'boss', b = e.boss;
     const focus = b.telegraph > 0 ? 0.58 : b.hitFlash > 0.5 ? 0.54 : 0.42;
     const by = L.sailing ? (L.waterY ?? gy) - s * 1.15 : gy - s * 1.2;
+    // the guardian's true reach decides how wide the frame must be (its height is kept in frame at the end of this function)
+    const bsz = s * 1.55, ex = bossExt(b.kind), BL = B + ex[0] * bsz, BR = B + ex[1] * bsz;
+    const BHx = Math.max(BH, BR + 0.1 * s);
     if (boss && b.defeated) {
       // a held beat on the yielding guardian, then a slow pull back out to the wide
       if (D.defeatAt < 0) D.defeatAt = D.clock;
       const dd = D.clock - D.defeatAt, u = ease((dd - 2.4) / 4.5);
       set({ ax: lerp(B, mid(P, B), u), ay: lerp(by, dy - s * 1.1, u), k: lerp(1.26, 1.02, u), bars: dd < 7 ? 1 : 0, name: 'bossDefeat', rate: 0.8 });
-      fit(T, M, PL, BH); need(PL, BH);
+      fit(T, M, PL, BHx); need(PL, BHx);
     } else if (boss && tS < 3.6) {
       const u = ease((tS - 2.0) / 1.6);
       set({
@@ -126,11 +130,11 @@ function targetPose(M, L, e, cur) {
         name: 'bossLow',
         rate: 2.0,
       });
-      fit(T, M, u > 0.35 ? PL : B - 1.35 * s, BH);
-      need(u > 0.35 ? PL : B - 1.35 * s, BH);
+      fit(T, M, u > 0.35 ? PL : BL - 0.1 * s, BHx);
+      need(u > 0.35 ? PL : BL - 0.1 * s, BHx);
     } else {
       set({ ax: lerp(mid(P, B), B, focus), ay: lerp(dy - s * 1.1, by, 0.45), k: 1.04 + (b.telegraph > 0 ? 0.04 : 0), name: 'fight', rate: 2.0 });
-      fit(T, M, PL, BH); need(PL, BH);
+      fit(T, M, PL, BHx); need(PL, BHx);
       // a skill being cast: a short punch-in on the caster, then back out
       const c = e.cine;
       if (c && c !== D.cineSeen) { D.cineSeen = c; D.cineAt = D.clock; }
@@ -147,6 +151,19 @@ function targetPose(M, L, e, cur) {
     need(lerp(hx(1) - 0.75 * s, PL, u), lerp(hx(1) + 0.75 * s, B + 1.4 * s, u));
   }
   if (tall && T.name !== 'bossLow') T.py = Math.min(0.7, T.py + tall);
+  if ((kind === 'boss') && !e.boss.defeated && T.viewMode === 'side') {
+    // keep the guardian's whole height between the banner plate and the waterline / ground, whatever the pane's shape
+    const b = e.boss, bsz = s * 1.55, ex = bossExt(b.kind), aq = L.sailing && b.kind === 'leviathan';
+    const oy = aq ? (L.waterY ?? gy) - 0.42 * bsz : gy - 0.78 * bsz, gTop = oy + ex[2] * bsz, gBot = oy + ex[3] * bsz;
+    const plateB = M.narrow ? 58 : 66, room = Hv - 4 - plateB, gh = Math.max(1, gBot - gTop);
+    T.sy = Math.max(1, Math.min(T.sy, room / gh));   // no vertical squash that would push the guardian under the plate
+    const ky = T.sy;
+    T.k = Math.max(1, Math.min(T.k, room / (gh * ky)));
+    const k = T.k * ky;
+    const Cy = H * T.py;
+    const lo = gBot - (Hv - 4 - Cy) / k, hi = gTop + (Cy - plateB) / k;   // allowed range of the camera's look-at height
+    T.ay = lo <= hi ? clamp(T.ay, lo, hi) : (gTop + gBot) / 2 - (Cy - (plateB + Hv - 4) / 2) / k;
+  }
   return T;
 }
 
@@ -235,5 +252,5 @@ export function drawBars(ctx, M, amt) {
 }
 
 // development handle: the shot currently on screen (plus QA clock override)
-export const cineDebug = () => D.out && { name: D.out.name, viewMode: D.out.viewMode, k: +D.out.k.toFixed(2), clock: +D.clock.toFixed(1) };
+export const cineDebug = () => D.out && { name: D.out.name, viewMode: D.out.viewMode, k: +D.out.k.toFixed(2), clock: +D.clock.toFixed(1), cx: Math.round(D.out.cx), cy: Math.round(D.out.cy), Cx: Math.round(D.out.Cx), Cy: Math.round(D.out.Cy), ay: D.pose && Math.round(D.pose.ay), py: D.pose && +D.pose.py.toFixed(2) };
 export const setCineClock = (sec) => { D.qaClock = sec == null ? null : Math.max(0, sec); D.hold = null; D.stamp = -1; };

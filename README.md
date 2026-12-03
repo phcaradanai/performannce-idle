@@ -337,15 +337,23 @@ over to see, grazing animals lift their heads when someone walks by, neighbours 
 a pet, and a visitor's keepsake glows when they come back. It only nudges facing, pauses and bubbles that already exist.
 
 **A quiet interface, in three display modes.** **H** (or the eye button) cycles them: *Quiet* (the default) keeps only a
-resource strip at the top left and a small icon cluster at the top right; the realm line appears only while the core is hurt
-or something is being built, and the smite button only while there is something to smite. Offers ("look closer at this
+resource strip and a small icon cluster in their own band above the world (the world canvas is sized to what is left, so no
+control or number ever covers the scenery, and on a 140 px dock the numbers and buttons still fit); the realm line appears only
+while the core is hurt or something is being built, and the smite button only while there is something to smite (not in the
+140 px strip, where a click on any foe does the same). Offers ("look closer at this
 visitor") and rare sightings are tiny badges on the right edge that unfold when visited, never boxes over the scenery;
 notices are compact and rest in the lower-right corner; a running expedition is a small pill (pulse and time left) on the
 lower-left edge that opens the split view when clicked; and only one thought bubble shows at a time, ambient chatter
 waiting a long pause between lines while replies to the player and visitors are always heard. *Scenic* fades the interface
-away until the pointer visits the top edge and keeps only urgent notices and a faint star. *Full* is the management view:
-the realm line, fuller notices, and every offer with its explanation. It is a display preference kept in the browser
-(`public/js/scenic.js`, key `cd-ui`), never in the save.
+away to the same band holding just the resources, the display button and the Almanac, and keeps only urgent notices and a
+faint star. *Full* is the management view: the controls float over the world, the realm line, fuller notices, and every
+offer with its explanation. The Arrange bar sits under that band as well, outside the canvas, so it never covers anything you
+can drag. The mode is a display preference kept in the browser (`public/js/scenic.js`, key `coreDefender.uiMode`; older keys
+are migrated) and is carried by Export / Import Save with the other settings, never inside the kingdom save.
+
+**Trading.** Click the merchant wagon on the road (or the Market Square) to open its offers. Buying pays the listed rate;
+selling (unlocked at market level 2) pays that rate times the merchant's spread: 82.5% at level 2, 95% at level 3 or
+during the Night Market festival, never more. A buy-then-sell round trip therefore always loses gold.
 
 ## Long-term play
 
