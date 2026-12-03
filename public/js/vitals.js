@@ -16,6 +16,8 @@ import { tele } from './telemetry.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
 import { riftColors } from './rifts.js';
+import { drawFire } from './fire.js';
+import { RIG } from './artdir.js';
 import { t as tr } from './i18n.js';
 
 const V = { gpu: 0, cpu: 0, ram: 0.5, disk: 0, net: 0, procs: 0.3, last: 0, sparks: [], bolt: 0, boltX: 0, flash: 0,
@@ -96,11 +98,20 @@ function forge(add, light, hit, t, dt) {
     } else {
       if (tier === 2) {
         // straining: heat shimmer and a ring of glow on the ground
-        ctx.strokeStyle = alpha('#fff4e0', 0.45); ctx.lineWidth = 1;
+        ctx.strokeStyle = alpha('#fff4e0', RIG ? 0.22 : 0.45); ctx.lineWidth = 1;
         for (let i = 0; i < 3; i++) { ctx.beginPath(); for (let j = 0; j <= 8; j++) { const y = by - H - j * k * 0.3; ctx.lineTo(bx + Math.sin(t * 6 + j + i * 2) * k * 0.2 + (i - 1) * k * 0.3, y); } ctx.stroke(); }
         const gq = Pc(f.x, f.z + 0.2, 0); light(gq[0], gq[1], k * 2.8, PAL.coral, 0.34, 0.55);
       }
       const wk = tier === 1 ? 0.75 : 1.15;
+      if (RIG) {
+        // Living Ink: the same living fire as the hearth, roaring out of the chimney pot, with dark smoke riding it
+        const sm = mixHex(PAL.stoneDark, PAL.ink, 0.35);
+        for (let i = 0; i < 3; i++) {
+          const u = (atm.t * (0.3 + g * 0.3) + i / 3) % 1;
+          A.drawPuff(ctx, bx + u * k * 0.9 + Math.sin(atm.t * 0.5 + i) * k * 0.15, by - H * 0.9 - u * k * 2.2, mx(3, k * (0.3 + u * 0.5)), mx(2.4, k * (0.24 + u * 0.36)), sm, Math.sin(u * Math.PI) * 0.4);
+        }
+        drawFire(ctx, bx, by + k * 0.05, Math.max(mx(2.2, k * 0.42 * wk), H * 0.2), H * 0.85, { tongues: 3, t: atm.t, heat: 0.4 + g * 0.6, seed: 7.7, wind: 0.35, ink: Math.max(0.7, Math.min(1.5, k * 0.08)) });
+      } else
       for (const [col, w, hk] of [[alpha(PAL.ember, 0.55), 0.95 * wk, 1.12], [PAL.ember, 0.66 * wk, 1], [PAL.emberHot, 0.42 * wk, 0.78], ['#fffbe8', 0.2 * wk, 0.5]]) {
         const ww = mx(1.5, k * w);
         ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx - ww, by);

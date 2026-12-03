@@ -578,7 +578,7 @@ function buildAlmanac() {
   <section class="pane" data-pane="settings">
     <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
       <div class="sec" style="margin-top:13px">${tr('alm.artMode')}</div><div class="seg" id="artSeg"><button data-art="watercolor">${tr('art.watercolor')}</button><button data-art="classic">${tr('art.classic')}</button></div>
-      <div class="sec" style="margin-top:13px" title="${tr('alm.drawDirTip')}">${tr('alm.drawDir')}</div><div class="seg" id="dirSeg" title="${tr('alm.drawDirTip')}"><button data-dir="inkwell">${tr('dir.inkwell')}</button><button data-dir="current">${tr('dir.current')}</button></div>
+      <div class="sec" style="margin-top:13px" title="${tr('alm.drawDirTip')}">${tr('alm.drawDir')}</div><div class="seg" id="dirSeg" title="${tr('alm.drawDirTip')}"><button data-dir="living">${tr('dir.living')}</button><button data-dir="inkwell">${tr('dir.inkwell')}</button><button data-dir="current">${tr('dir.current')}</button></div>
       <p class="scen" style="margin-top:5px">${tr('art.mode.d')}</p>
       </div>
     <div class="render-settings">

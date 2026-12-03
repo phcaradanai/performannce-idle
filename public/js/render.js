@@ -11,6 +11,8 @@ import * as Gs from './guests.js';
 import { collectVitals } from './vitals.js';
 import { collectWorks, cobbleRoad, castleDress } from './works.js';
 import { drawShafts, drawMotes, atm } from './atmos.js';
+import { drawFire, drawCoals, fireCols } from './fire.js';
+import { RIG } from './artdir.js';
 import { drawSkyClouds, drawCloudShadows } from './sky.js';
 import { drawGroundWeather, drawStormSky, drawStormLight, drawWindStreaks, collectWeathering } from './weathering.js';
 import { paintLights } from './lightpass.js';
@@ -1023,6 +1025,35 @@ function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
 
 const lights = [], fgLights = [];
 const archers = [];
+// Living Ink: the forge hearth burns. A dark firebox with a bed of breathing coals, a fire of curling tongues that
+// grows with the GPU load, the inner arch stones lit from below, and warm light thrown out onto the yard.
+function forgeHearth(ctx, p, k, meta, g, night) {
+  const { cx, sy, r } = meta.hearth, C = fireCols(), t = atm.t;
+  const ax = p[0] + cx * k, ay = p[1] + sy * k, R = r * k, by = p[1] - k * 0.12;
+  const arch = new Path2D(); arch.moveTo(ax - R, p[1]); arch.lineTo(ax - R, ay); arch.arc(ax, ay, R, Math.PI, 0); arch.lineTo(ax + R, p[1]); arch.closePath();
+  const heat = 0.35 + g * 0.65, flick = 0.85 + 0.15 * Math.sin(t * 9.3) * Math.sin(t * 5.1);
+  ctx.save(); ctx.clip(arch);
+  // the firebox glows from the bed up: flat bands, hottest at the bottom (no gradient: Inkwell keeps light cel-shaded)
+  ctx.fillStyle = alpha(C.deep, 0.55 + heat * 0.25); ctx.beginPath(); ctx.ellipse(ax, by, R * 1.05, R * (0.95 + heat * 0.35) * flick, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(C.outer, 0.45 + heat * 0.25); ctx.beginPath(); ctx.ellipse(ax, by, R * 0.85, R * (0.55 + heat * 0.25) * flick, 0, 0, TAU); ctx.fill();
+  drawFire(ctx, ax + R * 0.04, by - R * 0.06, R * 0.62, (ay - p[1]) * -1 * (0.55 + heat * 0.5) + R * 0.5, { t, heat, seed: 3.1, wind: 0.15, ink: Math.max(0.7, Math.min(1.6, k * 0.09)), cols: C });
+  drawCoals(ctx, ax, p[1] - k * 0.02, R * 0.9, { t, heat, cols: C });
+  // the inside face of the arch catches the light
+  ctx.strokeStyle = alpha(C.mid, 0.35 + heat * 0.3); ctx.lineWidth = Math.max(1.5, k * 0.16); ctx.stroke(arch);
+  ctx.restore();
+  // heat escapes over the lintel: a few embers drift up the soot stain
+  for (let i = 0; i < 4; i++) {
+    const u = (t * (0.35 + heat * 0.3) + i * 0.27) % 1;
+    const ex = ax + Math.sin(i * 2.7 + u * 6) * R * 0.5, ey = ay - R * (0.9 + u * 1.6);
+    ctx.fillStyle = alpha(i % 2 ? C.inner : C.mid, (1 - u) * (0.4 + heat * 0.6)); const es = Math.max(1, k * 0.06);
+    ctx.fillRect(ex - es / 2, ey - es / 2, es, es);
+  }
+  // warm light on the forge front, the yard in front of the door, and the smith's corner
+  light(ax, by - R * 0.4, k * (1.7 + heat * 1.6) * flick, C.mid, 0.3 + heat * 0.3 + night * 0.2);
+  light(ax, p[1] + k * 0.25, k * (2.2 + heat * 1.4), C.outer, 0.18 + heat * 0.16 + night * 0.18, 0.45);
+  const cxs = p[0] + meta.chimney[0] * k, cys = p[1] + meta.chimney[1] * k;
+  light(cxs, cys, k * (0.5 + g * 0.9), PAL.emberHot, 0.18 + g * 0.3);
+}
 function light(sx, sy, r, col, a, aspect = 1) { lights.push([sx, sy, r, col, a, false, aspect]); }
 // telemetry, combat and event lights: they keep a readable floor whatever the Glow Intensity
 function lightSignal(sx, sy, r, col, a, aspect = 1) { lights.push([sx, sy, r, col, a, true, aspect]); }
@@ -1480,6 +1511,7 @@ function collect(t) {
       if (isHover('forge')) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'), sc);
       const g = tele.s.gpu;
+      if (RIG && s.meta.hearth) { forgeHearth(ctx, p, k, s.meta, g, night); return; }
       const fx = p[0] + s.meta.fire[0] * k, fy = p[1] + s.meta.fire[1] * k;
       const fl = 0.6 + 0.4 * Math.sin(t * 11) * Math.sin(t * 7.3);
       ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, g);

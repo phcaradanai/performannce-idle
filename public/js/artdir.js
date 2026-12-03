@@ -1,10 +1,16 @@
 // Art-direction versions: named looks of the same kingdom.
-// `inkwell` is the game's art and the default. `current` (the soft painted look shipped before the redesign) and
+// `living` (Inkwell plus rebuilt models) is the default. `inkwell` (the first redesign), `current` (the soft painted look shipped before the redesign) and
 // `storybook` stay selectable: a player can switch back in Settings → Art style (stored apart from the kingdom save,
 // under `coreDefender.artDir`), and the Visual Lab picks any version per frame with `dir=`.
 // A version changes how things are painted, never where they are, what they do or how long they last, and it is never
 // written to the kingdom save. Keep every version here once added, so later directions can be compared with earlier ones.
 export const VERSIONS = {
+  living: {
+    name: 'Living Ink',
+    note: 'The model rebuild (default): everything Inkwell draws, plus a forge fire that curls, licks and lights its hearth, ' +
+      'and cameos and event characters rebuilt as jointed 2.5D models (parts, pivots, materials and animation clips in ' +
+      'public/js/models/) that turn with the camera and can be edited live in the Visual Lab model workspace.',
+  },
   inkwell: {
     name: 'Inkwell',
     note: 'The redesign (default): a hand-inked storybook kingdom. Confident warm-ink contours and hard cel shadows instead of ' +
@@ -20,20 +26,23 @@ export const VERSIONS = {
       'motley half-cape, a bow with paper confetti on arrival, a glint running up the lute).',
   },
 };
-export const DEFAULT_DIR = 'inkwell';
+export const DEFAULT_DIR = 'living';
 export const DIR_KEY = 'coreDefender.artDir';
 const browser = typeof location !== 'undefined';
 const q = new URLSearchParams(browser ? location.search : '');
 const lab = browser && q.get('lab') === '1' && window.CD_LAB === true;
-// the Lab names a version per frame; a normal page reads the player's choice (only `inkwell` and `current` are offered)
+// the Lab names a version per frame; a normal page reads the player's choice (`living`, `inkwell` and `current` are offered)
 const want = lab ? q.get('dir') : !browser ? null : (() => { try { return localStorage.getItem(DIR_KEY); } catch (_) { return null; } })();
-const allowed = lab ? Object.keys(VERSIONS) : ['inkwell', 'current'];
+export const PLAYER_DIRS = ['living', 'inkwell', 'current'];
+const allowed = lab ? Object.keys(VERSIONS) : PLAYER_DIRS;
 export const DIR = allowed.includes(want || '') ? want : DEFAULT_DIR;
 export const SB = DIR === 'storybook';
-export const IW = DIR === 'inkwell';
+// Living Ink is Inkwell plus rebuilt models: every Inkwell path stays on, and RIG switches the rebuilt fire and models in
+export const RIG = DIR === 'living';
+export const IW = DIR === 'inkwell' || RIG;
 // Settings: remember the choice outside the kingdom save, then reload (sprites, palettes and caches are built per look)
 export function setArtDir(id) {
-  if (!['inkwell', 'current'].includes(id) || id === DIR) return;
+  if (!PLAYER_DIRS.includes(id) || id === DIR) return;
   try { localStorage.setItem(DIR_KEY, id); } catch (_) {}
   location.reload();
 }

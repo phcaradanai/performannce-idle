@@ -5,6 +5,7 @@
 import { cam } from './cam.js';
 import { PAL, mixHex, alpha, shade, tint, mulberry, TAU, theme } from './util.js';
 import { sprite } from './art.js';
+import { RIG } from './artdir.js';
 import { inkCol, LW, stroke, fill, inked, wpoly, wline, wellipse, scallop, hatch, marks, rect } from './inkwell.js';
 import { contact, stoneCourse, iwWindow, iwDoor, iwChimney, shingleRoof, thatchRoof } from './iw-build.js';
 
@@ -270,7 +271,7 @@ export function iwGranary() {
 export function iwForge() {
   const top = cam.view === 'top';
   const wallH = top ? 1.1 : 1.7, roofH = top ? 1.9 : 1.15, w = 3.0, rd = top ? 0.5 : 0.44, ry = rd * (top ? 0.5 : 0.34);
-  return sprite('iwforge', w + rd * 2 + 1.4, wallH + roofH + 1.8, (g, view, px) => {
+  return sprite(RIG ? 'lvforge' : 'iwforge', w + rd * 2 + 1.4, wallH + roofH + 1.8, (g, view, px) => {
     const lw = LW(px);
     contact(g, w + rd);
     const side = wpoly([[w / 2, 0], [w / 2 + rd, -ry], [w / 2 + rd, -wallH - ry], [w / 2, -wallH]], 55); inked(g, side, D(PAL.stone2, 0.4), lw);
@@ -279,8 +280,31 @@ export function iwForge() {
     g.save(); g.clip(fr); for (let r = 0; r < 4; r++) stoneCourse(g, -w / 2 - (r % 2) * 0.2, w / 2 + 0.2, -wallH + r * wallH / 4, -wallH + (r + 1) * wallH / 4, 57 + r, px, r % 2 ? PAL.stone2 : L(PAL.stone2, 0.06)); g.restore();
     stroke(g, fr, lw * 1.2);
     // the open hearth: a dark arch with a hot heart
-    const hp = new Path2D(); hp.moveTo(-1.05, 0); hp.lineTo(-1.05, -wallH * 0.55); hp.arc(-0.3, -wallH * 0.55, 0.75, Math.PI, 0); hp.lineTo(0.45, 0); hp.closePath();
-    fill(g, hp, mixHex(PAL.ink, PAL.ember, 0.18)); stroke(g, hp, lw * 1.4);
+    let hearth = null;
+    if (RIG) {
+      // Living Ink: a big stone-framed arch the live fire layer fills (render.js clips the flame to `hearth`)
+      const cx = -0.35, top = wallH * 0.93, r = Math.min(0.88, top * 0.55), sy = -(top - r);
+      const hp = new Path2D(); hp.moveTo(cx - r, 0); hp.lineTo(cx - r, sy); hp.arc(cx, sy, r, Math.PI, 0); hp.lineTo(cx + r, 0); hp.closePath();
+      // soot licked up the wall above the arch
+      g.save(); g.clip(fr); g.fillStyle = alpha(PAL.ink, 0.22);
+      g.beginPath(); g.ellipse(cx + 0.05, sy - r * 0.9, r * 0.7, r * 0.75, 0, 0, TAU); g.fill(); g.restore();
+      fill(g, hp, mixHex(PAL.ink, '#3a1c22', 0.5));
+      // voussoirs: a ring of wedge stones round the arch, with a keystone
+      const ring = r + 0.2;
+      for (let i = 0; i <= 6; i++) {
+        const a0 = Math.PI + (i / 7) * Math.PI, a1 = Math.PI + ((i + 1) / 7) * Math.PI, key = i === 3;
+        const st = new Path2D(), ro = ring + (key ? 0.08 : 0);
+        st.moveTo(cx + Math.cos(a0) * r, sy + Math.sin(a0) * r); st.lineTo(cx + Math.cos(a0) * ro, sy + Math.sin(a0) * ro);
+        st.arc(cx, sy, ro, a0, a1); st.lineTo(cx + Math.cos(a1) * r, sy + Math.sin(a1) * r); st.arc(cx, sy, r, a1, a0, true); st.closePath();
+        inked(g, st, key ? tint(PAL.stone2, 0.16) : i % 2 ? PAL.stone2 : tint(PAL.stone2, 0.08), lw * 0.9);
+      }
+      for (const sd of [-1, 1]) { const jamb = rect(cx + sd * r - (sd < 0 ? 0.2 : 0), sy, 0.2, -sy, 70 + sd); inked(g, jamb, PAL.stone2, lw * 0.9); }
+      stroke(g, hp, lw * 1.4);
+      hearth = { cx, sy, r };
+    } else {
+      const hp = new Path2D(); hp.moveTo(-1.05, 0); hp.lineTo(-1.05, -wallH * 0.55); hp.arc(-0.3, -wallH * 0.55, 0.75, Math.PI, 0); hp.lineTo(0.45, 0); hp.closePath();
+      fill(g, hp, mixHex(PAL.ink, PAL.ember, 0.18)); stroke(g, hp, lw * 1.4);
+    }
     // the lean-to roof
     const plane = [[-w / 2 - 0.35, -wallH + 0.08], [w / 2 + 0.35, -wallH + 0.08], [w / 2 - 0.1, -wallH - roofH], [-w / 2 + 0.1, -wallH - roofH]];
     shingleRoof(g, plane, PAL.roofPlum, 58, px, 3);
@@ -294,7 +318,7 @@ export function iwForge() {
     const bar = wpoly([[w / 2 + 0.05, 0], [w / 2 + 0.02, -0.5], [w / 2 + 0.52, -0.5], [w / 2 + 0.5, 0]], 61); inked(g, bar, PAL.wood, lw);
     g.fillStyle = PAL.water; g.fillRect(w / 2 + 0.06, -0.48, 0.42, 0.07);
     stroke(g, marks([[w / 2 + 0.05, -0.32, w / 2 + 0.51, -0.32]]), lw, PAL.stoneDark);
-    return { fire: [-0.3, -0.35], chimney: [cx, cy - 1.6], anvil: [1.05, -0.6] };
+    return { fire: [-0.3, -0.35], chimney: [cx, cy - 1.6], anvil: [1.05, -0.6], hearth };
   });
 }
 export function iwMine() {
