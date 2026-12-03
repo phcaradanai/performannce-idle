@@ -6,6 +6,9 @@ import { sfx } from './audio.js';
 import { cameos } from './cameos.js';
 import { drawStagedRoad, drawStagedOverlay, drawStagedLabels, hitTestStaged, interactStaged } from './easter-eggs.js';
 import './wonders-text.js';
+import { RIG } from './artdir.js';
+import { drawRig } from './rig.js';
+import { MODELS } from './models/index.js';
 
 const ambient = ['moths', 'kites', 'seeds'];
 const spectacles = Object.keys(cameos);
@@ -620,6 +623,14 @@ const cameoArt = {
     lamp(g, .32, .02, .23, '#effff2', .83);
   },
 };
+// in the vertical docks the camera looks down on the kingdom, so a rig is seen a little more from above
+const rigPitchTop = (m) => Math.max(m.cam?.pitch ?? 0.16, 0.42);
+// The Visual Lab's model workspace: the previous (flat) painter for a cameo, in the same unit space as its rig
+export function cameoPainter(key) {
+  const fn = cameoArt[key];
+  return fn ? (g, t, u = 0.5) => { tone('#ffffff', '#ffffff', 0); g.lineJoin = 'round'; g.lineCap = 'round'; fn(g, t, u); } : null;
+}
+export const cameoSizeFor = (key) => cameoSize({ key, lane: cameos[key]?.lane || 'ground', rare: !!cameos[key]?.rare });
 function drawShow(g, flow, hover) {
   const { key, age: t, time, dir } = flow;
   const u = t / time, vertical = cam.view === 'top';
@@ -665,7 +676,9 @@ function drawShow(g, flow, hover) {
     } else {
       g.rotate(Math.sin(f * 7 + flow.seed) * (key === 'skiff' ? .065 : .15));
     }
-    cameoArt[key](g, t + i, f);
+    const rig = RIG && MODELS[key];
+    if (rig) drawRig(g, rig, { t: t + i, pitch: vertical ? rigPitchTop(rig) : undefined });
+    else cameoArt[key](g, t + i, f);
     g.restore();
   }
 }

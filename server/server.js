@@ -362,6 +362,21 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === '/api/sample') return json(res, 200, latest || {});
+  // Visual Lab model workspace: write an existing rigged model file back. Dev-only (CD_LAB_WRITE=1), existing files under
+  // public/js/models only, data-only modules only; never touches saves or any other file.
+  if (p === '/api/lab/model' && req.method === 'POST') {
+    if (process.env.CD_LAB_WRITE !== '1' || req.headers['x-cd-lab'] !== '1') return json(res, 403);
+    return readBody(req, (body) => {
+      try {
+        const { id, text } = JSON.parse(body);
+        if (!/^[A-Za-z][A-Za-z0-9_]{1,40}$/.test(id) || typeof text !== 'string' || text.length > 400000) return json(res, 400);
+        const file = path.join(__dirname, '..', 'public', 'js', 'models', id + '.js');
+        if (!fs.existsSync(file) || !/^\/\/[^\n]*\nexport default \{[\s\S]*\};\n$/.test(text) || /\b(import|require|function|eval)\b|=>|`/.test(text.slice(text.indexOf('\n')))) return json(res, 400);
+        atomicWrite(file, text, false);
+        json(res, 200, { ok: true });
+      } catch (_) { json(res, 400); }
+    });
+  }
   if (hr && hr.handle(req, res, url)) return;
   // the machine's day-by-day history (kept apart from the kingdom: a new kingdom keeps it)
   if (p === '/api/ledger') {

@@ -49,6 +49,27 @@
   #sbOut table { border-collapse: collapse; } #sbOut td { padding: 3px; vertical-align: top; font-size: 11px; } #sbOut img { display: block; border-radius: 4px; }
   #log { font: 11px ui-monospace, Consolas, monospace; color: var(--ink2); white-space: pre-wrap; margin-top: 8px; max-height: 120px; overflow: auto; }
   .hint { color: var(--ink2); font-size: 12px; margin: 0 0 8px; }
+  /* model workspace */
+  #model { margin-bottom: 14px; }
+  .mdBar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
+  .mdBar label { display: inline-flex; gap: 5px; align-items: center; color: var(--ink2); }
+  .mdGrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+  .mdViews { display: flex; flex-wrap: wrap; gap: 10px; }
+  .mdViews figure { padding: 6px; } .mdViews canvas { display: block; border-radius: 6px; max-width: 100%; }
+  #mdNew { cursor: grab; } #mdNew:active { cursor: grabbing; }
+  .mdSide { background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-height: 760px; overflow: auto; }
+  .mdSide h4 { font: 600 12px var(--serif); margin: 10px 0 4px; }
+  #mdParts { display: flex; flex-direction: column; gap: 1px; max-height: 210px; overflow: auto; }
+  .mdPart { text-align: left; border-radius: 5px; padding: 1px 6px; font-size: 12px; border-color: transparent; background: transparent; }
+  .mdPart i { font-style: normal; color: var(--ink2); font-size: 10px; } .mdPart.on { background: color-mix(in srgb, var(--gold) 30%, #fff); border-color: var(--gold); }
+  .mdPart.off { opacity: .5; text-decoration: line-through; }
+  .mdRow { display: grid; grid-template-columns: 76px 1fr 64px; gap: 6px; align-items: center; font-size: 11px; color: var(--ink2); }
+  .mdRow input[type=range] { width: 100%; } .mdRow input[type=number] { width: 64px; font-size: 11px; padding: 1px 3px; }
+  .mdChan { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; margin: 2px 0; }
+  .mdChan input[type=number] { width: 54px; font-size: 11px; } .mdChan i { color: var(--ink2); }
+  .mdMat { display: grid; grid-template-columns: 34px 1fr 80px; gap: 6px; align-items: center; font-size: 12px; }
+  .mdMat span { cursor: pointer; } .mdMat input[type=color] { width: 30px; height: 20px; padding: 0; border: 1px solid var(--line); }
+  #mdDirty { color: #a0522d; font-size: 11px; }
   [hidden] { display: none !important; }
   body.bare { display: block; } body.bare header, body.bare nav, body.bare .tabs, body.bare .hint, body.bare #log { display: none; }
   body.bare main { padding: 4px; height: 100vh; }
@@ -80,7 +101,41 @@
   <div id="cat">Loading the catalog…</div>
 </nav>
 <main>
-  <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabSheet">Contact sheets</button><button id="tabGal">Gallery</button><button id="tabInv">Inventory</button></div>
+  <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabModel" title="Open a rigged cameo or event model: turn it, zoom, edit parts, materials and animation, compare with the previous painting">Models</button><button id="tabSheet">Contact sheets</button><button id="tabGal">Gallery</button><button id="tabInv">Inventory</button></div>
+  <section id="model" hidden>
+    <div class="mdBar">
+      <label>Model <select id="mdSel"></select></label>
+      <label>Clip <select id="mdClip"></select></label>
+      <button id="mdPlay" title="Play or pause the animation (both versions share the clock)">❚❚</button>
+      <label>Time <input id="mdT" type="range" min="0" max="12" step="0.01" value="0"> <output id="mdTOut">0 s</output></label>
+      <label>Speed <input id="mdSpeed" type="range" min="0" max="2" step="0.05" value="1"></label>
+      <label>Turn <input id="mdYaw" type="range" min="-3.14" max="3.14" step="0.01" value="0.3"></label>
+      <label>Tilt <input id="mdPitch" type="range" min="-1.2" max="1.45" step="0.01" value="0.16"></label>
+      <label>Zoom <input id="mdZoom" type="range" min="0.25" max="6" step="0.05" value="1"></label>
+      <button id="mdGameV" title="The camera angle the game uses">Game angle</button><button id="mdSide">Side</button><button id="mdThree">¾</button><button id="mdFront">Front</button><button id="mdTop">Top</button>
+    </div>
+    <div class="mdBar">
+      <label><input id="mdCompare" type="checkbox" checked> Previous painting beside it</label>
+      <label><input id="mdPiv" type="checkbox" checked> Pivots</label>
+      <label><input id="mdMove" type="checkbox"> Move pivot</label>
+      <label><input id="mdSil" type="checkbox"> Silhouette</label>
+      <label>Game-size strip <select id="mdMag"><option value="1">1×</option><option value="2" selected>2× pixels</option><option value="3">3× pixels</option></select></label>
+      <button id="mdScene" title="Run this asset in every kingdom frame below from the current time (paused stays held there)">▶ In the scene</button>
+      <button id="mdVersions" title="Show the kingdom in every version side by side (same seed, camera, light and time)">Versions side by side</button>
+      <button id="mdSave" title="Write the model file (dev server with CD_LAB_WRITE=1)">Save to file</button><button id="mdCopy">Copy JSON</button><button id="mdRevert">Revert</button>
+      <span id="mdDirty" hidden>edited · not saved</span> <span id="mdOldNote" class="hint"></span>
+    </div>
+    <div class="mdGrid">
+      <div>
+        <div class="mdViews">
+          <figure id="mdOldWrap"><figcaption><span>Previous painting (flat: it cannot turn)</span><span>same scale, same time</span></figcaption><canvas id="mdOld" width="520" height="340"></canvas></figure>
+          <figure><figcaption><span>Living Ink model · drag to turn, wheel to zoom</span><span>click a dot to select a part</span></figcaption><canvas id="mdNew" width="520" height="340"></canvas></figure>
+        </div>
+        <figure style="margin-top:10px"><figcaption><span>At game size in this dock (the first frame's real scale)</span><span>previous · new</span></figcaption><canvas id="mdGame" width="1060" height="150"></canvas></figure>
+      </div>
+      <div class="mdSide"><h4>Parts</h4><div id="mdParts"></div><div id="mdFields"></div><h4>Materials</h4><div id="mdMats"></div></div>
+    </div>
+  </section>
   <section id="scene"><div id="frames"></div>
     <div style="margin-top:12px"><label>Storyboard <select id="sbGroup"></select></label>
       <label>stills at (s) <input id="sbTimes" value="1,3.5,7" size="9"></label> <button id="sbRun">Run in the first frame</button>
@@ -117,6 +172,7 @@
 </main>
 <script type="module">
 import { VERSIONS } from './js/artdir.js';
+import * as MD from './lab-models.js';
 const $ = (id) => document.getElementById(id);
 const PALS = ['meadow', 'blossom', 'lavender', 'honey', 'seaglass', 'plum', 'moss', 'ember'];
 // Each frame: [label, edge, width, height, overrides]
@@ -139,7 +195,7 @@ for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n,
 for (const p of PALS) $('pal').append(new Option(p, p));
 for (const [k, v] of Object.entries(VERSIONS)) $('dir').append(new Option(v.name, k));
 const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-const KEEP = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
+const KEEP = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery', 'model'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
 for (const k of ['preset', 'dir', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
 if (S.calm === '0') $('calm').checked = false;
 $('dayOut').textContent = $('day').value;
@@ -215,6 +271,8 @@ async function loadCatalog() {
         const bad = res.some((r) => r.includes('"ok":false'));
         b.classList.toggle('err', bad); b.classList.toggle('ok', !bad);
         log(g.id + ' / ' + it.id + '  →  ' + res.join('  |  '));
+        // a rigged asset opens straight in the model workspace (the frames below keep running it)
+        if (MD.hasModel(it.id)) MD.openModel(it.id);
       };
       items.append(b); total++;
     }
@@ -294,8 +352,14 @@ $('q').oninput = () => {
     d.hidden = !any; d.open = !!q && any;
   }
 };
-const tabs = { tabScene: 'scene', tabSheet: 'sheet', tabGal: 'gal', tabInv: 'inv' };
-for (const [b, s] of Object.entries(tabs)) $(b).onclick = () => { for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', b2 === b); $(s2).hidden = s2 !== s; } if (s === 'inv') showInv(); };
+const tabs = { tabScene: 'scene', tabModel: 'model', tabSheet: 'sheet', tabGal: 'gal', tabInv: 'inv' };
+for (const [b, s] of Object.entries(tabs)) $(b).onclick = () => {
+  for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', b2 === b); $(s2).hidden = s2 !== s; }
+  // the model workspace keeps the live kingdom frames under it: the edited model runs there too
+  if (s === 'model') { $('scene').hidden = false; const id = currentModel(); MD.openModel(MD.hasModel(id) ? id : $('mdSel').value || 'steamTrain'); }
+  if (s === 'inv') showInv();
+};
+const currentModel = () => new URLSearchParams(location.hash.slice(1)).get('model');
 $('drawSheet').onclick = async () => {
   const L = await waitReady(frames[0]);
   $('ksOut').textContent = $('ks').value;
@@ -314,8 +378,15 @@ async function showInv() {
 $('copyInv').onclick = () => { navigator.clipboard?.writeText(invMd); log('inventory copied'); };
 // direct links: #…&sheet=mobs opens that contact sheet; &bare=1 hides the controls (for screenshots)
 if (S.bare === '1') document.body.classList.add('bare');
+// the model workspace's view of this page
+window.LABHOST = { frames: () => frames, log: (m) => log(m),
+  showModels: () => { for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', s2 === 'model'); $(s2).hidden = !(s2 === 'model' || s2 === 'scene'); } },
+  setHash: (k, v) => { const h = new URLSearchParams(location.hash.slice(1)); h.set(k, v); location.replace('#' + h); },
+  setPreset: (p) => { const id = currentModel(); $('preset').value = p; build(); window.LABHOST.setHash('model', id); setTimeout(() => MD.openModel(id), 3000); } };
 build();
 loadCatalog().then(() => {
+  MD.installModels();
+  if (S.model) MD.openModel(S.model);
   if (S.gallery) { $('tabGal').onclick(); $('galGroup').value = S.gallery; $('galRun').onclick(); }
   if (S.sheet) { $('tabSheet').onclick(); $('family').value = S.sheet; if (S.ks) $('ks').value = S.ks; if (S.sil === '1') $('sil').checked = true; if (S.view) $('view').value = S.view; $('drawSheet').onclick(); }
 });

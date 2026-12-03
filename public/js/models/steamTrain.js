@@ -1,0 +1,75 @@
+// Rigged model (Living Ink) · data only: the Visual Lab model workspace edits and saves this file. See js/rig.js.
+export default {
+  "id": "steamTrain",
+  "name": "The Sage Kettle",
+  "ink": 0.045,
+  "cam": {"yaw":0.32,"pitch":0.16},
+  "mats": {
+    "sage": {"base":"#93b78f","gloss":0.35},
+    "iron": {"base":"#4b4453"},
+    "brass": {"base":"#e0a94a","gloss":0.8},
+    "red": {"base":"#cc5a4c"},
+    "roof": {"base":"#5d4a5e"},
+    "wood": {"base":"#8a6150"},
+    "coal": {"base":"#3b3340"},
+    "glass": {"base":"#d4ece4"},
+    "lamp": {"base":"#ffe6a0","glow":true},
+    "steam": {"base":"#f7f2ea","shade":"#d9d2cf"},
+    "skin": {"base":"#efc19b"},
+    "cap": {"base":"#41557a"},
+    "cream": {"base":"#f4e6c8"}
+  },
+  "parts": [
+    {"id":"body","kind":"ball","r":0.001,"at":[0,0,0],"mat":"iron","hide":false},
+    {"id":"frame","parent":"body","kind":"box","size":[3,0.13,0.5],"at":[0.05,0.19,0],"mat":"iron"},
+    {"id":"buffer","parent":"body","kind":"box","size":[0.12,0.2,0.62],"at":[1.58,0.14,0],"mat":"red"},
+    {"id":"catcher","parent":"body","kind":"plate","pts":[[1.5,0.18],[1.78,0.5],[1.5,0.5]],"at":[0,0,0.26],"mat":"iron","smooth":false},
+    {"id":"boiler","parent":"body","kind":"cyl","axis":"x","r":0.31,"len":1.25,"at":[0.88,-0.1,0],"mat":"sage","capMat":"iron","hub":"brass"},
+    {"id":"band1","parent":"boiler","kind":"cyl","axis":"x","r":0.325,"len":0.06,"at":[-0.25,0,0],"mat":"brass"},
+    {"id":"band2","parent":"boiler","kind":"cyl","axis":"x","r":0.325,"len":0.06,"at":[0.3,0,0],"mat":"brass"},
+    {"id":"stack","parent":"boiler","kind":"cyl","axis":"y","r":0.1,"r1":0.16,"len":0.46,"at":[0.42,-0.5,0],"mat":"iron"},
+    {"id":"stackLip","parent":"stack","kind":"cyl","axis":"y","r":0.18,"len":0.07,"at":[0,-0.25,0],"mat":"brass"},
+    {"id":"dome","parent":"boiler","kind":"ball","r":[0.15,0.13,0.15],"at":[-0.12,-0.33,0],"mat":"brass"},
+    {"id":"whistle","parent":"boiler","kind":"cyl","axis":"y","r":0.03,"len":0.16,"at":[-0.42,-0.38,0],"mat":"brass"},
+    {"id":"lamp","parent":"boiler","kind":"lamp","r":0.085,"at":[0.66,-0.12,0],"mat":"lamp","glow":2.6},
+    {"id":"cab","parent":"body","kind":"box","size":[0.72,0.78,0.64],"at":[-0.05,-0.22,0],"mat":"red"},
+    {"id":"cabWin","parent":"cab","kind":"plate","pts":[[-0.2,-0.3],[0.2,-0.3],[0.2,0.02],[-0.2,0.02]],"at":[0,0,0.322],"mat":"glass","smooth":false},
+    {"id":"cabStripe","parent":"cab","kind":"mark","pts":[[-0.36,0.22],[0.36,0.22]],"at":[0,0,0.323],"mat":"brass","w":0.05},
+    {"id":"roof","parent":"cab","kind":"box","size":[0.9,0.08,0.76],"at":[0,-0.43,0],"mat":"roof"},
+    {"id":"driver","parent":"cab","kind":"ball","r":0.13,"at":[0.08,-0.15,0.2],"mat":"skin"},
+    {"id":"driverEye","parent":"driver","kind":"eye","r":0.032,"at":[0.09,-0.02,0.07],"dot":true},
+    {"id":"driverCap","parent":"driver","kind":"ball","r":[0.15,0.07,0.15],"at":[0,-0.09,0],"mat":"cap"},
+    {"id":"driverPeak","parent":"driverCap","kind":"plate","pts":[[0.05,0.02],[0.24,0.05],[0.05,0.07]],"at":[0,0,0],"mat":"cap"},
+    {"id":"arm","parent":"driver","kind":"capsule","to":[0.18,-0.2,0.05],"r0":0.045,"r1":0.04,"at":[0.06,0.15,0.08],"mat":"cap"},
+    {"id":"hand","parent":"arm","kind":"ball","r":0.05,"at":[0.18,-0.22,0.05],"mat":"skin"},
+    {"id":"tender","parent":"body","kind":"box","size":[0.82,0.5,0.6],"at":[-0.98,0,0],"mat":"wood"},
+    {"id":"tenderTrim","parent":"tender","kind":"mark","pts":[[-0.4,-0.12],[0.4,-0.12]],"at":[0,0,0.302],"mat":"cream","w":0.04},
+    {"id":"coal","parent":"tender","kind":"ball","r":[0.36,0.12,0.25],"at":[0,-0.27,0],"mat":"coal"},
+    {"id":"rod","parent":"body","kind":"capsule","to":[1.15,0,0],"r0":0.035,"r1":0.035,"at":[-0.35,0.37,0.33],"mat":"brass","z":2},
+    {"id":"w1","parent":"body","kind":"cyl","axis":"z","r":0.21,"len":0.09,"at":[-1.2,0.37,0.28],"mat":"iron","capMat":"red","spokes":3,"spokeMat":"iron","hub":"brass"},
+    {"id":"w2","parent":"body","kind":"cyl","axis":"z","r":0.21,"len":0.09,"at":[-0.75,0.37,0.28],"mat":"iron","capMat":"red","spokes":3,"spokeMat":"iron","hub":"brass"},
+    {"id":"w3","parent":"body","kind":"cyl","axis":"z","r":0.26,"len":0.1,"at":[-0.32,0.33,0.28],"mat":"iron","capMat":"red","spokes":4,"spokeMat":"iron","hub":"brass"},
+    {"id":"w4","parent":"body","kind":"cyl","axis":"z","r":0.26,"len":0.1,"at":[0.5,0.33,0.28],"mat":"iron","capMat":"red","spokes":4,"spokeMat":"iron","hub":"brass"},
+    {"id":"w5","parent":"body","kind":"cyl","axis":"z","r":0.18,"len":0.09,"at":[1.2,0.4,0.28],"mat":"iron","capMat":"red","spokes":3,"spokeMat":"iron","hub":"brass"},
+    {"id":"steam","parent":"stackLip","kind":"puffs","n":5,"r":0.13,"rise":1.1,"drift":-1.9,"rate":0.9,"at":[0,-0.08,0],"mat":"steam"},
+    {"id":"hiss","parent":"body","kind":"puffs","n":3,"r":0.07,"rise":0.25,"drift":-0.6,"rate":1.4,"at":[1.25,0.45,0.3],"mat":"steam","alpha":0.5}
+  ],
+  "clip": "run",
+  "clips": {
+    "run": { "ch": {
+      "body": {"y":["sin",0.012,3.1,0,0],"rz":["sin",0.008,1.55,0.2,0]},
+      "w1": {"rz":["spin",7.5]},
+      "w2": {"rz":["spin",7.5]},
+      "w3": {"rz":["spin",6]},
+      "w4": {"rz":["spin",6]},
+      "w5": {"rz":["spin",8.5]},
+      "rod": {"x":["sin",0.08,0.955,0.25,0],"y":["sin",0.08,0.955,0,0]},
+      "arm": {"rz":["sin",0.55,1.6,0,-0.2]},
+      "driver": {"ry":["sin",0.25,0.25,0,0.35]}
+    } },
+    "idle": { "ch": {
+      "body": {"y":["sin",0.006,0.8,0,0]},
+      "arm": {"rz":["sin",0.7,1.2,0,0]}
+    } }
+  }
+};
