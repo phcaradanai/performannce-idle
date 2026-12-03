@@ -155,14 +155,20 @@ function shape(g, path, fill, edge = ink, width = .055) {
   const p = new Path2D(path);
   g.fillStyle = fill; g.fill(p);
   // the outline is a softened, tinted pencil line rather than a hard black contour
-  if (edge) { g.strokeStyle = edge; g.lineWidth = width * .82; g.globalAlpha *= .78; g.stroke(p); g.globalAlpha /= .78; }
+  if (edge) {
+    const opacity = g.globalAlpha;
+    g.strokeStyle = edge; g.lineWidth = width * .73;
+    g.globalAlpha = opacity * .52; g.stroke(p); g.globalAlpha = opacity;
+  }
 }
 function stroke(g, path, color, width) {
   g.strokeStyle = color; g.lineWidth = width; g.stroke(new Path2D(path));
 }
 function paint(g, a, b, top = -.8, bottom = .9) {
-  const wash = g.createLinearGradient(0, top, 0, bottom);
-  wash.addColorStop(0, lit(a)); wash.addColorStop(1, shade(b));
+  const wash = g.createLinearGradient(-.66, top, .77, bottom);
+  wash.addColorStop(0, lit(a));
+  wash.addColorStop(.49, tone(a, b, .38));
+  wash.addColorStop(1, shade(b));
   return wash;
 }
 function lamp(g, x, y, size, color, glow = .55) {
@@ -206,7 +212,9 @@ function airship(g, t) {
   stroke(g, 'M-.83 -.96 Q-.52 -.38 -.78 .07 M.49 -1.05 Q.75 -.71 .49 .01', alpha(cream, .65), .04);
 }
 function wheel(g, x, t) {
-  oval(g, x, .37, .23, .23, ink); oval(g, x, .37, .15, .15, brass);
+  oval(g, x, .37, .23, .23, ink);
+  oval(g, x - .014, .347, .176, .17, lit('#67606c'));
+  oval(g, x, .37, .126, .126, shade(brass));
   g.save(); g.translate(x, .37); g.rotate(t * 5);
   stroke(g, 'M-.14 0H.14 M0 -.14V.14', ink, .045);
   g.restore();
@@ -217,7 +225,10 @@ function tram(g, t, owl = false) {
   shape(g, 'M-1.52 -.54 Q-1.2 -.89 1.02 -.79 L1.33 -.49Z', paint(g, cream, '#ad7a61'));
   for (const x of [-.96, -.43, .10, .63]) {
     if (owl) { lamp(g, x, -.19, .12, cream, .35); oval(g, x, -.19, .045, .07, ink); }
-    else shape(g, `M${x - .15} -.45h.31v.44h-.31Z`, paint(g, cream, '#c48f65'), ink, .045);
+    else {
+      shape(g, `M${x - .17} -.48q.17 -.058 .34 0v.46h-.34Z`, shade(owl ? rose : '#466661'), '');
+      shape(g, `M${x - .135} -.425q.135 -.035 .27 0v.36h-.27Z`, paint(g, '#f0deae', '#ad7c60', -.45, -.05), '');
+    }
   }
   stroke(g, 'M-1.41 .14H1.42', brass, .075);
   lamp(g, 1.39, .02, .12, cream);
@@ -369,7 +380,8 @@ function steamTrain(g, t) {
   // coal tender + sage boiler
   shape(g, 'M-1.58 -.18H-.58V.26H-1.58Z', paint(g, '#8a6d62', '#52424a'));
   shape(g, 'M-.55 -.38H.28V.26H-.55Z', paint(g, '#c27972', '#7a4950'));
-  shape(g, 'M.15 -.3H1.35Q1.58 -.02 1.35 .26H.15Z', paint(g, '#88ab94', '#4b6e68'));
+  shape(g, 'M.15 -.3Q.65 -.35 1.31 -.3Q1.58 -.25 1.53 .03Q1.52 .24 1.31 .26H.15Z', paint(g, '#a0b99e', '#4b6e68', -.32, .29));
+  stroke(g, 'M1.25 -.29Q1.39 -.1 1.27 .24', alpha(cream, .46), .043);
   shape(g, 'M-.63 -.54H.35L.2 -.38H-.5Z', paint(g, cream, brass));
   shape(g, 'M.96 -.3V-.88H1.24V-.3Z', paint(g, '#6a5d66', ink));
   shape(g, 'M.88 -.98H1.32L1.24 -.84H.96Z', brass);
@@ -487,10 +499,11 @@ function moonRabbit(g, t) {
   const hop = Math.abs(Math.sin(t * 2.8)) * .16;
   // glowing crescent vessel + little white rabbit with mortar
   shape(g, 'M-1.1 -.35Q-.35 .65 1.15 .05Q.25 .95 -1.1 -.35Z', paint(g, '#fff3c4', '#e4b968'));
-  oval(g, .05, -.15 - hop, .34, .26, '#fffdf5');
-  oval(g, .25, -.38 - hop, .2, .18, '#fffdf5');
-  oval(g, .16, -.66 - hop, .07, .22, '#fffdf5', -.18);
-  oval(g, .3, -.66 - hop, .07, .22, '#fffdf5', .1);
+  const fur = paint(g, '#fff6e8', '#a4a4b7', -.70 - hop, .23 - hop);
+  oval(g, .05, -.15 - hop, .34, .26, fur);
+  oval(g, .25, -.38 - hop, .2, .18, fur);
+  oval(g, .16, -.66 - hop, .07, .22, fur, -.18);
+  oval(g, .3, -.66 - hop, .07, .22, fur, .1);
   oval(g, .31, -.4 - hop, .035, .045, ink);
   lamp(g, .05, -.18 - hop, .14, '#fff6cc', .45);
 }
@@ -603,8 +616,8 @@ function drawShow(g, flow, hover) {
     g.translate(x, y); g.scale(sc * dir, sc);
     g.lineJoin = 'round'; g.lineCap = 'round';
     if (ground) {
-      oval(g, .17, .62, 1.65, .15, alpha(PAL.ink, .19));
-      oval(g, 0, .58, 1.27, .081, alpha(PAL.ink, .36));
+      oval(g, .14, .62, 1.59, vertical ? .20 : .15, alpha(theme.shadeCol, .19));
+      oval(g, .01, .59, 1.19, vertical ? .108 : .081, alpha(theme.shadeCol, .23));
       const slope = Math.atan2(foregroundY((x + dir * 4) / cam.W) - foregroundY((x - dir * 4) / cam.W), 8);
       g.rotate(clamp(slope, -.13, .13) + Math.sin(t * 12 + flow.seed) * (key === 'redline' ? .047 : .016));
     } else {

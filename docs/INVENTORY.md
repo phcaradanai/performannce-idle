@@ -172,7 +172,27 @@ Verified after the pass:
 - The desert, star, crown and forest boss stages run in the showcase with no console errors.
 - The sphinx reads as a recumbent lion at expedition size.
 
-## 6. Open issues
+## 6. Diorama consistency pass (2026-12-03)
+
+The lighthouse and igloo set the standard for soft upper-left light, curved material seams and visible overlaps.
+
+- Production contact sheets at game size covered all 11 model families in side and top view. A separate sheet used
+  the production sprites for 24 sculptures, garden furnishings, lamps and fountain variants.
+- The Lab Gallery and in-scene checks covered all 26 lane cameos, all four staged Easter eggs, the six rare creatures,
+  visitor vehicles and representative physical Atelier and Grand Work options. The dock checks ran from 1600×230 down to
+  1200×140 horizontally and from 330×800 down to 285×800 vertically, including Normal and Watercolor, dusk and night.
+- Both catalog sweeps reached 416/416 with zero errors (horizontal Watercolor/meadow and vertical Normal/ember).
+  The companions, sheep, cow and villagers retain their relative size order in both views.
+
+| Family | Art decisions |
+| --- | --- |
+| Figures and foes | The existing villager, animal and companion proportions serve as the scale reference. Softer body outlines, shaded receding feet, blended imp and boar volumes, and palette-tinted contact shadows carry the people and foes into the same scene. |
+| Animals and creatures | Farm animals, companions and Biscuit retain their existing models. The wild foxes, owl, dragon and giant tortoise pick up material shading. The tortoise has a domed and seamed shell over stepped legs. |
+| Buildings, province props and cosmetics | Softer masonry edges and warmer seams tie buildings to the lighthouse. The coastal ship gets curved canvas and hull, and the dune ruin has two actual supports. Dock, barrels, upturned boat, crab pot, column, carved head, obelisk, palm, tent, sled and snowman pick up readable lit and shaded faces. The same light carries into fountains, lamps, sculptures, garden furniture and the moon gate. |
+| Visitors, cameos and Easter eggs | Painted vehicle bodies, clearer glazing and wheel hubs, softer cameo contours, and a recessed pink door bring existing silhouettes and staged characters into the same style. |
+| Expeditions | The crystal sovereign uses facets, the Eclipse Warden uses rounded layered plates, and the Archon uses cloth folds under its halo. Merchant stall, mine cart and monolith use the same surface shading. |
+
+## 7. Open issues
 
 Observed but not changed:
 
@@ -181,19 +201,13 @@ Observed but not changed:
 - **Name labels** can float over animals hidden behind the barn. This happened before this pass too: the label is not
   occluded with its animal.
 
-- **Upright figures in the top view.** People, foes, visitors and Biscuit use their side pose in the vertical docks.
-  They read at 8 px, so this pass did not re-pose them (a judgement call, not something the owner scheduled). They are
-  the next model task.
-- **Flat province props.** Twelve coast, dune and tundra props (above) are still flat shapes. Rebuild them on the igloo
-  recipe: one drawn silhouette, a diagonal wash, contours that follow the form, and a recess with depth.
+- **Upright figures in the top view.** Visitors and foes keep their side profiles. Villagers gain a deeper stance.
 - **Gallery limits.** Things drawn outside the canvas (toasts, panels) cannot be cut out. Celebrations and other
   villager-staged events run with the kingdom live, so their crop can include villagers walking nearby. A creature or
   wonder that is faint at the chosen hour (night-only ones at noon) may come back as the whole frame: set the Lab's
   time first. Rare creatures fade in over several seconds, and triggering one sets its season and hour, which re-tints
   the clouds: at the default times their tile can show a cloud instead of the animal (give them later times such as
   `7,12,20`). Keepsakes have no catalog group yet.
-- **Cameo art-direction review not done.** The Gallery makes it possible; nobody has judged each tile against the
-  Model Bible yet.
 - **Pixel-floor helpers remain.** `EL`/`CI` in `adv-art.js` and `ell`/`circ` in `living.js` floor radii at 0.1 and are
   safe only in pixel space. New model-unit code must use floor-free helpers (Model Bible §7).
 - **Lab frames can keep a stale module** after an edit. If a change does not show, reload the frame (or the page)
@@ -201,5 +215,5 @@ Observed but not changed:
 - **Pasture in the vertical dock.** The animals graze behind the barn there, so in the scene only their labels show.
   They were checked on contact sheets instead.
 
-Not yet inspected (see the matrix): Atelier items, grand-work styles, expedition NPCs model by model, the coast, dune
-and tundra provinces, Rift packs, Thai layout, and most event frames one by one.
+The original coverage matrix records the first inventory pass. The later checks above extend it. Individual keepsakes,
+every Atelier and Grand Work variation, and every frame of longer events still have partial visual coverage.

@@ -7,6 +7,7 @@ import { worldBox } from './focus-occlusion.js';
 // Bounties stay a fixed pool per wave, so no pack or place pays more than another.
 import { S, live, toast, canAfford, pay, season, burst, RIFT_X, roadZ, decor } from './world.js';
 import { cam, topShoreZ } from './cam.js';
+import { blit, sprite } from './art.js';
 import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune, H, theme } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
@@ -386,7 +387,52 @@ function edgeTraffic(ctx, loc, t, P) {
     for (const dx of [0, -0.8]) { ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.ellipse(X + dx * s, Y - s * 0.45, s * 0.35, s * 0.2, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(X + dx * s - s * 0.35, Y - s * 0.7, s * 0.13, 0, TAU); ctx.fill(); }
   }
 }
+const SHIP_HULL = new Path2D('M-3 -1.48 Q-1.45 -1.33 .1 -1.42 Q1.75 -1.48 3.1 -1.67 Q2.67 -.65 2.18 -.19 Q.25 -.02 -2.27 -.16 Q-2.74 -.62 -3 -1.48Z');
+const SHIP_RAIL = new Path2D('M-2.94 -1.40 Q.24 -1.40 3.04 -1.57 L2.88 -1.33 Q.1 -1.12 -2.83 -1.18Z');
+const SHIP_SAIL = new Path2D('M-1 0 Q-.02 .30 1 0 Q.91 .47 .91 .95 Q.01 1.12 -.89 .92 Q-.88 .46 -1 0Z');
+const SHIP_SEAM = new Path2D('M-.92 .53 Q0 .72 .94 .54');
+const BARREL_BODY = new Path2D('M-.207 .014 Q0 -.085 .208 .014 Q.284 .287 .211 .528 Q0 .645 -.208 .529 Q-.28 .305 -.207 .014Z');
+const DINGHY = new Path2D('M-1.29 -.34 Q-.98 -.67 -.35 -.75 Q.46 -.88 1.3 -.35 Q1.02 -.19 .43 -.09 Q-.57 -.04 -1.29 -.34Z');
+const DINGHY_SEAM = new Path2D('M-1.16 -.32 Q-.29 -.48 .57 -.33 Q.98 -.28 1.19 -.34');
+const COLUMN_SHAFT = new Path2D('M-.30 -.13 Q-.37 -1.13 -.246 -2.43 L.229 -2.44 Q.344 -1.2 .30 -.14 Q0 -.032 -.30 -.13Z');
+const CARVED_HEAD = new Path2D('M-.89 -.16 Q-1 -.8 -.94 -1.62 Q-.78 -2.27 -.04 -2.32 Q.66 -2.31 .92 -1.72 Q1.04 -.86 .88 -.22 Q.18 .07 -.89 -.16Z');
+const CARVED_BAND = new Path2D('M-.95 -1.8 Q-.04 -2.01 .93 -1.84 L1 -1.58 Q.04 -1.68 -.99 -1.48Z');
+const CARVED_NOSE = new Path2D('M-.15 -1.36 Q0 -1.42 .15 -1.34 L.25 -.90 Q.19 -.81 -.19 -.86Z');
+const OBELISK_FRONT = new Path2D('M-.43 -.08 L-.31 -3.19 L.075 -3.28 L.11 -.045Z');
+const OBELISK_SIDE = new Path2D('M.075 -3.28 L.277 -3.18 L.411 -.15 L.11 -.045Z');
+const OBELISK_TIP = new Path2D('M-.31 -3.19 L-.014 -3.61 L.277 -3.18 L.075 -3.28Z');
+const OBELISK_TIP_SIDE = new Path2D('M-.014 -3.61 L.277 -3.18 L.075 -3.28Z');
+const RUIN_FAR = new Path2D('M-.88 -2.52 L-.64 -2.39 L-.66 -.19 L-.89 -.02Z M1.14 -2.54 L1.40 -2.40 L1.37 -.17 L1.15 .02Z');
+const RUIN_UPRIGHTS = new Path2D('M-1.32 -.05 L-1.24 -1.19 L-1.34 -2.47 L-.86 -2.57 L-.82 -1.39 L-.90 -.03Z M.77 -.06 L.68 -.61 L.78 -1.31 L.70 -2.48 L1.16 -2.50 L1.19 -1.18 L1.11 .03Z');
+const RUIN_LINTEL = new Path2D('M-1.44 -2.67 L-.83 -2.80 L.27 -2.73 L1.33 -2.76 L1.42 -2.45 L.55 -2.37 L-.41 -2.47 L-1.37 -2.35Z');
+const RUIN_CAP = new Path2D('M-1.44 -2.67 L-.83 -2.80 L.27 -2.73 L1.33 -2.76 L1.20 -2.66 L.27 -2.60 L-.81 -2.68 L-1.38 -2.56Z');
+const RUIN_SEAMS = new Path2D('M-.83 -2.65 L-.72 -2.53 L-.77 -2.45 M.34 -2.63 L.44 -2.54 M-1.28 -1.30 L-1.13 -1.35 L-.89 -1.25 M.74 -.64 L.94 -.56');
+const PALM_TRUNK = new Path2D('M-.152 0 Q.43 -1.52 .19 -3.36 L.39 -3.37 Q.65 -1.54 .095 .035Z');
+const PALM_FROND = new Path2D('M0 -.04 Q.28 -.36 .72 -.28 Q1.17 -.19 1.36 .22 Q.88 .02 .63 .015 Q.36 .09 0 .08Z');
+const TENT_CANVAS = new Path2D('M-1.39 -.035 Q-1.10 -.68 -.93 -1.39 Q-.15 -1.49 .91 -1.39 Q1.09 -.61 1.42 -.02 Q.14 .09 -1.39 -.035Z');
+const TENT_STRIPES = new Path2D('M-.79 -1.42 L-.56 -1.44 Q-.65 -.66 -.91 -.01 L-1.15 -.03 Q-.92 -.66 -.79 -1.42Z M-.22 -1.45 L.028 -1.45 L.01 .035 L-.26 .03Z M.36 -1.45 L.61 -1.43 Q.67 -.64 .94 .018 L.69 .035 Q.45 -.7 .36 -1.45Z');
+const TENT_SIDE = new Path2D('M.91 -1.39 Q1.11 -.6 1.42 -.02 L.89 .025 Q.84 -.69 .61 -1.43Z');
+const TENT_DOOR = new Path2D('M-.24 .036 Q-.29 -.73 .02 -.86 Q.33 -.80 .43 .031Z');
+const SNOWMAN_NOSE = new Path2D('M.16 -1.14 Q.38 -1.185 .48 -1.078 L.153 -1.052Z');
+const SLED_RUNNERS = new Path2D('M-.93 -.075 Q-.14 -.10 .79 -.08 Q1.18 -.08 1.10 -.39 M-.60 -.24 Q.34 -.27 .97 -.24 Q1.17 -.25 1.07 -.52 M-.61 -.12 L-.48 -.44 M.51 -.1 L.59 -.44');
+const SLED_DECK = new Path2D('M-.99 -.49 Q-.90 -.58 -.71 -.62 L.82 -.62 Q.99 -.58 1.06 -.47 L.88 -.28 L-.91 -.29Z');
+
+// Quiet props use the normal sprite cache; the ship, palms and fishing line still animate live.
+const PROP_BOX = {
+  dock: [5.1, 1.6], barrels: [2.1, 1.3], boatUp: [2.8, 1.2], crabpot: [1.2, 0.6],
+  column: [1.8, 2.7], head: [3.1, 2.4], obelisk: [1.4, 3.7], arch: [3.1, 2.9],
+  tent: [3.1, 1.6], snowman: [1.2, 1.6], sled: [2.4, 1.2],
+};
 function prop(ctx, kind, q, s, t, night, light) {
+  const box = PROP_BOX[kind];
+  if (box) {
+    const model = sprite('province:' + kind, box[0], box[1], (g) => paintProp(g, kind, [0, 0], 1, 0, 0));
+    blit(ctx, model, q[0], q[1], s / cam.ks, kind === 'dock' && cam.view === 'top' && cam.mirror);
+  } else {
+    paintProp(ctx, kind, q, s, t, night, light);
+  }
+}
+function paintProp(ctx, kind, q, s, t, night, light) {
   const X = q[0], Y = q[1];
   const fill = (c) => (ctx.fillStyle = c);
   const rect = (x, y, w, h, r = 0) => { ctx.beginPath(); ctx.roundRect(X + x * s, Y + y * s, w * s, h * s, r * s); ctx.fill(); };
@@ -402,19 +448,37 @@ function prop(ctx, kind, q, s, t, night, light) {
     wash.addColorStop(1, shade(col, 0.27));
     return wash;
   };
+  const ellipse = (x, y, rx, ry) => {
+    ctx.beginPath(); ctx.ellipse(X + x * s, Y + y * s, rx * s, ry * s, 0, 0, TAU); ctx.fill();
+  };
+  const path = (model, dx = 0, dy = 0) => {
+    const placed = new Path2D();
+    placed.addPath(model, new DOMMatrix([s, 0, 0, s, X + dx * s, Y + dy * s]));
+    ctx.fill(placed);
+  };
   const rim = alpha(PAL.ink, 0.34);
   switch (kind) {
     case 'dock': {
-      const dir = cam.view === 'top' && cam.mirror ? -1 : 1;
-      ctx.save();
-      if (dir < 0) { ctx.translate(X, Y); ctx.scale(-1, 1); ctx.translate(-X, -Y); }
-      fill('rgba(70,55,79,0.15)'); ctx.fillRect(X - 2.2 * s, Y - 0.12 * s, 4.6 * s, 0.28 * s);
-      fill(PAL.woodDark); for (let i = 0; i < 5; i++) rect(-2.0 + i * 1.0, -0.85, 0.14, 0.95);
-      fill(PAL.wood); rect(-2.2, -0.95, 4.6, 0.28, 0.05);
-      ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 2.2 * s, Y - 0.95 * s, 4.6 * s, 0.28 * s);
-      ctx.strokeStyle = alpha(PAL.wood2, 0.7); for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(X + (-2.2 + i * 0.46) * s, Y - 0.95 * s); ctx.lineTo(X + (-2.2 + i * 0.46) * s, Y - 0.67 * s); ctx.stroke(); }
-      fill(PAL.wood2); rect(-1.7, -1.42, 0.55, 0.46, 0.06); rect(-1.05, -1.32, 0.45, 0.36, 0.06); fill(PAL.coral); rect(1.2, -1.28, 0.4, 0.32, 0.12);
-      ctx.restore();
+      sh(2.36, 0.17);
+      const topDepth = cam.view === 'top' ? 0.38 : 0.22;
+      fill(material(PAL.woodDark, -2, -0.95, 4.4, 1));
+      for (let i = 0; i < 5; i++) rect(-2.02 + i, -0.82, 0.16, 0.88, 0.047);
+      fill(material(PAL.wood, -2.2, -1.0, 4.5, 0.4));
+      rect(-2.2, -0.93, 4.6, 0.28, 0.05);
+      fill(material(PAL.wood2, -2.15, -1.23, 4.5, 0.46));
+      ctx.beginPath();
+      ctx.moveTo(X - 2.2 * s, Y - 0.91 * s); ctx.lineTo(X - 1.99 * s, Y - (0.91 + topDepth) * s);
+      ctx.lineTo(X + 2.58 * s, Y - (0.91 + topDepth) * s); ctx.lineTo(X + 2.4 * s, Y - 0.91 * s); ctx.fill();
+      ctx.strokeStyle = alpha(shade(PAL.wood, 0.35), 0.40); ctx.lineWidth = s * 0.045;
+      ctx.beginPath();
+      for (let i = 1; i < 10; i++) {
+        const x = -2.2 + i * 0.46;
+        ctx.moveTo(X + (x + 0.2) * s, Y - (0.91 + topDepth) * s); ctx.lineTo(X + x * s, Y - 0.74 * s);
+      }
+      ctx.stroke();
+      for (const [x, y, w, col] of [[-1.7, -1.45, 0.55, PAL.wood2], [-1.06, -1.31, 0.37, PAL.wood], [1.22, -1.29, 0.38, PAL.coral]]) {
+        fill(material(col, x, y, w, 0.45)); rect(x, y, w, -0.98 - y, 0.065);
+      }
       break;
     }
     case 'lighthouse': {
@@ -443,17 +507,26 @@ function prop(ctx, kind, q, s, t, night, light) {
       break;
     }
     case 'ship': {
+      fill(alpha(PAL.waterDeep, 0.29)); ellipse(0, 0.01, 3.02, 0.35);
       const bob = Math.sin(t * 0.65) * 0.07 * s;
       ctx.save(); ctx.translate(0, bob);
-      fill(alpha(PAL.waterDeep, 0.38)); ctx.beginPath(); ctx.ellipse(X, Y, 3.0 * s, 0.38 * s, 0, 0, TAU); ctx.fill();
-      fill(PAL.woodDark); ctx.beginPath(); ctx.moveTo(X - 3.0 * s, Y - 1.45 * s); ctx.lineTo(X + 3.1 * s, Y - 1.65 * s); ctx.lineTo(X + 2.2 * s, Y - 0.15 * s); ctx.lineTo(X - 2.4 * s, Y - 0.15 * s); ctx.closePath(); ctx.fill();
-      fill(PAL.wood); ctx.fillRect(X - 2.8 * s, Y - 1.32 * s, 5.7 * s, 0.24 * s);
-      fill(PAL.cream); for (let i = 0; i < 4; i++) disc(-1.7 + i * 1.1, -0.9, 0.12);
-      fill(PAL.woodDark); ctx.fillRect(X - 0.9 * s, Y - 5.5 * s, 0.13 * s, 4.1 * s); ctx.fillRect(X + 1.0 * s, Y - 4.6 * s, 0.11 * s, 3.2 * s);
-      for (const [mx, top, h, w] of [[-0.84, -5.3, 1.8, 1.25], [-0.84, -3.3, 1.6, 1.4], [1.05, -4.4, 1.4, 1.05], [1.05, -2.8, 1.15, 1.15]]) {
-        fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X + (mx - w) * s, Y + top * s); ctx.quadraticCurveTo(X + mx * s, Y + (top + h * 0.4) * s, X + (mx + w) * s, Y + top * s); ctx.lineTo(X + (mx + w * 0.9) * s, Y + (top + h) * s); ctx.lineTo(X + (mx - w * 0.9) * s, Y + (top + h) * s); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke();
-        fill(alpha(PAL.coral, 0.6)); ctx.fillRect(X + (mx - w * 0.9) * s, Y + (top + h * 0.45) * s, w * 1.8 * s, 0.16 * s);
+      fill(material(PAL.woodDark, -2.7, -1.64, 4.65, 1.55));
+      path(SHIP_HULL);
+      fill(material(PAL.wood2, -2.69, -1.56, 5.5, 0.59));
+      path(SHIP_RAIL);
+      fill(shade(PAL.woodDark, 0.32)); for (let i = 0; i < 4; i++) ellipse(-1.65 + i * 1.08, -0.88, 0.12, 0.13);
+      fill(alpha(tint(PAL.wood2, 0.43), 0.64));
+      for (let i = 0; i < 4; i++) ellipse(-1.67 + i * 1.08, -0.92, 0.049, 0.04);
+      fill(PAL.woodDark); rect(-0.92, -5.5, 0.13, 4.1, 0.035); rect(1.0, -4.6, 0.11, 3.2, 0.025);
+      for (const [mx, top, h, w] of [[1.05, -4.4, 1.4, 1.05], [1.05, -2.8, 1.15, 1.15], [-0.84, -5.3, 1.8, 1.25], [-0.84, -3.3, 1.6, 1.4]]) {
+        ctx.save(); ctx.translate(X + mx * s, Y + top * s); ctx.scale(s * w, s * h);
+        const canvas = ctx.createLinearGradient(-0.85, 0.2, 0.92, 0.89);
+        canvas.addColorStop(0, tint(PAL.cream, 0.64));
+        canvas.addColorStop(0.64, PAL.cream);
+        canvas.addColorStop(1, shade(PAL.cream, 0.34));
+        fill(canvas); ctx.fill(SHIP_SAIL);
+        ctx.strokeStyle = alpha(PAL.coral, 0.49); ctx.lineWidth = 0.075; ctx.stroke(SHIP_SEAM);
+        ctx.restore();
       }
       A_banner(ctx, X - 0.84 * s, Y - 5.5 * s, s * 0.55, t, PAL.teal);
       ctx.restore();
@@ -461,24 +534,123 @@ function prop(ctx, kind, q, s, t, night, light) {
       break;
     }
     case 'nets': sh(1.1); fill(PAL.wood2); rect(-1, -1.3, 0.1, 1.3); rect(0.9, -1.3, 0.1, 1.3); ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(X + (-1 + i * 0.3) * s, Y - 1.25 * s); ctx.lineTo(X + (-0.8 + i * 0.27) * s, Y - 0.4 * s); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(X - s, Y - 1.25 * s); ctx.quadraticCurveTo(X, Y - 0.9 * s, X + s, Y - 1.25 * s); ctx.stroke(); fill(PAL.sky); rect(-0.6, -0.35, 0.5, 0.35, 0.1); break;
-    case 'barrels': sh(0.8); for (const [dx, c] of [[-0.45, PAL.wood], [0.1, PAL.wood2], [-0.15, PAL.wood]]) { fill(c); rect(dx, dx === -0.15 ? -1.2 : -0.62, 0.5, 0.6, 0.12); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); } fill(PAL.sky); for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(X + (0.3 + i * 0.15) * s, Y - 0.1 * s, 0.18 * s, 0.07 * s, 0.3, 0, TAU); ctx.fill(); } break;
-    case 'boatUp': sh(1.3); fill(PAL.teal); ctx.beginPath(); ctx.ellipse(X, Y - 0.35 * s, 1.3 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.cream); ctx.fillRect(X - 1.25 * s, Y - 0.42 * s, 2.5 * s, 0.1 * s); fill(PAL.wood); ctx.fillRect(X + 0.4 * s, Y - 1.1 * s, 0.1 * s, 0.75 * s); break;
+    case 'barrels': {
+      sh(0.82);
+      for (const [x, y, wood] of [[-0.28, -0.59, PAL.wood], [0.31, -0.56, PAL.wood2], [0.02, -1.16, PAL.wood2]]) {
+        fill(material(wood, x - 0.24, y, 0.47, 0.42));
+        path(BARREL_BODY, x, y);
+        fill(tint(wood, 0.24)); ellipse(x, y + 0.025, 0.208, 0.075);
+        ctx.strokeStyle = alpha(shade(wood, 0.45), 0.76); ctx.lineWidth = 0.062 * s;
+        ctx.beginPath();
+        for (const dy of [0.16, 0.45]) {
+          ctx.moveTo(X + (x - 0.235) * s, Y + (y + dy) * s);
+          ctx.quadraticCurveTo(X + x * s, Y + (y + dy + 0.085) * s, X + (x + 0.235) * s, Y + (y + dy) * s);
+        }
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'boatUp': {
+      sh(1.31, 0.23);
+      fill(material(PAL.teal, -1.03, -0.74, 2.31, 0.59)); path(DINGHY);
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      ctx.strokeStyle = alpha(PAL.cream, 0.68); ctx.lineWidth = 0.067; ctx.stroke(DINGHY_SEAM); ctx.restore();
+      fill(material(PAL.wood2, 0.24, -1.04, 0.28, 0.93));
+      ctx.save(); ctx.translate(X + 0.38 * s, Y - 0.15 * s); ctx.rotate(-0.2);
+      ctx.beginPath(); ctx.roundRect(-0.073 * s, -0.92 * s, 0.146 * s, 0.96 * s, 0.05 * s); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(-0.14 * s, -0.99 * s, 0.28 * s, 0.31 * s, 0.103 * s); ctx.fill(); ctx.restore();
+      break;
+    }
     case 'buoy': { const b = Math.sin(t * 1.4) * 0.05 * s; fill(PAL.coral); ctx.beginPath(); ctx.arc(X, Y - 0.35 * s + b, 0.3 * s, 0, TAU); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.cream); ctx.fillRect(X - 0.3 * s, Y - 0.4 * s + b, 0.6 * s, 0.1 * s); break; }
-    case 'crabpot': sh(0.5); fill(PAL.wood2); rect(-0.4, -0.5, 0.8, 0.5, 0.1); ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(X + (-0.4 + i * 0.2) * s, Y - 0.5 * s); ctx.lineTo(X + (-0.4 + i * 0.2) * s, Y); ctx.stroke(); } break;
+    case 'crabpot': {
+      sh(0.51);
+      fill(material(PAL.wood2, -0.39, -0.54, 0.81, 0.51)); rect(-0.41, -0.49, 0.83, 0.49, 0.13);
+      fill(alpha(PAL.woodDark, 0.67)); rect(-0.32, -0.38, 0.65, 0.31, 0.08);
+      ctx.strokeStyle = alpha(tint(PAL.wood2, 0.53), 0.84); ctx.lineWidth = 0.057 * s;
+      ctx.beginPath();
+      for (const x of [-0.25, -0.08, 0.09, 0.26]) {
+        ctx.moveTo(X + x * s, Y - 0.42 * s); ctx.lineTo(X + (x + 0.05) * s, Y - 0.05 * s);
+      }
+      ctx.moveTo(X - 0.36 * s, Y - 0.22 * s); ctx.lineTo(X + 0.36 * s, Y - 0.22 * s); ctx.stroke();
+      break;
+    }
     case 'shell': fill(PAL.peach); ctx.beginPath(); ctx.arc(X, Y - 0.05 * s, 0.25 * s, Math.PI, 0); ctx.fill(); break;
     case 'gull': { const fy = Math.sin(t * 2.2 + X) * 0.13 * s, gx = X + Math.sin(t * 0.25 + X) * 1.6 * s; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(gx - 0.4 * s, Y - 3.4 * s + fy); ctx.quadraticCurveTo(gx - 0.2 * s, Y - 3.6 * s, gx, Y - 3.4 * s); ctx.quadraticCurveTo(gx + 0.2 * s, Y - 3.6 * s, gx + 0.4 * s, Y - 3.4 * s + fy); ctx.stroke(); break; }
-    case 'column': sh(0.7); fill(PAL.stone); rect(-0.3, -2.4, 0.6, 2.4); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.3 * s, Y - 2.4 * s, 0.6 * s, 2.4 * s); ctx.strokeStyle = alpha(PAL.stone2, 0.8); for (const k of [-0.15, 0, 0.15]) { ctx.beginPath(); ctx.moveTo(X + k * s, Y - 2.3 * s); ctx.lineTo(X + k * s, Y); ctx.stroke(); } fill(PAL.stone2); rect(-0.42, -2.55, 0.84, 0.2); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y, 0.8 * s, 0.22 * s, 0, Math.PI, 0); ctx.fill(); break;
-    case 'head': sh(1.3); fill(PAL.stone); ctx.beginPath(); ctx.ellipse(X, Y - 1.1 * s, 1.0 * s, 1.2 * s, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(X - s, Y - 1.1 * s, 2 * s, 0.9 * s); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - s, Y - 1.1 * s, 2 * s, 0.9 * s); fill(PAL.stone2); rect(-0.55, -1.3, 0.35, 0.12); rect(0.2, -1.3, 0.35, 0.12); rect(-0.1, -1.1, 0.2, 0.45, 0.05); rect(-0.3, -0.55, 0.6, 0.08); fill(PAL.mustard); rect(-1.1, -2.0, 2.2, 0.35, 0.1); fill(PAL.hill2); ctx.beginPath(); ctx.ellipse(X, Y - 0.1 * s, 1.5 * s, 0.4 * s, 0, Math.PI, 0); ctx.fill(); break;
-    case 'obelisk': sh(0.6); fill(PAL.stone2); ctx.beginPath(); ctx.moveTo(X - 0.4 * s, Y); ctx.lineTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.lineTo(X + 0.4 * s, Y); ctx.closePath(); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(); fill(PAL.gold); ctx.beginPath(); ctx.moveTo(X - 0.28 * s, Y - 3.2 * s); ctx.lineTo(X, Y - 3.6 * s); ctx.lineTo(X + 0.28 * s, Y - 3.2 * s); ctx.fill(); fill(alpha(PAL.ink, 0.3)); for (let i = 0; i < 4; i++) rect(-0.1, -2.8 + i * 0.6, 0.2, 0.25); break;
-    case 'arch': sh(1.2); fill(PAL.stone); rect(-1.3, -2.4, 0.5, 2.4); rect(0.8, -1.6, 0.5, 1.6); fill(PAL.stone2); rect(-1.4, -2.7, 1.6, 0.35); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 1.4 * s, Y - 2.7 * s, 1.6 * s, 0.35 * s); break;
-    case 'palm': { sh(0.7); ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.22 * s; ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(X + 0.6 * s, Y - 1.8 * s, X + 0.3 * s, Y - 3.4 * s); ctx.stroke(); const sw = Math.sin(t * 0.7) * 0.08; fill(PAL.moss); for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i - 2.5) * 0.55 + sw; ctx.beginPath(); ctx.ellipse(X + 0.3 * s + Math.cos(a) * 0.8 * s, Y - 3.4 * s + Math.sin(a) * 0.5 * s + 0.3 * s, 0.9 * s, 0.2 * s, a, 0, TAU); ctx.fill(); } fill(PAL.wood2); disc(0.3, -3.2, 0.15); break; }
-    case 'tent': sh(1.35); fill(PAL.cream); ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.closePath(); ctx.fill(); fill(PAL.coral); for (let i = 0; i < 4; i++) ctx.fillRect(X + (-0.9 + i * 0.5) * s, Y - 1.4 * s, 0.22 * s, 1.4 * s); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X - 1.4 * s, Y); ctx.lineTo(X - 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 0.9 * s, Y - 1.4 * s); ctx.lineTo(X + 1.4 * s, Y); ctx.stroke(); fill(alpha(PAL.ink, 0.3)); rect(-0.25, -0.8, 0.5, 0.8); break;
+    case 'column': {
+      sh(0.72);
+      fill(material(PAL.stone, -0.31, -2.36, 0.59, 0.52)); path(COLUMN_SHAFT);
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      ctx.strokeStyle = alpha(shade(PAL.stone2, 0.24), 0.54); ctx.lineWidth = 0.041; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const x of [-0.16, 0.015, 0.18]) { ctx.moveTo(x * 0.77, -2.28); ctx.quadraticCurveTo(x * 1.27, -1.17, x, -0.27); }
+      ctx.stroke(); ctx.restore();
+      fill(material(PAL.stone2, -0.43, -2.57, 0.86, 0.7));
+      rect(-0.42, -2.60, 0.84, 0.23, 0.055); rect(-0.34, -2.39, 0.68, 0.15, 0.065);
+      fill(material(PAL.stone2, -0.44, -0.3, 0.89, 0.33)); rect(-0.41, -0.23, 0.82, 0.22, 0.065);
+      break;
+    }
+    case 'head': {
+      sh(1.25);
+      const sandstone = mixHex(PAL.stone, PAL.wood2, 0.24);
+      fill(material(sandstone, -0.83, -2, 1.7, 1.76)); path(CARVED_HEAD);
+      fill(material(PAL.mustard, -0.83, -2.09, 1.68, 0.7)); path(CARVED_BAND);
+      fill(shade(sandstone, 0.3));
+      rect(-0.62, -1.27, 0.43, 0.14, 0.067); rect(0.22, -1.25, 0.39, 0.13, 0.06);
+      fill(material(sandstone, -0.22, -1.32, 0.48, 0.55)); path(CARVED_NOSE);
+      fill(shade(sandstone, 0.27)); rect(-0.33, -0.58, 0.63, 0.11, 0.055);
+      fill(material(PAL.hill2, -1.2, -0.39, 2.3, 0.52)); ellipse(0.04, -0.02, 1.23, 0.23);
+      break;
+    }
+    case 'obelisk': {
+      sh(0.68);
+      fill(material(PAL.stone, -0.47, -3.3, 0.70, 3.0)); path(OBELISK_FRONT);
+      fill(material(PAL.stone2, 0, -3.3, 0.44, 3.0)); path(OBELISK_SIDE);
+      fill(material(PAL.gold, -0.37, -3.63, 0.65, 0.56)); path(OBELISK_TIP);
+      fill(alpha(shade(PAL.gold, 0.31), 0.65)); path(OBELISK_TIP_SIDE);
+      fill(alpha(shade(PAL.stone2, 0.36), 0.54));
+      for (const [x, y, w, h] of [[-0.20, -2.87, 0.15, 0.2], [-0.24, -2.49, 0.23, 0.078], [-0.18, -2.13, 0.11, 0.17]]) rect(x, y, w, h, 0.031);
+      fill(material(PAL.stone2, -0.51, -0.24, 1.02, 0.3)); rect(-0.51, -0.17, 1.02, 0.18, 0.04);
+      break;
+    }
+    case 'arch': {
+      sh(1.44, 0.26);
+      fill(material(PAL.stone2, 0.20, -2.48, 1.12, 2.02)); path(RUIN_FAR);
+      fill(material(PAL.stone, -1.37, -2.58, 2.61, 2.2)); path(RUIN_UPRIGHTS);
+      fill(material(PAL.stone2, -1.35, -2.78, 2.79, 0.65)); path(RUIN_LINTEL);
+      fill(alpha(PAL.cream, 0.34)); path(RUIN_CAP);
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      ctx.strokeStyle = alpha(shade(PAL.stone2, 0.36), 0.6); ctx.lineWidth = 0.06; ctx.lineCap = 'round'; ctx.stroke(RUIN_SEAMS); ctx.restore();
+      fill(alpha(PAL.moss, 0.41)); ellipse(-1.06, -0.12, 0.18, 0.064); ellipse(1.04, -0.1, 0.16, 0.058);
+      break;
+    }
+    case 'palm': {
+      sh(0.71);
+      fill(material(PAL.wood2, -0.16, -3.23, 0.60, 2.8)); path(PALM_TRUNK);
+      ctx.save(); ctx.translate(X + 0.3 * s, Y - 3.35 * s); ctx.scale(s, s);
+      const sway = Math.sin(t * 0.7) * 0.065;
+      const frond = ctx.createLinearGradient(-0.1, -0.40, 1.26, 0.38);
+      frond.addColorStop(0, tint(PAL.moss, 0.37)); frond.addColorStop(1, shade(PAL.moss, 0.27));
+      for (const [angle, length] of [[-2.77, 1.12], [-2.31, 1.08], [-1.70, 0.88], [-1.16, 1.08], [-0.6, 1.24], [-0.08, 1.19]]) {
+        ctx.save(); ctx.rotate(angle + sway); ctx.scale(length, length); fill(frond); ctx.fill(PALM_FROND); ctx.restore();
+      }
+      ctx.restore();
+      fill(material(PAL.wood, 0.18, -3.46, 0.24, 0.37)); disc(0.30, -3.27, 0.14); disc(0.42, -3.23, 0.095);
+      break;
+    }
+    case 'tent': {
+      sh(1.37, 0.25);
+      fill(material(PAL.cream, -1.09, -1.43, 2.35, 1.54)); path(TENT_CANVAS);
+      fill(material(PAL.coral, -0.78, -1.45, 1.82, 1.48)); path(TENT_STRIPES);
+      fill(alpha(shade(PAL.wood, 0.32), 0.2)); path(TENT_SIDE);
+      fill(material(PAL.woodDark, -0.25, -0.13, 0.68, -0.87)); path(TENT_DOOR);
+      break;
+    }
     case 'cactus': {
       sh(0.59);
       const green = H('#8fa478');
       fill(material(green, -0.61, -1.49, 1.20, 1.31));
+      path(CACTUS_SHAPE);
       ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
-      ctx.fill(CACTUS_SHAPE);
       ctx.strokeStyle = alpha(tint(green, 0.46), 0.6); ctx.lineWidth = 0.047; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(-0.061, -1.48); ctx.quadraticCurveTo(-0.093, -1.03, -0.062, -0.17);
       ctx.moveTo(-0.526, -1.1); ctx.quadraticCurveTo(-0.551, -0.809, -0.31, -0.708); ctx.stroke();
@@ -521,7 +693,16 @@ function prop(ctx, kind, q, s, t, night, light) {
       break;
     }
     case 'fishhole': { fill(alpha(PAL.waterDeep, 0.9)); ctx.beginPath(); ctx.ellipse(X, Y, 0.45 * s, 0.14 * s, 0, 0, TAU); ctx.fill(); fill(PAL.coral); rect(-1.3, -0.95, 0.45, 0.55, 0.15); fill(PAL.skin); disc(-1.08, -1.1, 0.16); fill(PAL.cream); ctx.beginPath(); ctx.arc(X - 1.08 * s, Y - 1.16 * s, 0.17 * s, Math.PI, 0); ctx.fill(); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1; const tug = Math.max(0, Math.sin(t * 0.9)) * 0.15 * s; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.8 * s); ctx.lineTo(X - 0.1 * s, Y - 1.4 * s + tug); ctx.lineTo(X, Y); ctx.stroke(); break; }
-    case 'snowman': sh(0.5); fill('#fbfbfd'); disc(0, -0.45, 0.45); disc(0, -1.15, 0.3); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(X, Y - 0.45 * s, 0.45 * s, 0, TAU); ctx.stroke(); fill(PAL.coral); ctx.beginPath(); ctx.moveTo(X + 0.2 * s, Y - 1.15 * s); ctx.lineTo(X + 0.5 * s, Y - 1.1 * s); ctx.lineTo(X + 0.2 * s, Y - 1.05 * s); ctx.fill(); fill(PAL.rose); ctx.fillRect(X - 0.3 * s, Y - 0.9 * s, 0.6 * s, 0.1 * s); break;
+    case 'snowman': {
+      sh(0.53);
+      const snow = H('#e7f2f7');
+      fill(material(snow, -0.42, -1.46, 0.86, 1.56)); ellipse(0, -0.45, 0.44, 0.46); ellipse(-0.036, -1.105, 0.31, 0.325);
+      fill(material(PAL.rose, -0.27, -0.96, 0.57, 0.34));
+      rect(-0.32, -0.92, 0.62, 0.155, 0.069); rect(0.08, -0.81, 0.14, 0.25, 0.049);
+      fill(shade(PAL.wood2, 0.34)); disc(0.02, -1.17, 0.048); disc(-0.04, -0.48, 0.054);
+      fill(PAL.coral); path(SNOWMAN_NOSE);
+      break;
+    }
     case 'ice': {
       sh(0.79);
       const ice = H('#accede'), pale = H('#e7f5fb');
@@ -539,7 +720,15 @@ function prop(ctx, kind, q, s, t, night, light) {
       }
       break;
     }
-    case 'sled': sh(1.0); fill(PAL.coral); rect(-0.8, -0.6, 1.6, 0.35, 0.08); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.strokeRect(X - 0.8 * s, Y - 0.6 * s, 1.6 * s, 0.35 * s); ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X - 0.9 * s, Y - 0.1 * s); ctx.lineTo(X + 0.9 * s, Y - 0.1 * s); ctx.quadraticCurveTo(X + 1.2 * s, Y - 0.1 * s, X + 1.1 * s, Y - 0.5 * s); ctx.stroke(); fill(PAL.wood2); rect(-0.5, -1.0, 0.5, 0.4, 0.06); break;
+    case 'sled': {
+      sh(1.02, 0.19);
+      ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
+      ctx.lineWidth = 0.085; ctx.lineCap = 'round'; ctx.strokeStyle = shade(PAL.wood2, 0.37); ctx.stroke(SLED_RUNNERS); ctx.restore();
+      fill(material(PAL.coral, -0.92, -0.63, 1.93, 0.56)); path(SLED_DECK);
+      fill(material(PAL.wood2, -0.59, -1.05, 0.73, 0.59)); rect(-0.53, -0.98, 0.58, 0.44, 0.068);
+      fill(alpha(PAL.cream, 0.5)); rect(-0.31, -0.96, 0.075, 0.40, 0.029);
+      break;
+    }
     case 'totem': {
       sh(0.66);
       const wood = PAL.wood2;

@@ -19,7 +19,16 @@ const F = (g, c) => { g.fillStyle = c; return g; };
 const EL = (g, x, y, rx, ry, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, TAU); };
 const CI = (g, x, y, r) => { g.beginPath(); g.arc(x, y, Math.max(0.1, r), 0, TAU); };
 const poly = (g, pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
-const edge = (g, col, w = 1) => { g.strokeStyle = alpha(shade(col, 0.55), 0.85); g.lineWidth = Math.max(0.9, w); g.stroke(); };
+const edge = (g, col, w = 1) => {
+  g.strokeStyle = alpha(shade(col, 0.46), 0.59); g.lineWidth = Math.max(0.65, w * 0.81); g.stroke();
+};
+function pigment(g, color, x0, y0, x1, y1) {
+  const wash = g.createLinearGradient(x0, y0, x1, y1);
+  wash.addColorStop(0, tint(color, 0.40));
+  wash.addColorStop(0.55, color);
+  wash.addColorStop(1, shade(color, 0.34));
+  return wash;
+}
 const star4 = (g, x, y, r, col, a = 1) => {
   g.fillStyle = alpha(col, a); g.beginPath();
   g.moveTo(x, y - r); g.quadraticCurveTo(x + r * 0.12, y - r * 0.12, x + r, y); g.quadraticCurveTo(x + r * 0.12, y + r * 0.12, x, y + r);
@@ -203,7 +212,7 @@ const npcCache = {};
 // what the person met on the road is doing right now: set by the stage before drawing
 export const npcAct = { talk: false, emote: undefined };
 function npcPerson(id, o) {
-  const p = (npcCache[id] ||= { cloth: 'sage', cloth2: 'cream', skin: PAL.skin2, hair: '#5a4140', hat: 'none', facing: -1, phase: 0, seed: 5, moving: false, h: 1.05, role: id, job: id, ...o });
+  const p = (npcCache[id] ||= { cloth: 'sage', cloth2: 'cream', skin: PAL.skin2, hair: '#5a4140', hat: 'none', facing: -1, phase: 0, seed: 5, moving: false, h: 1.05, top: false, role: id, job: id, ...o });
   p.speaking = npcAct.talk; p.emote = npcAct.emote;
   return p;
 }
@@ -212,7 +221,7 @@ export function drawNpc(g, evId, nx, gy, s, t, sailing, opts = {}) {
   const bob = Math.sin(t * 2.5) * s * 0.04, wave = Math.max(0, Math.sin(t * 0.9)) * 0.55;
   const wCol = opts.waterCol || '#4d8bad', foam = mixHex(wCol, PAL.cream, 0.72), tilt = sailing ? (opts.tilt || 0) : 0;
   const shadow = (sx, sy, rx, ry) => {
-    g.fillStyle = alpha('#3b2e45', 0.22); EL(g, sx, sy, rx, ry); g.fill();
+    g.fillStyle = alpha(PAL.ink, 0.19); EL(g, sx, sy, rx, ry); g.fill();
   };
   g.save(); g.translate(nx, gy);
   if (sailing) {
@@ -254,7 +263,10 @@ export function drawNpc(g, evId, nx, gy, s, t, sailing, opts = {}) {
   } else if (evId === 'monolith') {
     if (!sailing) shadow(0, 0, s * 0.56, s * 0.12);
     A.drawGlow(g, 0, py - s * 1.3, s * 2.0, '#90ebe8', 0.42);
-    g.fillStyle = harm('#c8c4cf'); poly(g, [[-s * 0.36, py], [-s * 0.22, py - s * 2.0], [s * 0.22, py - s * 2.0], [s * 0.36, py]]); g.fill(); edge(g, '#c8c4cf', 1.5);
+    g.fillStyle = pigment(g, harm('#c8c4cf'), -s * 0.24, py - s * 1.93, s * 0.32, py);
+    poly(g, [[-s * 0.36, py], [-s * 0.22, py - s * 2.0], [s * 0.22, py - s * 2.0], [s * 0.36, py]]); g.fill();
+    g.fillStyle = alpha(PAL.stoneDark, 0.28);
+    poly(g, [[s * 0.09, py - s * 1.99], [s * 0.22, py - s * 2.0], [s * 0.36, py], [s * 0.18, py]]); g.fill();
     g.fillStyle = alpha('#fff', 0.35); poly(g, [[-s * 0.3, py - s * 0.05], [-s * 0.18, py - s * 1.95], [-s * 0.08, py - s * 1.95], [-s * 0.14, py - s * 0.05]]); g.fill();
     g.strokeStyle = alpha('#90ebe8', 0.95); g.lineWidth = Math.max(1, s * 0.05);
     for (let i = 0; i < 4; i++) { const y = py - s * (0.5 + i * 0.4); g.beginPath(); g.moveTo(-s * 0.1, y); g.lineTo(s * 0.02, y - s * 0.12); g.lineTo(s * 0.1, y); g.stroke(); }
@@ -264,7 +276,8 @@ export function drawNpc(g, evId, nx, gy, s, t, sailing, opts = {}) {
   } else if (evId === 'merchant') {
     // a travelling stall: striped awning, hanging lanterns, crates, and a cheerful seller with a big hat
     if (!sailing) shadow(s * 0.92, 0, s * 0.88, s * 0.14);
-    g.fillStyle = harm('#9c6e4b'); g.fillRect(s * 0.3, py - s * 0.5, s * 1.25, s * 0.5); edge(g, '#9c6e4b', 1.2);
+    g.fillStyle = pigment(g, PAL.wood, s * 0.3, py - s * 0.5, s * 1.56, py);
+    g.beginPath(); g.roundRect(s * 0.3, py - s * 0.5, s * 1.25, s * 0.5, s * 0.056); g.fill();
     g.fillStyle = harm('#b98558'); g.fillRect(s * 0.3, py - s * 0.5, s * 1.25, s * 0.08);
     for (const [k, c] of [[0.5, PAL.coral], [0.8, PAL.gold], [1.1, PAL.sage], [1.35, PAL.rose]]) { g.fillStyle = c; CI(g, s * k, py - s * 0.6, s * 0.11); g.fill(); }   // wares
     g.strokeStyle = PAL.woodDark; g.lineWidth = Math.max(1.3, s * 0.05); g.beginPath(); g.moveTo(s * 0.3, py - s * 0.5); g.lineTo(s * 0.3, py - s * 1.75); g.moveTo(s * 1.55, py - s * 0.5); g.lineTo(s * 1.55, py - s * 1.75); g.stroke();
@@ -290,7 +303,7 @@ export function drawNpc(g, evId, nx, gy, s, t, sailing, opts = {}) {
     // a lantern-rail miner with a cart of glowing crystals
     if (!sailing) shadow(s * 0.95, 0, s * 0.78, s * 0.12);
     g.strokeStyle = harm('#6a5d7a'); g.lineWidth = Math.max(1.5, s * 0.07); g.beginPath(); g.moveTo(-s * 0.5, py - s * 0.02); g.lineTo(s * 2.0, py - s * 0.02); g.stroke();
-    g.fillStyle = harm('#8a6f5e'); poly(g, [[s * 0.4, py - s * 0.62], [s * 1.5, py - s * 0.62], [s * 1.35, py - s * 0.12], [s * 0.55, py - s * 0.12]]); g.fill(); edge(g, '#8a6f5e', 1.2);
+    g.fillStyle = pigment(g, PAL.wood2, s * 0.4, py - s * 0.64, s * 1.55, py); poly(g, [[s * 0.4, py - s * 0.62], [s * 1.5, py - s * 0.62], [s * 1.35, py - s * 0.12], [s * 0.55, py - s * 0.12]]); g.fill(); edge(g, '#8a6f5e', 1.2);
     g.fillStyle = PAL.stoneDark; CI(g, s * 0.7, py - s * 0.08, s * 0.1); g.fill(); CI(g, s * 1.25, py - s * 0.08, s * 0.1); g.fill();
     for (const [x, y, c] of [[0.6, 0.8, '#9be7e5'], [0.95, 0.95, '#d6a8f0'], [1.25, 0.78, '#9be7e5'], [0.8, 0.72, '#f3ca7a']]) { g.fillStyle = harm(c); poly(g, [[s * x, py - s * (y - 0.28)], [s * (x + 0.14), py - s * (y - 0.08)], [s * x, py - s * (y + 0.1)], [s * (x - 0.14), py - s * (y - 0.08)]]); g.fill(); edge(g, c, 1); }
     A.drawGlow(g, s * 0.95, py - s * 0.95, s * 0.85, '#9be7e5', 0.3 + 0.1 * Math.sin(t * 2));
@@ -348,7 +361,8 @@ export function contrastWith(col, bgs) {
 export const BOSS_EXT = { leviathan: [-0.98, 0.99, -1.09, 0.57], default: [-0.9, 1.0, -1.2, 0.86] };
 export const bossExt = (kind) => BOSS_EXT[kind] || BOSS_EXT.default;
 export function drawBossModel(g, kind, bs, col, glow, t, o) {
-  const body = o.flash ? '#fff6e5' : col, dark = shade(body, 0.32), lite = tint(body, 0.3);
+  const body = o.flash ? PAL.cream : harm(col, 0.20), dark = shade(body, 0.32), lite = tint(body, 0.3);
+  glow = harm(glow);
   const tele = o.tele, lean = tele ? Math.sin(t * 28) * bs * 0.014 : 0;
   const def = !!o.defeated;
   g.save(); g.translate(lean, 0);
@@ -591,28 +605,54 @@ export function drawBossModel(g, kind, bs, col, glow, t, o) {
   } else if (kind === 'golem') {
     // an amethyst sovereign: grounded legs, hovering crystal torso, orbiting shards, fists floating free
     const hov = Math.sin(t * 1.6) * bs * 0.03;
-    A.drawGlow(g, 0, 0, bs * 0.95, glow, 0.3);
-    F(g, shade(body, 0.2)); poly(g, [[-bs * 0.3, bs * 0.78], [-bs * 0.08, bs * 0.32], [bs * 0.12, bs * 0.78]]); g.fill(); poly(g, [[bs * 0.1, bs * 0.78], [bs * 0.28, bs * 0.36], [bs * 0.46, bs * 0.78]]); g.fill();
-    const hex = [[-bs * 0.5, -bs * 0.1], [-bs * 0.28, -bs * 0.62], [bs * 0.22, -bs * 0.62], [bs * 0.5, -bs * 0.1], [bs * 0.3, bs * 0.45], [-bs * 0.3, bs * 0.45]].map(([x, y]) => [x, y + hov]);
-    const gr = g.createLinearGradient(-bs * 0.5, -bs * 0.6, bs * 0.5, bs * 0.45); gr.addColorStop(0, tint(body, 0.35)); gr.addColorStop(0.5, body); gr.addColorStop(1, shade(body, 0.28));
-    g.fillStyle = gr; poly(g, hex); g.fill(); edge(g, body, 1.8);
-    g.strokeStyle = alpha('#fff', 0.45); g.lineWidth = Math.max(1, bs * 0.025); g.beginPath(); g.moveTo(hex[1][0], hex[1][1]); g.lineTo(0, hov); g.lineTo(hex[4][0], hex[4][1]); g.moveTo(hex[2][0], hex[2][1]); g.lineTo(0, hov); g.lineTo(hex[5][0], hex[5][1]); g.moveTo(hex[0][0], hex[0][1]); g.lineTo(0, hov); g.lineTo(hex[3][0], hex[3][1]); g.stroke();
-    g.fillStyle = alpha('#fff', 0.35); poly(g, [[hex[1][0], hex[1][1]], [hex[2][0], hex[2][1]], [0, hov]]); g.fill();
+    const crystalPoint = (x, y) => [bs * x, bs * y + hov];
+    F(g, pigment(g, shade(body, 0.16), -bs * 0.28, bs * 0.35, bs * 0.40, bs * 0.79));
+    poly(g, [[-bs * 0.34, bs * 0.79], [-bs * 0.24, bs * 0.48], [-bs * 0.06, bs * 0.34], [bs * 0.12, bs * 0.75], [0, bs * 0.79]]); g.fill();
+    poly(g, [[bs * 0.11, bs * 0.79], [bs * 0.27, bs * 0.38], [bs * 0.4, bs * 0.54], [bs * 0.49, bs * 0.78]]); g.fill();
+    const hex = [[-0.50, -0.11], [-0.27, -0.62], [0.22, -0.62], [0.50, -0.15], [0.31, 0.42], [-0.29, 0.45]]
+      .map(([x, y]) => crystalPoint(x, y));
+    const ridge = crystalPoint(-0.05, -0.01), heel = crystalPoint(0.08, 0.43);
+    F(g, pigment(g, body, -bs * 0.48, -bs * 0.67 + hov, bs * 0.47, bs * 0.49 + hov));
+    poly(g, hex); g.fill();
+    F(g, alpha(tint(body, 0.54), 0.66)); poly(g, [hex[0], hex[1], hex[2], ridge]); g.fill();
+    F(g, alpha(dark, 0.48)); poly(g, [ridge, hex[2], hex[3], hex[4], heel]); g.fill();
+    F(g, alpha(shade(body, 0.21), 0.48)); poly(g, [ridge, heel, hex[5], hex[0]]); g.fill();
+    g.strokeStyle = alpha(tint(body, 0.65), 0.57); g.lineWidth = bs * 0.013;
+    g.beginPath(); g.moveTo(...hex[2]); g.lineTo(...ridge); g.lineTo(...heel); g.stroke();
     g.fillStyle = tele ? '#ff9d7e' : glow; poly(g, [[-bs * 0.24, -bs * 0.28 + hov], [-bs * 0.06, -bs * 0.22 + hov], [-bs * 0.14, -bs * 0.16 + hov]]); g.fill(); poly(g, [[bs * 0.06, -bs * 0.24 + hov], [bs * 0.24, -bs * 0.3 + hov], [bs * 0.16, -bs * 0.16 + hov]]); g.fill();
-    for (const sx of [-1, 1]) { const fx = sx * bs * 0.82, fy = bs * 0.0 + Math.sin(t * 2 + sx) * bs * 0.08; F(g, body); poly(g, [[fx - bs * 0.16, fy - bs * 0.1], [fx, fy - bs * 0.26], [fx + bs * 0.16, fy - bs * 0.1], [fx + bs * 0.12, fy + bs * 0.2], [fx - bs * 0.12, fy + bs * 0.2]]); g.fill(); edge(g, body, 1.4); }
+    for (const side of [-1, 1]) {
+      const x = side * bs * 0.79, y = Math.sin(t * 2 + side) * bs * 0.08;
+      F(g, pigment(g, side < 0 ? dark : body, x - bs * 0.16, y - bs * 0.25, x + bs * 0.17, y + bs * 0.21));
+      poly(g, [[x - bs * 0.18, y - bs * 0.08], [x - bs * 0.06, y - bs * 0.24], [x + bs * 0.16, y - bs * 0.13], [x + bs * 0.14, y + bs * 0.17], [x - bs * 0.12, y + bs * 0.20]]); g.fill();
+      F(g, alpha(tint(body, 0.42), 0.63));
+      poly(g, [[x - bs * 0.18, y - bs * 0.08], [x - bs * 0.06, y - bs * 0.24], [x + bs * 0.16, y - bs * 0.13], [x - bs * 0.03, y - bs * 0.01]]); g.fill();
+    }
     for (let i = 0; i < 4; i++) { const a = t * 0.9 + i * 1.571; const sx = Math.cos(a) * bs * 0.85, sy = Math.sin(a) * bs * 0.32 - bs * 0.2; star4(g, sx, sy, bs * 0.09, glow, 0.9); }
   } else if (kind === 'eclipse') {
     // a tall ember-lit warden before a black sun
     const px = bs * 0.0, py = -bs * 0.55;
     A.drawGlow(g, px, py, bs * 1.05, glow, 0.36);
     g.strokeStyle = alpha(glow, 0.9); g.lineWidth = Math.max(2, bs * 0.07); CI(g, px, py, bs * 0.55); g.stroke();
-    g.fillStyle = '#2a2230'; CI(g, px, py, bs * 0.46); g.fill();
+    g.fillStyle = pigment(g, harm('#393140'), -bs * 0.47, -bs * 1.0, bs * 0.5, py); CI(g, px, py, bs * 0.46); g.fill();
     for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + t * 0.3; star4(g, px + Math.cos(a) * bs * 0.62, py + Math.sin(a) * bs * 0.62, bs * 0.05, glow, 0.7); }
-    g.fillStyle = dark; g.beginPath(); g.moveTo(-bs * 0.38, bs * 0.78); g.lineTo(-bs * 0.3, -bs * 0.1); g.lineTo(bs * 0.3, -bs * 0.1); g.lineTo(bs * 0.44, bs * 0.78); g.closePath(); g.fill();
+    g.fillStyle = pigment(g, dark, -bs * 0.4, -bs * 0.2, bs * 0.4, bs * 0.8);
+    g.beginPath(); g.moveTo(-bs * 0.40, bs * 0.77);
+    g.quadraticCurveTo(-bs * 0.24, bs * 0.31, -bs * 0.29, -bs * 0.13);
+    g.quadraticCurveTo(0, -bs * 0.24, bs * 0.27, -bs * 0.13);
+    g.quadraticCurveTo(bs * 0.28, bs * 0.44, bs * 0.44, bs * 0.77);
+    g.quadraticCurveTo(0, bs * 0.84, -bs * 0.40, bs * 0.77); g.fill();
+    g.strokeStyle = alpha(lite, 0.38); g.lineWidth = 0.025 * bs;
+    g.beginPath(); g.moveTo(-bs * 0.12, bs * 0.21);
+    g.quadraticCurveTo(-bs * 0.11, bs * 0.52, -bs * 0.22, bs * 0.67); g.stroke();
     for (let i = 0; i < 5; i++) { g.fillStyle = alpha(glow, 0.7); poly(g, [[-bs * 0.34 + i * bs * 0.17, bs * 0.78], [-bs * 0.28 + i * bs * 0.17, bs * (0.5 + Math.sin(t * 5 + i) * 0.08)], [-bs * 0.2 + i * bs * 0.17, bs * 0.78]]); g.fill(); }
-    F(g, body); g.beginPath(); g.roundRect(-bs * 0.34, -bs * 0.45, bs * 0.68, bs * 0.8, bs * 0.1); g.fill(); edge(g, body, 1.8);
+    F(g, pigment(g, body, -bs * 0.37, -bs * 0.48, bs * 0.35, bs * 0.37));
+    g.beginPath(); g.moveTo(-bs * 0.34, -bs * 0.39);
+    g.quadraticCurveTo(0, -bs * 0.53, bs * 0.35, -bs * 0.40);
+    g.quadraticCurveTo(bs * 0.26, -bs * 0.12, bs * 0.23, bs * 0.24);
+    g.quadraticCurveTo(0, bs * 0.36, -bs * 0.23, bs * 0.24);
+    g.quadraticCurveTo(-bs * 0.24, -bs * 0.09, -bs * 0.34, -bs * 0.39); g.fill();
     g.fillStyle = shade(body, 0.2); for (const k of [-1, 1]) { EL(g, k * bs * 0.4, -bs * 0.4, bs * 0.17, bs * 0.12, k * 0.4); g.fill(); edge(g, body, 1.2); poly(g, [[k * bs * 0.4, -bs * 0.5], [k * bs * 0.52, -bs * 0.74], [k * bs * 0.28, -bs * 0.5]]); g.fill(); }
-    F(g, body); CI(g, -bs * 0.02, -bs * 0.62, bs * 0.22); g.fill(); edge(g, body, 1.6);
+    F(g, pigment(g, body, -bs * 0.24, -bs * 0.82, bs * 0.22, -bs * 0.46)); CI(g, -bs * 0.02, -bs * 0.62, bs * 0.22); g.fill();
     g.fillStyle = tele ? '#ff9d7e' : glow; g.fillRect(-bs * 0.18, -bs * 0.64, bs * 0.2, Math.max(2, bs * 0.04));
     g.fillStyle = dark; poly(g, [[-bs * 0.12, -bs * 0.82], [-bs * 0.04, -bs * 1.1], [bs * 0.04, -bs * 0.84]]); g.fill();
     g.strokeStyle = harm('#d6d3e0'); g.lineWidth = Math.max(2.4, bs * 0.09); g.lineCap = 'round'; g.beginPath(); g.moveTo(-bs * 0.5, bs * 0.78); g.lineTo(-bs * 0.5, -bs * 0.7); g.stroke();
@@ -624,9 +664,23 @@ export function drawBossModel(g, kind, bs, col, glow, t, o) {
     A.drawGlow(g, 0, -bs * 0.2, bs * 1.18, glow, 0.36);
     for (let i = 0; i < 3; i++) { g.strokeStyle = alpha(i % 2 ? glow : '#ffffff', 0.7); g.lineWidth = Math.max(1.4, bs * 0.04); g.beginPath(); g.ellipse(0, -bs * 0.78 + hov, bs * (0.3 + i * 0.13), bs * (0.09 + i * 0.04), 0, 0, TAU); g.stroke(); }
     for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) { g.save(); g.translate(sx * bs * 0.2, -bs * 0.3 + hov); g.rotate(sx * (0.35 + i * 0.28) - Math.sin(t * 1.5) * 0.05); g.fillStyle = alpha(i % 2 ? '#ffffff' : glow, 0.7); poly(g, [[0, 0], [sx * bs * 0.1, -bs * (0.6 - i * 0.06)], [sx * bs * 0.22, -bs * (0.1)]]); g.fill(); g.restore(); }
-    const gr = g.createLinearGradient(0, -bs * 0.6, 0, bs * 0.8); gr.addColorStop(0, tint(body, 0.4)); gr.addColorStop(1, alpha(body, 0.08));
-    g.fillStyle = gr; g.beginPath(); g.moveTo(-bs * 0.2, -bs * 0.6 + hov); g.quadraticCurveTo(-bs * 0.55, bs * 0.2, -bs * 0.12, bs * 0.8); g.lineTo(bs * 0.12, bs * 0.8); g.quadraticCurveTo(bs * 0.55, bs * 0.2, bs * 0.2, -bs * 0.6 + hov); g.closePath(); g.fill(); edge(g, body, 1.2);
-    F(g, harm('#f1e6d6')); CI(g, 0, -bs * 0.7 + hov, bs * 0.17); g.fill(); edge(g, '#f1e6d6', 1.2);
+    const robe = g.createLinearGradient(-bs * 0.32, -bs * 0.57 + hov, bs * 0.33, bs * 0.8);
+    robe.addColorStop(0, tint(body, 0.50));
+    robe.addColorStop(0.52, body);
+    robe.addColorStop(1, alpha(shade(body, 0.19), 0.32));
+    g.fillStyle = robe; g.beginPath(); g.moveTo(-bs * 0.20, -bs * 0.57 + hov);
+    g.quadraticCurveTo(-bs * 0.41, -bs * 0.12 + hov, -bs * 0.32, bs * 0.31 + hov);
+    g.quadraticCurveTo(-bs * 0.25, bs * 0.59 + hov, -bs * 0.02, bs * 0.78 + hov);
+    g.quadraticCurveTo(bs * 0.33, bs * 0.65 + hov, bs * 0.35, bs * 0.27 + hov);
+    g.quadraticCurveTo(bs * 0.42, -bs * 0.14 + hov, bs * 0.20, -bs * 0.59 + hov);
+    g.closePath(); g.fill();
+    g.strokeStyle = alpha(PAL.cream, 0.54); g.lineWidth = bs * 0.021;
+    g.beginPath(); g.moveTo(-bs * 0.16, -bs * 0.44 + hov);
+    g.quadraticCurveTo(-bs * 0.25, -bs * 0.06 + hov, -bs * 0.16, bs * 0.32 + hov);
+    g.moveTo(bs * 0.16, -bs * 0.42 + hov);
+    g.quadraticCurveTo(bs * 0.25, -bs * 0.08 + hov, bs * 0.21, bs * 0.17 + hov); g.stroke();
+    F(g, pigment(g, harm('#f1e6d6'), -bs * 0.18, -bs * 0.89 + hov, bs * 0.18, -bs * 0.53 + hov));
+    CI(g, 0, -bs * 0.7 + hov, bs * 0.17); g.fill();
     g.fillStyle = tele ? '#ff9d7e' : '#3b2e45'; g.fillRect(-bs * 0.09, -bs * 0.72 + hov, bs * 0.07, Math.max(1.5, bs * 0.025)); g.fillRect(bs * 0.02, -bs * 0.72 + hov, bs * 0.07, Math.max(1.5, bs * 0.025));
     star4(g, 0, -bs * 0.28 + hov, bs * 0.15, '#fffbe0', 1);
     for (const sx of [-1, 1]) { const a = t * 1.4 * sx; A.drawGlow(g, sx * bs * 0.55, -bs * 0.1 + Math.sin(a) * bs * 0.12, bs * 0.3, glow, 0.7); g.fillStyle = '#fffbe0'; CI(g, sx * bs * 0.55, -bs * 0.1 + Math.sin(a) * bs * 0.12, bs * 0.07); g.fill(); }

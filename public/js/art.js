@@ -2,8 +2,8 @@
 // once into offscreen canvases per view + zoom and then blitted; living things
 // (people, creatures, effects) are drawn each frame with cheap vector strokes.
 import { MOBS } from './mobs.js';
-import { cam } from './cam.js';
-import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, hexToRgb } from './util.js';
+import { cam, sceneryScale } from './cam.js';
+import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
 
@@ -146,9 +146,30 @@ export function drawPuff(ctx, sx, sy, rx, ry, color, a = 1) {
 // ------------------------------------------------------------------ painterly helpers (unit space)
 function vgrad(g, y0, y1, c0, c1) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; }
 function hgrad(g, x0, x1, c0, c1) { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; }
+function coolShade(col, amt = 0.26, pull = 0.24) {
+  return mixHex(shade(col, amt), theme.shadeCol, pull);
+}
+// cylindrical volume: warm sunlit left band, midtone, cool core shadow, subtle sky bounce at far right
+function cylGrad(g, x0, x1, col, hi = 0.30, lo = 0.24) {
+  const gr = g.createLinearGradient(x0, 0, x1, 0);
+  gr.addColorStop(0, tint(col, hi * 0.72));
+  gr.addColorStop(0.22, tint(col, hi));
+  gr.addColorStop(0.56, col);
+  gr.addColorStop(0.84, coolShade(col, lo, 0.22));
+  gr.addColorStop(1, coolShade(col, lo * 0.65, 0.18));
+  return gr;
+}
+function eaveShadow(g, x, y, w, h = 0.28, a = 0.30) {
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, alpha(theme.shadeCol, a));
+  gr.addColorStop(0.55, alpha(theme.shadeCol, a * 0.42));
+  gr.addColorStop(1, alpha(theme.shadeCol, 0));
+  g.fillStyle = gr;
+  g.fillRect(x, y, w, h);
+}
 function outline(g, col, px, w = 1.1) {
   if (isWatercolor()) { wcInkStroke(g, col, px, w); return; }
-  g.strokeStyle = alpha(shade(col, 0.6), 0.85); g.lineWidth = px * w; g.stroke();
+  g.strokeStyle = alpha(shade(col, 0.48), 0.62); g.lineWidth = px * w * 0.87; g.stroke();
 }
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
 // dabs of paint clipped to the current path
@@ -163,18 +184,21 @@ function dabs(g, rng, x, y, w, h, n, col, a, size) {
   g.restore();
 }
 function groundShadow(g, w, d = 0.35) {
-  const gr = g.createRadialGradient(0, 0, 0, 0, 0, w);
-  if (isWatercolor()) {
-    // a painted cast shadow: a cool lavender wash that holds its body, then drops off at a soft dried edge
-    gr.addColorStop(0, 'rgba(74,58,102,0.30)');
-    gr.addColorStop(0.7, 'rgba(74,58,102,0.24)');
-    gr.addColorStop(1, 'rgba(74,58,102,0)');
-  } else {
-    gr.addColorStop(0, 'rgba(59,46,69,0.28)');
-    gr.addColorStop(1, 'rgba(59,46,69,0)');
-  }
+  // directional lower-right anchor shadow + tight contact ambient occlusion
+  const ox = w * 0.22, oy = d * 0.14;
+  const gr1 = g.createRadialGradient(ox, oy, 0, ox, oy, w * 1.12);
+  gr1.addColorStop(0, alpha(theme.shadeCol, isWatercolor() ? 0.22 : 0.18));
+  gr1.addColorStop(0.6, alpha(theme.shadeCol, isWatercolor() ? 0.11 : 0.08));
+  gr1.addColorStop(1, alpha(theme.shadeCol, 0));
+  g.fillStyle = gr1;
+  g.save(); g.translate(ox, oy); g.scale(1.08, d); g.beginPath(); g.arc(0, 0, w, 0, TAU); g.fill(); g.restore();
+
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, w * 0.92);
+  gr.addColorStop(0, alpha(theme.shadeCol, 0.38));
+  gr.addColorStop(0.58, alpha(theme.shadeCol, isWatercolor() ? 0.24 : 0.18));
+  gr.addColorStop(1, alpha(theme.shadeCol, 0));
   g.fillStyle = gr;
-  g.save(); g.scale(1, d); g.beginPath(); g.arc(0, 0, w, 0, TAU); g.fill(); g.restore();
+  g.save(); g.scale(1, d * 0.92); g.beginPath(); g.arc(0, 0, w * 0.92, 0, TAU); g.fill(); g.restore();
 }
 function stonesRow(g, rng, x0, x1, y0, y1, col) {
   const h = y1 - y0;
@@ -182,7 +206,7 @@ function stonesRow(g, rng, x0, x1, y0, y1, col) {
   while (x < x1) {
     const w = 0.35 + rng() * 0.35;
     rr(g, x + 0.03, y0 + 0.03, Math.min(w, x1 - x) - 0.06, h - 0.06, 0.08);
-    g.fillStyle = mixHex(col, rng() < 0.5 ? '#fff8ea' : '#3b2e45', rng() * 0.18);
+    g.fillStyle = mixHex(col, rng() < 0.5 ? PAL.cream : theme.shadeCol, rng() * 0.15);
     g.fill();
     x += w;
   }
@@ -193,13 +217,26 @@ function brickWall(g, rng, x0, x1, y0, y1, col, rowH = 0.32) {
   }
 }
 function windowShape(g, x, y, w, h, frame, px) {
+  // soft recess shadow under the sill + recessed opening
+  g.fillStyle = alpha(theme.shadeCol, 0.26);
+  g.fillRect(x - w * 0.56, y + 0.05, w * 1.12, 0.09);
   rr(g, x - w / 2, y - h, w, h, w * 0.45);
-  g.fillStyle = PAL.glass; g.fill();
+  g.fillStyle = vgrad(g, y - h, y, shade(PAL.glass, 0.22), PAL.glass); g.fill();
+  // deep top-left reveal inside the window frame
+  g.save(); rr(g, x - w / 2, y - h, w, h, w * 0.45); g.clip();
+  g.fillStyle = alpha(theme.shadeCol, 0.35);
+  g.fillRect(x - w / 2, y - h, w, h * 0.24);
+  g.fillRect(x - w / 2, y - h, w * 0.18, h);
+  g.restore();
+  rr(g, x - w / 2, y - h, w, h, w * 0.45);
   g.strokeStyle = frame; g.lineWidth = px * 1.6; g.stroke();
   g.beginPath(); g.moveTo(x, y - h); g.lineTo(x, y); g.moveTo(x - w / 2, y - h * 0.45); g.lineTo(x + w / 2, y - h * 0.45);
   g.lineWidth = px * 1.1; g.stroke();
-  g.fillStyle = 'rgba(255,248,234,0.25)';
-  g.fillRect(x - w / 2 + px * 2, y - h + px * 3, w * 0.25, h * 0.3);
+  g.fillStyle = 'rgba(255,248,234,0.32)';
+  g.fillRect(x - w / 2 + px * 2.2, y - h + px * 3, w * 0.24, h * 0.28);
+  // sunlit sill
+  g.fillStyle = tint(PAL.stone, 0.22);
+  g.fillRect(x - w * 0.58, y - 0.01, w * 1.16, 0.07);
 }
 function shingles(g, rng, pts, col, rows) {
   // pts: polygon of the roof plane, fill then draw scalloped rows
@@ -355,17 +392,31 @@ function cottageSprite(o) {
   const top = cam.view === 'top';
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
   const w = 3.2, wallH = top ? 1.2 : 2.0, roofH = top ? 2.5 : 1.55;
+  const rd = top ? 0.56 : 0.48, ry = rd * (top ? 0.55 : 0.34);
   const key = `house:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`;
-  return sprite(key, w + 1, wallH + roofH + 0.8, (g, view, px) => {
+  return sprite(key, w + rd * 2 + 1.1, wallH + roofH + 1.0, (g, view, px) => {
     const rng = mulberry(o.seed * 99 + 7);
-    groundShadow(g, w * 0.75);
+    groundShadow(g, w * 0.78);
+    // 3/4 shaded right return wall + foundation (sells building depth away from upper-left key light)
+    const wall = cosWallColor(pc(o.wall || 'plaster'), bs);
+    const sideWall = coolShade(wall, 0.24, 0.26);
+    const sideFound = coolShade(PAL.stone2, 0.22, 0.24);
+    poly(g, [[w / 2 - 0.05, 0], [w / 2 + rd, -ry], [w / 2 + rd, -ry - 0.32], [w / 2 - 0.05, -0.32]]);
+    g.fillStyle = sideFound; g.fill();
+    poly(g, [[w / 2 - 0.05, -0.30], [w / 2 + rd, -ry - 0.30], [w / 2 + rd, -wallH - ry], [w / 2 - 0.05, -wallH]]);
+    g.fillStyle = vgrad(g, -wallH - ry, -0.3, coolShade(wall, 0.28, 0.28), sideWall); g.fill(); outline(g, sideWall, px);
+    // small shadowed side gable window on return wall
+    if (!top) {
+      const swx = w / 2 + rd * 0.48, swy = -wallH * 0.56 - ry * 0.48;
+      poly(g, [[swx - 0.12, swy], [swx + 0.12, swy - 0.08], [swx + 0.12, swy - 0.44], [swx - 0.12, swy - 0.36]]);
+      g.fillStyle = shade(PAL.glass, 0.26); g.fill(); g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.1; g.stroke();
+    }
     // foundation
     rr(g, -w / 2, -0.32, w, 0.32, 0.05); g.fillStyle = PAL.stone2; g.fill();
     brickWall(g, rng, -w / 2, w / 2, -0.32, 0, PAL.stone);
-    // walls
-    const wall = cosWallColor(pc(o.wall || 'plaster'), bs);
+    // front walls (warmly lit from upper-left)
     rr(g, -w / 2 + 0.05, -wallH, w - 0.1, wallH - 0.3, 0.04);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.25), shade(wall, 0.12)); g.fill();
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.28), shade(wall, 0.08)); g.fill();
     outline(g, wall, px);
     dabs(g, rng, -w / 2, -wallH, w, wallH, 18, shade(wall, 0.3), 0.08, 0.18);
     cosWallTexture(g, rng, -w / 2 + 0.05, -wallH, w - 0.1, wallH - 0.3, wall, bs, px);
@@ -378,8 +429,20 @@ function cottageSprite(o) {
       if (!top) { g.moveTo(-w / 2 + 0.1, -0.32); g.lineTo(-0.05, -wallH * 0.55); }
       g.stroke();
     }
+    // sunlit corner highlight separating front plane from shaded right return
+    g.strokeStyle = alpha(tint(wall, 0.42), 0.55); g.lineWidth = px * 1.2;
+    g.beginPath(); g.moveTo(w / 2 - 0.06, -wallH + 0.08); g.lineTo(w / 2 - 0.06, -0.34); g.stroke();
+    // deep eave shadow cast onto both front wall and shaded return wall
+    eaveShadow(g, -w / 2 + 0.05, -wallH + 0.04, w - 0.1, top ? 0.24 : 0.32, 0.34);
+    g.save();
+    poly(g, [[w / 2 - 0.05, -wallH + 0.04], [w / 2 + rd, -wallH - ry + 0.04], [w / 2 + rd, -wallH - ry + 0.34], [w / 2 - 0.05, -wallH + 0.34]]);
+    g.fillStyle = alpha(theme.shadeCol, 0.34); g.fill();
+    g.restore();
     // door + windows
     const dh = top ? 0.75 : 1.05;
+    // subtle recessed doorstep + doorway shadow
+    g.fillStyle = alpha(theme.shadeCol, 0.28);
+    g.fillRect(-w / 2 + 0.42, -0.33, 0.68, 0.09);
     cosDoor(g, -w / 2 + 0.76, -0.32, 0.62, dh, dr, px);
     const wy = top ? -0.45 : -wallH * 0.62;
     const ww = 0.5, wh = top ? 0.42 : 0.62;
@@ -392,51 +455,72 @@ function cottageSprite(o) {
         for (let i = 0; i < 5; i++) { g.fillStyle = [PAL.rose, PAL.mustard, PAL.coral][i % 3]; g.beginPath(); g.arc(x - 0.24 + i * 0.12, wy - 0.06, 0.07, 0, TAU); g.fill(); }
       }
     }
-    // roof
+    // 3D volumetric roof: sunlit front pitch + cool shaded right hip/gable return + ridge highlight + eave rim
     const ov = bs === 'pavilion' ? 0.5 : 0.35;
     const roof = cosRoofColor(pc(o.roof || 'roofRed'), rf);
     const y0 = -wallH, y1 = -wallH - roofH;
-    const poly = top
-      ? [[-w / 2 - ov, y0 + 0.1], [w / 2 + ov, y0 + 0.1], [w / 2 + ov * 0.5, y1], [-w / 2 - ov * 0.5, y1]]
-      : [[-w / 2 - ov, y0 + 0.08], [w / 2 + ov, y0 + 0.08], [w / 2 - 0.55, y1], [-w / 2 + 0.55, y1]];
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
-    g.fillStyle = vgrad(g, y1, y0, tint(roof, 0.18), shade(roof, 0.18)); g.fill();
-    shingles(g, rng, poly, roof, top ? 7 : 4);
-    wcWash(g, rng, -w / 2 - ov, y1, w + ov * 2, roofH, roof, 0.18, 3);
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
-    outline(g, roof, px, 1.3);
+    const rPeakX = top ? w / 2 + ov * 0.35 : w / 2 - 0.45;
+    const lPeakX = top ? -w / 2 - ov * 0.45 : -w / 2 + 0.52;
+    // shaded right roof return slope
+    const sideRoof = top
+      ? [[w / 2 + ov * 0.55, y0 + 0.1], [w / 2 + rd + ov * 0.42, y0 - ry + 0.08], [w / 2 + rd + ov * 0.15, y1 - ry * 0.65], [rPeakX, y1]]
+      : [[w / 2 + ov * 0.55, y0 + 0.08], [w / 2 + rd + ov * 0.42, y0 - ry + 0.06], [rPeakX + rd * 0.65, y1 - ry * 0.55], [rPeakX, y1]];
+    poly(g, sideRoof);
+    g.fillStyle = vgrad(g, y1 - ry, y0, coolShade(roof, 0.24, 0.24), coolShade(roof, 0.36, 0.30)); g.fill();
+    outline(g, coolShade(roof, 0.3, 0.25), px, 1.15);
+    // main sunlit front roof plane
+    const rPts = top
+      ? [[-w / 2 - ov, y0 + 0.1], [w / 2 + ov * 0.55, y0 + 0.1], [rPeakX, y1], [lPeakX, y1]]
+      : [[-w / 2 - ov, y0 + 0.08], [w / 2 + ov * 0.55, y0 + 0.08], [rPeakX, y1], [lPeakX, y1]];
+    poly(g, rPts);
+    g.fillStyle = vgrad(g, y1, y0, tint(roof, 0.24), shade(roof, 0.14)); g.fill();
+    shingles(g, rng, rPts, roof, top ? 7 : 4);
+    wcWash(g, rng, -w / 2 - ov, y1, w + ov * 1.6, roofH, roof, 0.18, 3);
+    // subtle horizontal left-to-right warmth across the front roof slope
+    g.save(); poly(g, rPts); g.clip();
+    g.fillStyle = hgrad(g, -w / 2 - ov, w / 2 + ov, alpha(PAL.cream, 0.16), alpha(theme.shadeCol, 0.12));
+    g.fillRect(-w / 2 - ov, y1, w + ov * 2, roofH + 0.2);
+    g.restore();
+    poly(g, rPts); outline(g, roof, px, 1.3);
+    // warm sunlit ridge highlight + crisp hip edge catching light
+    g.strokeStyle = alpha(tint(roof, 0.42), 0.72); g.lineWidth = px * 1.6;
     if (top) {
-      // ridge line splits the two roof slopes seen from above
-      const ry = y1 + roofH * 0.38;
-      g.beginPath(); g.moveTo(-w / 2 - ov * 0.7, ry); g.lineTo(w / 2 + ov * 0.7, ry);
-      g.strokeStyle = alpha(shade(roof, 0.4), 0.7); g.lineWidth = px * 2; g.stroke();
-      g.fillStyle = alpha(shade(roof, 0.35), 0.35);
-      g.beginPath(); g.moveTo(-w / 2 - ov * 0.5, y1); g.lineTo(w / 2 + ov * 0.5, y1); g.lineTo(w / 2 + ov * 0.7, ry); g.lineTo(-w / 2 - ov * 0.7, ry); g.closePath(); g.fill();
+      const rMidY = y1 + roofH * 0.38;
+      // back slope in cool shade seen from above
+      poly(g, [[lPeakX, y1], [rPeakX, y1], [w / 2 + ov * 0.5, rMidY], [-w / 2 - ov * 0.72, rMidY]]);
+      g.fillStyle = alpha(coolShade(roof, 0.32, 0.28), 0.44); g.fill();
+      g.beginPath(); g.moveTo(-w / 2 - ov * 0.72, rMidY); g.lineTo(w / 2 + ov * 0.5, rMidY);
+      g.strokeStyle = alpha(tint(roof, 0.38), 0.78); g.lineWidth = px * 1.8; g.stroke();
+    } else {
+      g.beginPath(); g.moveTo(lPeakX, y1 + 0.02); g.lineTo(rPeakX, y1 + 0.02); g.stroke();
     }
-    // eave shadow
-    g.fillStyle = 'rgba(59,46,69,0.18)'; g.fillRect(-w / 2 + 0.05, y0 + 0.08, w - 0.1, 0.16);
-    // chimney
+    // dark underside eave fascia line
+    g.strokeStyle = alpha(coolShade(roof, 0.42, 0.3), 0.62); g.lineWidth = px * 1.7;
+    g.beginPath(); g.moveTo(-w / 2 - ov, y0 + 0.11); g.lineTo(w / 2 + ov * 0.55, y0 + 0.11); g.stroke();
+    // 3D chimney with shaded right side
     const cx = w * 0.22, cy = top ? y1 + roofH * 0.3 : y1 + 0.35;
-    rr(g, cx - 0.2, cy - 0.65, 0.4, 0.65, 0.04); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
-    rr(g, cx - 0.25, cy - 0.72, 0.5, 0.12, 0.03); g.fillStyle = PAL.stoneDark; g.fill();
+    poly(g, [[cx + 0.2, cy], [cx + 0.34, cy - 0.08], [cx + 0.34, cy - 0.73], [cx + 0.2, cy - 0.65]]);
+    g.fillStyle = coolShade(PAL.stone2, 0.28, 0.26); g.fill();
+    rr(g, cx - 0.2, cy - 0.65, 0.4, 0.65, 0.04); g.fillStyle = hgrad(g, cx - 0.2, cx + 0.2, tint(PAL.stone2, 0.18), PAL.stone2); g.fill(); outline(g, PAL.stone2, px);
+    rr(g, cx - 0.25, cy - 0.72, 0.6, 0.12, 0.03); g.fillStyle = PAL.stoneDark; g.fill();
     if (o.lvl >= 3) {
-      // dormer
-      const dx = -w * 0.18, dy = top ? y1 + roofH * 0.55 : y1 + roofH * 0.55;
+      // dormer with cast shadow on roof
+      const dx = -w * 0.18, dy = y1 + roofH * 0.55;
+      g.fillStyle = alpha(theme.shadeCol, 0.22);
+      poly(g, [[dx + 0.35, dy - 0.05], [dx + 0.58, dy + 0.04], [dx + 0.58, dy + 0.44], [dx + 0.35, dy + 0.4]]); g.fill();
       g.beginPath(); g.moveTo(dx - 0.38, dy + 0.4); g.lineTo(dx - 0.38, dy - 0.05); g.lineTo(dx, dy - 0.42); g.lineTo(dx + 0.38, dy - 0.05); g.lineTo(dx + 0.38, dy + 0.4); g.closePath();
       g.fillStyle = PAL.plaster; g.fill(); outline(g, PAL.plaster, px);
       windowShape(g, dx, dy + 0.3, 0.34, 0.36, PAL.woodDark, px);
     }
     if (o.lvl >= 4 && !top) {
-      // Lv 4+: warm porch lantern beside the door
       g.fillStyle = PAL.woodDark; g.fillRect(-w / 2 + 0.3, -1.25, 0.16, 0.06);
       g.fillStyle = PAL.emberHot; g.beginPath(); g.arc(-w / 2 + 0.38, -1.12, 0.09, 0, TAU); g.fill();
     }
     if (o.lvl >= 5) {
-      // Lv 5: gilded ridge finials
-      g.fillStyle = PAL.gold; g.beginPath(); g.arc(-w / 2 + 0.55, y1 - 0.08, 0.1, 0, TAU); g.arc(w / 2 - 0.55, y1 - 0.08, 0.1, 0, TAU); g.fill();
+      g.fillStyle = PAL.gold; g.beginPath(); g.arc(lPeakX, y1 - 0.08, 0.1, 0, TAU); g.arc(rPeakX, y1 - 0.08, 0.1, 0, TAU); g.fill();
     }
     return {
-      lights: [[0.55, wy - wh * 0.5], [1.2, wy - wh * 0.5]].concat(o.lvl >= 3 ? [[-w * 0.18, (top ? y1 + roofH * 0.55 : y1 + roofH * 0.55) + 0.12]] : []),
+      lights: [[0.55, wy - wh * 0.5], [1.2, wy - wh * 0.5]].concat(o.lvl >= 3 ? [[-w * 0.18, y1 + roofH * 0.55 + 0.12]] : []),
       chimney: [cx, cy - 0.75],
       door: [-w / 2 + 0.76, -0.32],
     };
@@ -460,18 +544,26 @@ function tallHouseSprite(o) {
   const top = cam.view === 'top';
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
   const w = 2.5, base = top ? 0.7 : 1.2, upper = top ? 0.65 : 1.35, roofH = top ? 2.6 : 2.3;
-  return sprite(`thouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + 1.2, base + upper + roofH + 1.2, (g, view, px) => {
+  const rd = top ? 0.52 : 0.44, ry = rd * (top ? 0.52 : 0.34);
+  return sprite(`thouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + rd * 2 + 1.3, base + upper + roofH + 1.4, (g, view, px) => {
     const rng = mulberry(o.seed * 51 + 3);
     const wall = cosWallColor(pc(o.wall || 'plaster'), bs), roof = cosRoofColor(pc(o.roof || 'roofBlue'), rf);
-    groundShadow(g, w * 0.75);
+    groundShadow(g, w * 0.78);
+    // 3/4 shaded right return for stone ground floor + jettied upper floor
+    poly(g, [[w / 2 - 0.04, 0], [w / 2 + rd, -ry], [w / 2 + rd, -base - ry], [w / 2 - 0.04, -base]]);
+    g.fillStyle = coolShade(PAL.stone, 0.24, 0.26); g.fill(); outline(g, PAL.stone2, px);
+    const uw = w + 0.3, uy = -base - upper;
+    poly(g, [[uw / 2 - 0.04, -base], [uw / 2 + rd, -base - ry], [uw / 2 + rd, uy - ry], [uw / 2 - 0.04, uy]]);
+    g.fillStyle = vgrad(g, uy - ry, -base, coolShade(wall, 0.30, 0.28), coolShade(wall, 0.22, 0.24)); g.fill(); outline(g, coolShade(wall, 0.28, 0.25), px);
     // stone ground floor
-    rr(g, -w / 2, -base, w, base, 0.04); g.fillStyle = PAL.stone; g.fill();
+    rr(g, -w / 2, -base, w, base, 0.04); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.22), shade(PAL.stone, 0.12)); g.fill();
     g.save(); rr(g, -w / 2, -base, w, base, 0.04); g.clip(); brickWall(g, rng, -w / 2, w / 2, -base, 0, PAL.stone, 0.26); g.restore();
     rr(g, -w / 2, -base, w, base, 0.04); outline(g, PAL.stone2, px);
+    // deep shadow cast by the jettied upper floor onto the stone base
+    eaveShadow(g, -w / 2, -base + 0.01, w, top ? 0.22 : 0.32, 0.38);
     // jettied plaster upper floor with timber posts
-    const uw = w + 0.3, uy = -base - upper;
     rr(g, -uw / 2, uy, uw, upper, 0.03);
-    g.fillStyle = hgrad(g, -uw / 2, uw / 2, tint(wall, 0.25), shade(wall, 0.12)); g.fill(); outline(g, wall, px);
+    g.fillStyle = hgrad(g, -uw / 2, uw / 2, tint(wall, 0.28), shade(wall, 0.08)); g.fill(); outline(g, wall, px);
     cosWallTexture(g, rng, -uw / 2, uy, uw, upper, wall, bs, px);
     if (bs === 'default') {
       g.strokeStyle = PAL.wood2; g.lineWidth = 0.1; g.beginPath();
@@ -480,31 +572,51 @@ function tallHouseSprite(o) {
       if (!top) { g.moveTo(-uw / 2 + 0.08, -base); g.lineTo(0, uy); g.moveTo(uw / 2 - 0.08, -base); g.lineTo(0, uy); }
       g.stroke();
     }
+    // sunlit corner highlight separating front wall from right return
+    g.strokeStyle = alpha(tint(wall, 0.42), 0.52); g.lineWidth = px * 1.1;
+    g.beginPath(); g.moveTo(uw / 2 - 0.05, uy + 0.05); g.lineTo(uw / 2 - 0.05, -base - 0.02); g.stroke();
     // brackets under the jetty
-    g.fillStyle = PAL.wood2; for (const x of [-uw / 2 + 0.05, uw / 2 - 0.2]) { poly(g, [[x, -base], [x + 0.15, -base], [x + (x < 0 ? 0.15 : 0.15), -base + 0.25]]); g.fill(); }
+    g.fillStyle = PAL.wood2; for (const x of [-uw / 2 + 0.05, uw / 2 - 0.2]) { poly(g, [[x, -base], [x + 0.15, -base], [x + 0.15, -base + 0.25]]); g.fill(); }
+    // eave shadow under steep gable
+    eaveShadow(g, -uw / 2, uy + 0.04, uw, top ? 0.2 : 0.28, 0.34);
     // door + window downstairs, two up
     const dh = top ? 0.55 : 0.85;
     cosDoor(g, 0, 0, 0.64, dh, dr, px);
     const wy = top ? -base - 0.12 : -base - upper * 0.35, ww = 0.42, wh = top ? 0.34 : 0.55;
     cosWindow(g, -0.62, wy, ww, wh, PAL.woodDark, wn, px); cosWindow(g, 0.62, wy, ww, wh, PAL.woodDark, wn, px);
     if (o.lvl >= 2 && wn !== 'flowerbox') { flowerBox(g, -0.62, wy, 0.56); flowerBox(g, 0.62, wy, 0.56); }
-    // steep gable
+    // steep 3D gable roof: shaded right roof sweep + sunlit front gable face
     const ry0 = uy, ry1 = uy - roofH;
-    const pts = top ? [[-uw / 2 - 0.3, ry0 + 0.1], [uw / 2 + 0.3, ry0 + 0.1], [uw / 2 * 0.7, ry1], [-uw / 2 * 0.7, ry1]] : [[-uw / 2 - 0.28, ry0 + 0.08], [uw / 2 + 0.28, ry0 + 0.08], [0, ry1]];
-    poly(g, pts); g.fillStyle = vgrad(g, ry1, ry0, tint(roof, 0.18), shade(roof, 0.2)); g.fill();
+    const sidePts = top
+      ? [[uw / 2 + 0.26, ry0 + 0.1], [uw / 2 + rd + 0.2, ry0 - ry + 0.08], [uw / 2 * 0.7 + rd * 0.85, ry1 - ry * 0.7], [uw / 2 * 0.7, ry1]]
+      : [[uw / 2 + 0.24, ry0 + 0.08], [uw / 2 + rd + 0.2, ry0 - ry + 0.05], [rd * 0.88, ry1 - ry * 0.75], [0, ry1]];
+    poly(g, sidePts);
+    g.fillStyle = vgrad(g, ry1 - ry, ry0, coolShade(roof, 0.22, 0.24), coolShade(roof, 0.38, 0.30)); g.fill();
+    outline(g, coolShade(roof, 0.32, 0.25), px, 1.2);
+    const pts = top
+      ? [[-uw / 2 - 0.3, ry0 + 0.1], [uw / 2 + 0.26, ry0 + 0.1], [uw / 2 * 0.7, ry1], [-uw / 2 * 0.7, ry1]]
+      : [[-uw / 2 - 0.28, ry0 + 0.08], [uw / 2 + 0.24, ry0 + 0.08], [0, ry1]];
+    poly(g, pts); g.fillStyle = hgrad(g, -uw / 2 - 0.28, uw / 2 + 0.24, tint(roof, 0.26), shade(roof, 0.16)); g.fill();
     shingles(g, rng, pts, roof, top ? 7 : 6);
     poly(g, pts); outline(g, roof, px, 1.3);
     if (!top) {
+      // warm sunlit left verge line + shaded underside eave
+      g.strokeStyle = alpha(tint(roof, 0.42), 0.65); g.lineWidth = px * 1.5;
+      g.beginPath(); g.moveTo(-uw / 2 - 0.26, ry0 + 0.05); g.lineTo(0, ry1 + 0.04); g.stroke();
       // round attic window in the gable
       g.beginPath(); g.arc(0, ry0 - roofH * 0.33, 0.2, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.5; g.stroke();
     } else {
-      g.beginPath(); g.moveTo(-uw / 2 * 0.7, ry1); g.lineTo(uw / 2 * 0.7, ry1); g.strokeStyle = alpha(shade(roof, 0.4), 0.7); g.lineWidth = px * 2; g.stroke();
+      const rMid = ry1 + roofH * 0.42;
+      poly(g, [[-uw / 2 * 0.7, ry1], [uw / 2 * 0.7, ry1], [uw / 2 + 0.2, rMid], [-uw / 2 - 0.24, rMid]]);
+      g.fillStyle = alpha(coolShade(roof, 0.32, 0.28), 0.42); g.fill();
+      g.beginPath(); g.moveTo(-uw / 2 - 0.24, rMid); g.lineTo(uw / 2 + 0.2, rMid);
+      g.strokeStyle = alpha(tint(roof, 0.38), 0.75); g.lineWidth = px * 1.8; g.stroke();
     }
-    g.fillStyle = 'rgba(70,55,79,0.16)'; g.fillRect(-uw / 2, ry0 + 0.08, uw, 0.14);
-    // chimney through the roof slope
+    // 3D chimney through the roof slope
     const cx = uw * 0.24, cy = top ? ry1 + roofH * 0.35 : ry0 - roofH * 0.45;
-    rr(g, cx - 0.17, cy - 0.7, 0.34, 0.7, 0.03); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
-    // level 3: a weathervane cockerel on the peak; Lv 4+: gilded balcony trim & pennant
+    poly(g, [[cx + 0.17, cy], [cx + 0.28, cy - 0.06], [cx + 0.28, cy - 0.76], [cx + 0.17, cy - 0.7]]);
+    g.fillStyle = coolShade(PAL.stone2, 0.28, 0.26); g.fill();
+    rr(g, cx - 0.17, cy - 0.7, 0.34, 0.7, 0.03); g.fillStyle = hgrad(g, cx - 0.17, cx + 0.17, tint(PAL.stone2, 0.18), PAL.stone2); g.fill(); outline(g, PAL.stone2, px);
     if (o.lvl >= 3 && !top) {
       g.strokeStyle = PAL.ink; g.lineWidth = px * 1.4; g.beginPath(); g.moveTo(0, ry1); g.lineTo(0, ry1 - 0.55); g.stroke();
       g.fillStyle = PAL.goldDark; poly(g, [[-0.22, ry1 - 0.5], [0.05, ry1 - 0.72], [0.2, ry1 - 0.55], [0.05, ry1 - 0.45]]); g.fill();
@@ -520,30 +632,35 @@ function roundHouseSprite(o) {
   const top = cam.view === 'top';
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
   const w = 2.6, wallH = top ? 1.0 : 1.75, roofH = top ? 2.4 : 2.1;
-  return sprite(`rhouse:${o.seed}:${o.lvl}:${o.roof}:${bs}:${rf}:${dr}:${wn}`, w + 1.4, wallH + roofH + 1.2, (g, view, px) => {
+  return sprite(`rhouse:${o.seed}:${o.lvl}:${o.roof}:${bs}:${rf}:${dr}:${wn}`, w + 1.5, wallH + roofH + 1.2, (g, view, px) => {
     const rng = mulberry(o.seed * 77 + 9);
     const roof = cosRoofColor(pc(o.roof || 'roofSand'), rf);
-    groundShadow(g, w * 0.72);
-    // round fieldstone wall: curved bottom edge sells the cylinder
+    groundShadow(g, w * 0.76);
+    // round fieldstone wall with true cylindrical core shadow + curved stone courses
     const rwCol = bs === 'default' ? PAL.stone : cosWallColor(PAL.stone, bs);
-    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.18, w / 2, -0.1); g.lineTo(w / 2, -wallH); g.closePath();
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(rwCol, 0.3), shade(rwCol, 0.15)); g.fill();
+    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.22, w / 2, -0.1); g.lineTo(w / 2, -wallH); g.closePath();
+    g.fillStyle = cylGrad(g, -w / 2, w / 2, rwCol, 0.32, 0.26); g.fill();
     g.save(); g.clip();
     if (bs === 'default' || bs === 'manor') {
       for (let y = 0; y > -wallH - 0.3; y -= 0.3) {
         for (let x = -w / 2 + ((y * 10) % 2 ? 0.18 : 0); x < w / 2; x += 0.42) {
-          const sq = 1 - Math.abs(x) / (w / 2) * 0.55;
-          g.beginPath(); g.ellipse(x, y - 0.14, 0.19 * sq, 0.12, 0, 0, TAU);
-          g.fillStyle = mixHex(rwCol, rng() < 0.5 ? '#fff8ea' : PAL.stoneDark, rng() * 0.25); g.fill();
+          const u = x / (w / 2);
+          const sq = 1 - Math.abs(u) * 0.55;
+          const curve = (1 - u * u) * 0.14;
+          g.beginPath(); g.ellipse(x, y - 0.14 + curve, 0.19 * sq, 0.12, 0, 0, TAU);
+          g.fillStyle = mixHex(rwCol, rng() < 0.5 ? '#fff8ea' : PAL.stoneDark, rng() * 0.24); g.fill();
         }
       }
     } else cosWallTexture(g, rng, -w / 2, -wallH, w, wallH + 0.1, rwCol, bs, px);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, 'rgba(255,248,234,0.18)', 'rgba(70,55,79,0.22)'); g.fillRect(-w / 2, -wallH, w, wallH + 0.2);
+    g.fillStyle = cylGrad(g, -w / 2, w / 2, rwCol, 0.18, 0.28);
+    g.globalAlpha = 0.42; g.fillRect(-w / 2, -wallH, w, wallH + 0.25); g.globalAlpha = 1;
+    // curved shadow cast by the heavy conical thatch onto the round stone wall
+    eaveShadow(g, -w / 2, -wallH + 0.02, w, 0.44, 0.40);
     g.restore();
-    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.18, w / 2, -0.1); g.lineTo(w / 2, -wallH); outline(g, rwCol, px);
+    g.beginPath(); g.moveTo(-w / 2, -wallH); g.lineTo(-w / 2, -0.1); g.quadraticCurveTo(0, 0.22, w / 2, -0.1); g.lineTo(w / 2, -wallH); outline(g, rwCol, px);
     // arched door and a round window
     const dh = top ? 0.7 : 1.05;
-    cosDoor(g, -0.45, 0.05, 0.6, dh, dr === 'default' ? 'tealCarved' : dr, px);
+    cosDoor(g, -0.45, 0.06, 0.6, dh, dr === 'default' ? 'tealCarved' : dr, px);
     const wy = top ? -wallH * 0.55 : -wallH * 0.6;
     if (wn === 'shoji' || wn === 'stained' || wn === 'porthole') {
       cosWindow(g, 0.55, wy + 0.22, 0.48, 0.48, PAL.woodDark, wn, px);
@@ -552,22 +669,26 @@ function roundHouseSprite(o) {
       g.beginPath(); g.moveTo(0.31, wy); g.lineTo(0.79, wy); g.moveTo(0.55, wy - 0.24); g.lineTo(0.55, wy + 0.24); g.lineWidth = px; g.stroke();
     }
     if (o.lvl >= 2 || wn === 'flowerbox') flowerBox(g, 0.55, wy + 0.3, 0.6);
-    // conical thatch, generously overhanging, with a curl at the tip
+    // conical thatch with sculptural sunlit left cone + cool shaded right cone + dark rim underside
     const y0 = -wallH + 0.12, y1 = -wallH - roofH;
-    g.beginPath(); g.moveTo(-w / 2 - 0.45, y0); g.quadraticCurveTo(-w * 0.22, y0 - roofH * 0.45, -0.05, y1); g.quadraticCurveTo(0.25, y1 - 0.25, 0.35, y1 + 0.05);
-    g.quadraticCurveTo(w * 0.22, y0 - roofH * 0.5, w / 2 + 0.45, y0); g.quadraticCurveTo(0, y0 + 0.3, -w / 2 - 0.45, y0); g.closePath();
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(roof, 0.22), shade(roof, 0.22)); g.fill();
-    g.save(); g.clip();
+    const conePath = () => {
+      g.beginPath(); g.moveTo(-w / 2 - 0.45, y0); g.quadraticCurveTo(-w * 0.22, y0 - roofH * 0.45, -0.05, y1); g.quadraticCurveTo(0.25, y1 - 0.25, 0.35, y1 + 0.05);
+      g.quadraticCurveTo(w * 0.22, y0 - roofH * 0.5, w / 2 + 0.45, y0); g.quadraticCurveTo(0, y0 + 0.34, -w / 2 - 0.45, y0); g.closePath();
+    };
+    conePath();
+    g.fillStyle = cylGrad(g, -w / 2 - 0.45, w / 2 + 0.45, roof, 0.30, 0.32); g.fill();
+    g.save(); conePath(); g.clip();
     g.strokeStyle = alpha(shade(roof, 0.3), 0.45); g.lineWidth = px * 1.1;
     for (let i = 0; i < 26; i++) { const x = -w / 2 - 0.3 + rng() * (w + 0.6), yy = y0 - rng() * roofH * 0.8; g.beginPath(); g.moveTo(x, yy); g.lineTo(x * 0.92, yy - 0.35); g.stroke(); }
-    for (let r = 1; r <= 3; r++) { g.beginPath(); g.moveTo(-w / 2 - 0.5, y0 - r * roofH * 0.22 + 0.1); g.quadraticCurveTo(0, y0 - r * roofH * 0.22 + 0.4 - r * 0.05, w / 2 + 0.5, y0 - r * roofH * 0.22 + 0.1); g.strokeStyle = alpha(tint(roof, 0.3), 0.6); g.lineWidth = px * 2; g.stroke(); }
+    for (let r = 1; r <= 3; r++) { g.beginPath(); g.moveTo(-w / 2 - 0.5, y0 - r * roofH * 0.22 + 0.1); g.quadraticCurveTo(0, y0 - r * roofH * 0.22 + 0.42 - r * 0.05, w / 2 + 0.5, y0 - r * roofH * 0.22 + 0.1); g.strokeStyle = alpha(tint(roof, 0.3), 0.58); g.lineWidth = px * 2; g.stroke(); }
+    // shaded underside skirt rim
+    g.strokeStyle = alpha(coolShade(roof, 0.42, 0.3), 0.42); g.lineWidth = 0.16;
+    g.beginPath(); g.moveTo(-w / 2 - 0.45, y0 + 0.04); g.quadraticCurveTo(0, y0 + 0.36, w / 2 + 0.45, y0 + 0.04); g.stroke();
     g.restore();
-    g.beginPath(); g.moveTo(-w / 2 - 0.45, y0); g.quadraticCurveTo(-w * 0.22, y0 - roofH * 0.45, -0.05, y1); g.quadraticCurveTo(0.25, y1 - 0.25, 0.35, y1 + 0.05);
-    g.quadraticCurveTo(w * 0.22, y0 - roofH * 0.5, w / 2 + 0.45, y0); g.quadraticCurveTo(0, y0 + 0.3, -w / 2 - 0.45, y0); outline(g, roof, px, 1.2);
+    conePath(); outline(g, roof, px, 1.2);
     // crooked stovepipe
     g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.16; g.beginPath(); g.moveTo(-0.6, y0 - roofH * 0.35); g.lineTo(-0.66, y0 - roofH * 0.62); g.lineTo(-0.5, y0 - roofH * 0.75); g.stroke();
     if (o.lvl >= 3) {
-      // a little dovecote ledge with a bird
       g.fillStyle = PAL.wood; g.fillRect(0.9, y0 - roofH * 0.3, 0.5, 0.08);
       g.fillStyle = PAL.cream; g.beginPath(); g.ellipse(1.15, y0 - roofH * 0.3 - 0.1, 0.14, 0.09, 0, 0, TAU); g.fill();
       g.beginPath(); g.arc(1.27, y0 - roofH * 0.3 - 0.18, 0.06, 0, TAU); g.fill();
@@ -579,39 +700,53 @@ function thatchHouseSprite(o) {
   const top = cam.view === 'top';
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
   const w = 3.9, wallH = top ? 0.8 : 1.25, roofH = top ? 2.3 : 1.7;
-  return sprite(`lhouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + 1.4, wallH + roofH + 1.4, (g, view, px) => {
+  const rd = top ? 0.46 : 0.38, ry = rd * (top ? 0.48 : 0.32);
+  return sprite(`lhouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + rd * 2 + 1.4, wallH + roofH + 1.4, (g, view, px) => {
     const rng = mulberry(o.seed * 91 + 1);
     const wall = cosWallColor(pc(o.wall || 'plaster'), bs);
     const straw = rf === 'default' ? mixHex(pc(o.roof || 'roofMoss'), PAL.wheat, 0.45) : cosRoofColor(pc(o.roof || 'roofMoss'), rf);
-    groundShadow(g, w * 0.7);
+    groundShadow(g, w * 0.74);
+    // 3/4 shaded right return cob wall
+    poly(g, [[w / 2 - 0.12, 0], [w / 2 + rd - 0.08, -ry], [w / 2 + rd - 0.08, -wallH - ry], [w / 2 - 0.12, -wallH]]);
+    g.fillStyle = coolShade(wall, 0.24, 0.26); g.fill(); outline(g, coolShade(wall, 0.28, 0.24), px);
     // low cob walls
     rr(g, -w / 2 + 0.1, -wallH, w - 0.2, wallH, 0.12);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.2), shade(wall, 0.14)); g.fill(); outline(g, wall, px);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(wall, 0.24), shade(wall, 0.10)); g.fill(); outline(g, wall, px);
     dabs(g, rng, -w / 2, -wallH, w, wallH, 16, shade(wall, 0.3), 0.08, 0.2);
     cosWallTexture(g, rng, -w / 2 + 0.1, -wallH, w - 0.2, wallH, wall, bs, px);
+    // deep shadow cast by overhanging rounded thatch
+    eaveShadow(g, -w / 2 + 0.1, -wallH + 0.06, w - 0.2, top ? 0.22 : 0.36, 0.38);
     const dh = top ? 0.6 : 0.95;
     cosDoor(g, w / 2 - 0.81, 0, 0.58, dh, dr, px);
     const wy = top ? -wallH * 0.5 : -wallH * 0.48, wh = top ? 0.32 : 0.48;
     cosWindow(g, -1.15, wy + wh * 0.5, 0.48, wh, PAL.woodDark, wn, px);
     cosWindow(g, -0.2, wy + wh * 0.5, 0.48, wh, PAL.woodDark, wn, px);
     if (o.lvl >= 2 && wn !== 'flowerbox') { flowerBox(g, -1.15, wy + wh * 0.5, 0.6); flowerBox(g, -0.2, wy + wh * 0.5, 0.6); }
-    // one heavy, rounded thatch roof that hugs the house like a tea cosy
+    // heavy rounded thatch roof with 3D sunlit upper-left crown & cool shaded right/lower hip
     const y0 = -wallH + 0.15;
-    const roofPath = () => { g.beginPath(); g.moveTo(-w / 2 - 0.35, y0); g.bezierCurveTo(-w / 2 - 0.2, y0 - roofH * 1.05, w / 2 + 0.2, y0 - roofH * 1.05, w / 2 + 0.35, y0); g.quadraticCurveTo(0, y0 + 0.22, -w / 2 - 0.35, y0); g.closePath(); };
-    roofPath(); g.fillStyle = vgrad(g, y0 - roofH, y0, tint(straw, 0.2), shade(straw, 0.22)); g.fill();
+    const roofPath = () => { g.beginPath(); g.moveTo(-w / 2 - 0.35, y0); g.bezierCurveTo(-w / 2 - 0.2, y0 - roofH * 1.05, w / 2 + 0.25 + rd * 0.55, y0 - roofH * 1.05, w / 2 + 0.35 + rd * 0.75, y0 - ry * 0.55); g.quadraticCurveTo(0, y0 + 0.26, -w / 2 - 0.35, y0); g.closePath(); };
+    roofPath();
+    const rg = g.createLinearGradient(-w / 2, y0 - roofH, w / 2 + rd, y0 + 0.15);
+    rg.addColorStop(0, tint(straw, 0.28));
+    rg.addColorStop(0.55, straw);
+    rg.addColorStop(1, coolShade(straw, 0.32, 0.28));
+    g.fillStyle = rg; g.fill();
     g.save(); roofPath(); g.clip();
     g.strokeStyle = alpha(shade(straw, 0.35), 0.4); g.lineWidth = px;
-    for (let i = 0; i < 40; i++) { const x = (rng() - 0.5) * (w + 0.6), yy = y0 - rng() * roofH * 0.85; g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (x > 0 ? 0.08 : -0.08), yy + 0.3); g.stroke(); }
+    for (let i = 0; i < 40; i++) { const x = (rng() - 0.5) * (w + 0.8), yy = y0 - rng() * roofH * 0.85; g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (x > 0 ? 0.08 : -0.08), yy + 0.3); g.stroke(); }
     g.fillStyle = alpha(PAL.moss, 0.55); for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.7, y0 - roofH * (0.55 + rng() * 0.3), 0.35, 0.13, 0, 0, TAU); g.fill(); }
-    // eyebrow dormer over the windows
+    // soft dark thatch lip underside
+    g.strokeStyle = alpha(coolShade(straw, 0.42, 0.3), 0.42); g.lineWidth = 0.18;
+    g.beginPath(); g.moveTo(-w / 2 - 0.35, y0 + 0.04); g.quadraticCurveTo(0, y0 + 0.28, w / 2 + 0.35 + rd * 0.75, y0 - ry * 0.5); g.stroke();
     if (!top) { g.beginPath(); g.ellipse(-0.7, y0 - 0.05, 0.75, 0.22, 0, Math.PI, 0); g.fillStyle = alpha(shade(straw, 0.35), 0.5); g.fill(); }
     g.restore();
     roofPath(); outline(g, straw, px, 1.2);
-    // brick chimney at the gable end
+    // 3D brick chimney at the gable end
     const cx = w / 2 - 0.55;
+    poly(g, [[cx + 0.22, y0 - roofH * 0.3], [cx + 0.36, y0 - roofH * 0.3 - 0.07], [cx + 0.36, y0 - roofH * 0.85 - 0.07], [cx + 0.22, y0 - roofH * 0.85]]);
+    g.fillStyle = coolShade(mixHex(PAL.roofRed, PAL.stone2, 0.4), 0.28, 0.26); g.fill();
     rr(g, cx - 0.22, y0 - roofH * 0.85, 0.44, roofH * 0.55, 0.04); g.fillStyle = mixHex(PAL.roofRed, PAL.stone2, 0.4); g.fill(); outline(g, PAL.stone2, px);
     if (o.lvl >= 3) {
-      // a bench by the door, a cat-sized cushion on it
       g.fillStyle = PAL.wood2; g.fillRect(0.35, -0.38, 0.9, 0.08); g.fillRect(0.4, -0.3, 0.06, 0.3); g.fillRect(1.15, -0.3, 0.06, 0.3);
       g.fillStyle = PAL.rose; g.beginPath(); g.ellipse(0.65, -0.43, 0.2, 0.07, 0, 0, TAU); g.fill();
     }
@@ -706,12 +841,16 @@ export function projectSprite(k, lvl = 1) {
       if (t3) { g.fillStyle = PAL.coreHot; g.beginPath(); g.moveTo(0, -3.4 * f); g.lineTo(0.14, -3.15 * f); g.lineTo(0, -2.92 * f); g.lineTo(-0.14, -3.15 * f); g.closePath(); g.fill(); }
       return { glow: [0, -1.3 * f], ring: t2 };
     }],
-    bell: [3, 11.4, (g, px) => {
+    bell: [3.6, 11.4, (g, px) => {
       const rng = mulberry(9), h = (t3 ? 8.2 : t2 ? 7.6 : 6.4) * f, w = 1.7;
-      groundShadow(g, 1.4);
+      const rd = top ? 0.46 : 0.38, ry = rd * (top ? 0.5 : 0.34);
+      groundShadow(g, 1.55);
+      // 3/4 shaded right return wall
+      poly(g, [[w / 2, 0], [w / 2 + rd, -ry], [w / 2 - 0.15 + rd, -h - ry], [w / 2 - 0.15, -h]]);
+      g.fillStyle = coolShade(PAL.plaster2, 0.26, 0.26); g.fill(); outline(g, coolShade(PAL.plaster2, 0.3, 0.24), px);
       g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.lineTo(w / 2, 0); g.closePath();
-      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.plaster, 0.2), shade(PAL.plaster2, 0.15)); g.fill();
-      g.save(); g.clip(); brickWall(g, rng, -w / 2, w / 2, -1.2, 0, PAL.stone, 0.3); g.restore();
+      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.plaster, 0.26), shade(PAL.plaster2, 0.12)); g.fill();
+      g.save(); g.clip(); brickWall(g, rng, -w / 2, w / 2, -1.2, 0, PAL.stone, 0.3); eaveShadow(g, -w / 2, -h + 0.02, w, 0.42, 0.38); g.restore();
       g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.lineTo(w / 2, 0); g.closePath(); outline(g, PAL.plaster, px, 1.2);
       g.beginPath(); g.arc(0, -h * 0.62, 0.42, 0, TAU); g.fillStyle = PAL.cream; g.fill(); outline(g, PAL.stone2, px);
       g.strokeStyle = PAL.ink; g.lineWidth = px * 1.4; g.beginPath(); g.moveTo(0, -h * 0.62); g.lineTo(0, -h * 0.62 - 0.28); g.moveTo(0, -h * 0.62); g.lineTo(0.2, -h * 0.62 + 0.05); g.stroke();
@@ -719,8 +858,9 @@ export function projectSprite(k, lvl = 1) {
       g.fillStyle = PAL.wood2; g.fillRect(-w / 2 + 0.1, by, 0.18, 1.2); g.fillRect(w / 2 - 0.28, by, 0.18, 1.2);
       g.fillStyle = PAL.plaster2; g.fillRect(-w / 2 + 0.05, -h - 0.12, w - 0.1, 0.14);
       const roof = t3 ? PAL.teal : PAL.roofBlue;
+      // 3D pyramidal spire with sunlit left & cool shaded right
       g.beginPath(); g.moveTo(-w / 2 - 0.25, by + 0.05); g.lineTo(0, by - 2.2 * f); g.lineTo(w / 2 + 0.25, by + 0.05); g.closePath();
-      g.fillStyle = hgrad(g, -w / 2, w / 2, tint(roof, 0.2), shade(roof, 0.25)); g.fill(); shingles(g, rng, [[-w / 2 - 0.25, by], [w / 2 + 0.25, by], [0, by - 2.2 * f]], roof, 5);
+      g.fillStyle = cylGrad(g, -w / 2 - 0.25, w / 2 + 0.25, roof, 0.30, 0.34); g.fill(); shingles(g, rng, [[-w / 2 - 0.25, by], [w / 2 + 0.25, by], [0, by - 2.2 * f]], roof, 5);
       g.beginPath(); g.moveTo(-w / 2 - 0.25, by + 0.05); g.lineTo(0, by - 2.2 * f); g.lineTo(w / 2 + 0.25, by + 0.05); g.closePath(); outline(g, roof, px, 1.2);
       g.strokeStyle = PAL.goldDark; g.lineWidth = px * 1.5; g.beginPath(); g.moveTo(0, by - 2.2 * f); g.lineTo(0, by - 2.7 * f); g.stroke();
       if (t2) for (const x of [-0.45, 0.45]) { g.fillStyle = PAL.goldDark; g.beginPath(); g.arc(x, by + 0.5, 0.17, Math.PI, 0); g.fill(); }
@@ -751,25 +891,32 @@ export function projectSprite(k, lvl = 1) {
       if (t3) lights.push([-0.9, -0.9 * f], [0.9, -0.9 * f]);
       return { lights };
     }],
-    library: [4.6, 7, (g, px) => {
+    library: [5.4, 7, (g, px) => {
       const rng = mulberry(21), w = 3.8, wallH = 2.2 * f;
-      groundShadow(g, 2.2);
-      rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.25), shade(PAL.stone, 0.12)); g.fill();
-      g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone, 0.32); g.restore();
+      const rd = top ? 0.52 : 0.45, ry = rd * (top ? 0.5 : 0.34);
+      groundShadow(g, 2.35);
+      // 3/4 shaded right stone return wall
+      poly(g, [[w / 2 - 0.04, 0], [w / 2 + rd, -ry], [w / 2 + rd, -wallH - ry], [w / 2 - 0.04, -wallH]]);
+      g.fillStyle = coolShade(PAL.stone, 0.26, 0.26); g.fill(); outline(g, PAL.stone2, px);
+      rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.28), shade(PAL.stone, 0.12)); g.fill();
+      g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone, 0.32); eaveShadow(g, -w / 2, -wallH + 0.02, w, 0.34, 0.36); g.restore();
       rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.stone2, px, 1.2);
       for (const x of [-1.25, 1.25]) { rr(g, x - 0.28, -wallH * 0.85, 0.56, wallH * 0.62, [0.28, 0.28, 0, 0]); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.stoneDark; g.lineWidth = px * 1.4; g.stroke(); }
       rr(g, -0.42, -1.15 * f, 0.84, 1.15 * f, [0.42, 0.42, 0, 0]); g.fillStyle = vgrad(g, -1.1, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px);
-      const roof = mixHex(PAL.teal, PAL.sage, 0.4), ry = -wallH;
-      g.beginPath(); g.moveTo(-w / 2 - 0.25, ry + 0.05); g.lineTo(-w / 2 + 0.6, ry - 1.5 * f); g.lineTo(w / 2 - 0.6, ry - 1.5 * f); g.lineTo(w / 2 + 0.25, ry + 0.05); g.closePath();
-      g.fillStyle = vgrad(g, ry - 1.5, ry, tint(roof, 0.2), shade(roof, 0.2)); g.fill(); outline(g, roof, px, 1.2);
-      g.beginPath(); g.arc(0, ry - 0.7 * f, 0.36, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.stone; g.lineWidth = px * 2; g.stroke();
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(0, ry - 0.7 * f); g.lineTo(Math.cos(a) * 0.36, ry - 0.7 * f + Math.sin(a) * 0.36); g.lineWidth = px; g.stroke(); }
+      const roof = mixHex(PAL.teal, PAL.sage, 0.4), ry0 = -wallH;
+      // 3D hipped roof return
+      poly(g, [[w / 2 + 0.22, ry0 + 0.05], [w / 2 + rd + 0.18, ry0 - ry + 0.04], [w / 2 - 0.6 + rd * 0.72, ry0 - 1.5 * f - ry * 0.62], [w / 2 - 0.6, ry0 - 1.5 * f]]);
+      g.fillStyle = coolShade(roof, 0.30, 0.28); g.fill(); outline(g, coolShade(roof, 0.32, 0.25), px, 1.15);
+      g.beginPath(); g.moveTo(-w / 2 - 0.25, ry0 + 0.05); g.lineTo(-w / 2 + 0.6, ry0 - 1.5 * f); g.lineTo(w / 2 - 0.6, ry0 - 1.5 * f); g.lineTo(w / 2 + 0.22, ry0 + 0.05); g.closePath();
+      g.fillStyle = vgrad(g, ry0 - 1.5, ry0, tint(roof, 0.24), shade(roof, 0.18)); g.fill(); outline(g, roof, px, 1.2);
+      g.beginPath(); g.arc(0, ry0 - 0.7 * f, 0.36, 0, TAU); g.fillStyle = PAL.glass; g.fill(); g.strokeStyle = PAL.stone; g.lineWidth = px * 2; g.stroke();
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(0, ry0 - 0.7 * f); g.lineTo(Math.cos(a) * 0.36, ry0 - 0.7 * f + Math.sin(a) * 0.36); g.lineWidth = px; g.stroke(); }
       for (let i = 0; i < 3; i++) { g.fillStyle = [PAL.coral, PAL.teal, PAL.mustard][i]; g.fillRect(0.6, -0.12 - i * 0.12, 0.45 - i * 0.05, 0.11); }
-      const L = [[-1.25, -wallH * 0.55], [1.25, -wallH * 0.55], [0, ry - 0.7 * f]];
+      const L = [[-1.25, -wallH * 0.55], [1.25, -wallH * 0.55], [0, ry0 - 0.7 * f]];
       if (t2) {
-        const dy = ry - 1.5 * f;
-        rr(g, -0.9, dy - 0.7 * f, 1.8, 0.7 * f, 0.05); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
-        g.beginPath(); g.arc(0, dy - 0.7 * f, 1.0, Math.PI, 0); g.closePath(); g.fillStyle = hgrad(g, -1, 1, tint(roof, 0.25), shade(roof, 0.2)); g.fill(); outline(g, roof, px);
+        const dy = ry0 - 1.5 * f;
+        rr(g, -0.9, dy - 0.7 * f, 1.8, 0.7 * f, 0.05); g.fillStyle = cylGrad(g, -0.9, 0.9, PAL.stone, 0.24, 0.24); g.fill(); outline(g, PAL.stone2, px);
+        g.beginPath(); g.arc(0, dy - 0.7 * f, 1.0, Math.PI, 0); g.closePath(); g.fillStyle = cylGrad(g, -1, 1, roof, 0.28, 0.30); g.fill(); outline(g, roof, px);
         g.fillStyle = PAL.gold; g.beginPath(); g.arc(0, dy - 1.75 * f, 0.1, 0, TAU); g.fill();
         for (const x of [-0.45, 0, 0.45]) { rr(g, x - 0.1, dy - 0.6 * f, 0.2, 0.4 * f, 0.08); g.fillStyle = PAL.glass; g.fill(); L.push([x, dy - 0.4 * f]); }
         if (t3) { g.strokeStyle = PAL.gold; g.lineWidth = 0.05; g.beginPath(); g.arc(0, dy - 0.7 * f, 1.06, Math.PI, 0); g.stroke(); }
@@ -1005,19 +1152,22 @@ export function skyIsleSprite(v) {
 export function castleSprite(lvl) {
   const top = cam.view === 'top';
   const w = top ? 9.2 : 8.6, wallH = top ? 2.4 : 4.2, keepH = top ? 3.6 : 6.2;
-  return sprite(`castle:${lvl}`, w + 1, keepH + (lvl >= 2 ? 6.4 : 3.2), (g, view, px) => {
+  const rd = top ? 0.56 : 0.45, ry = rd * (top ? 0.52 : 0.34);
+  return sprite(`castle:${lvl}`, w + rd * 2 + 1.2, keepH + (lvl >= 2 ? 6.4 : 3.2), (g, view, px) => {
     const rng = mulberry(4242);
-    groundShadow(g, w * 0.62, 0.3);
-    // Great Keep (lvl 2) and Sky Spire (lvl 3): slender towers rising behind the keep
+    groundShadow(g, w * 0.68, 0.32);
+    // Great Keep (lvl 2) and Sky Spire (lvl 3): slender cylindrical towers rising behind the keep
     const spire = (x, h, wd, roof, fin) => {
       rr(g, x - wd / 2, -h, wd, h, 0.06);
-      g.fillStyle = hgrad(g, x - wd / 2, x + wd / 2, tint(PAL.stone, 0.35), shade(PAL.stone, 0.2)); g.fill();
-      g.save(); rr(g, x - wd / 2, -h, wd, h, 0.06); g.clip(); brickWall(g, rng, x - wd / 2, x + wd / 2, -h, 0, PAL.stone, 0.34); g.restore();
+      g.fillStyle = cylGrad(g, x - wd / 2, x + wd / 2, PAL.stone, 0.34, 0.26); g.fill();
+      g.save(); rr(g, x - wd / 2, -h, wd, h, 0.06); g.clip(); brickWall(g, rng, x - wd / 2, x + wd / 2, -h, 0, PAL.stone, 0.34);
+      g.fillStyle = cylGrad(g, x - wd / 2, x + wd / 2, PAL.stone, 0.16, 0.28); g.globalAlpha = 0.42; g.fillRect(x - wd / 2, -h, wd, h); g.globalAlpha = 1;
+      eaveShadow(g, x - wd / 2, -h, wd, 0.35, 0.38); g.restore();
       rr(g, x - wd / 2, -h, wd, h, 0.06); outline(g, PAL.stone, px, 1.2);
       windowShape(g, x, -h * 0.78, 0.3, 0.5, PAL.stoneDark, px);
       const rh = wd * 1.9;
       g.beginPath(); g.moveTo(x - wd / 2 - 0.22, -h + 0.05); g.quadraticCurveTo(x - 0.1, -h - rh * 0.55, x, -h - rh); g.quadraticCurveTo(x + 0.1, -h - rh * 0.55, x + wd / 2 + 0.22, -h + 0.05); g.closePath();
-      g.fillStyle = hgrad(g, x - wd / 2, x + wd / 2, tint(roof, 0.25), shade(roof, 0.25)); g.fill(); outline(g, roof, px, 1.2);
+      g.fillStyle = cylGrad(g, x - wd / 2 - 0.22, x + wd / 2 + 0.22, roof, 0.30, 0.32); g.fill(); outline(g, roof, px, 1.2);
       g.fillStyle = fin; g.beginPath(); g.arc(x, -h - rh - 0.12, 0.13, 0, TAU); g.fill();
       return [x, -h * 0.78 - 0.25];
     };
@@ -1025,61 +1175,106 @@ export function castleSprite(lvl) {
     if (lvl >= 2) extraLights.push(spire(-1.15, keepH + 2.2, 1.0, PAL.roofPlum, PAL.gold));
     if (lvl >= 3) extraLights.push(spire(1.35, keepH + 3.1, 0.85, PAL.roofBlue, PAL.coreHot));
     if (lvl >= 4) extraLights.push(spire(0, keepH + 4.1, 0.72, PAL.teal, PAL.gold));
-    // outer curtain wall
-    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.2), shade(PAL.stone, 0.15)); g.fill();
-    g.save(); rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); g.clip();
-    brickWall(g, rng, -w / 2 + 0.6, w / 2 - 0.6, -wallH, 0, PAL.stone, 0.38);
-    g.restore();
-    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); outline(g, PAL.stone, px, 1.4);
-    // crenellations
-    for (let x = -w / 2 + 0.7; x < w / 2 - 0.8; x += 0.55) {
-      rr(g, x, -wallH - 0.32, 0.32, 0.34, 0.04); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone, px);
-    }
-    // keep
+    // keep (with 3/4 shaded right return wall & deep parapet thickness)
     const kw = top ? 4.2 : 3.6;
+    poly(g, [[kw / 2 - 0.04, -wallH * 0.4], [kw / 2 + rd, -wallH * 0.4 - ry], [kw / 2 + rd, -keepH - ry], [kw / 2 - 0.04, -keepH]]);
+    g.fillStyle = coolShade(PAL.stone, 0.26, 0.28); g.fill(); outline(g, PAL.stone2, px);
     rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08);
-    g.fillStyle = hgrad(g, -kw / 2, kw / 2, tint(PAL.stone, 0.3), shade(PAL.stone, 0.12)); g.fill();
+    g.fillStyle = hgrad(g, -kw / 2, kw / 2, tint(PAL.stone, 0.32), shade(PAL.stone, 0.12)); g.fill();
     wcWash(g, rng, -kw / 2, -keepH, kw, keepH - wallH * 0.4, PAL.stone, 0.22, 4);
     g.save(); rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08); g.clip();
     brickWall(g, rng, -kw / 2, kw / 2, -keepH, -wallH * 0.4, mixHex(PAL.stone, PAL.plaster, 0.3), 0.36);
+    eaveShadow(g, -kw / 2, -keepH + 0.02, kw, 0.34, 0.32);
     g.restore();
     rr(g, -kw / 2, -keepH, kw, keepH - wallH * 0.4, 0.08); outline(g, PAL.stone, px, 1.4);
+    // keep crenellations with 3D stone depth (lit top + shaded right cheek)
     for (let x = -kw / 2; x < kw / 2 - 0.1; x += 0.5) {
-      rr(g, x, -keepH - 0.34, 0.3, 0.36, 0.04); g.fillStyle = tint(PAL.stone, 0.2); g.fill(); outline(g, PAL.stone, px);
+      poly(g, [[x + 0.3, -keepH - 0.34], [x + 0.42, -keepH - 0.40], [x + 0.42, -keepH - 0.04], [x + 0.3, -keepH + 0.02]]);
+      g.fillStyle = coolShade(PAL.stone, 0.28, 0.26); g.fill();
+      rr(g, x, -keepH - 0.34, 0.3, 0.36, 0.04); g.fillStyle = tint(PAL.stone, 0.24); g.fill(); outline(g, PAL.stone, px);
+    }
+    // outer curtain wall (recessed behind flanking towers, grounded by battered plinth)
+    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06);
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.22), shade(PAL.stone, 0.14)); g.fill();
+    g.save(); rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); g.clip();
+    brickWall(g, rng, -w / 2 + 0.6, w / 2 - 0.6, -wallH, 0, PAL.stone, 0.38);
+    // battered base stone course grounding the wall
+    g.fillStyle = alpha(coolShade(PAL.stone2, 0.22, 0.24), 0.36);
+    g.fillRect(-w / 2 + 0.6, -0.45, w - 1.2, 0.45);
+    // parapet corbel shadow under battlements
+    eaveShadow(g, -w / 2 + 0.6, -wallH + 0.02, w - 1.2, 0.36, 0.36);
+    // cast shadow from the left flanking round tower falling right across the curtain wall!
+    const lx0 = -(w / 2 - 0.85) + 0.85;
+    const tsh = g.createLinearGradient(lx0, 0, lx0 + 0.95, 0);
+    tsh.addColorStop(0, alpha(theme.shadeCol, 0.36));
+    tsh.addColorStop(1, alpha(theme.shadeCol, 0));
+    g.fillStyle = tsh; g.fillRect(lx0, -wallH, 0.95, wallH);
+    g.restore();
+    rr(g, -w / 2 + 0.6, -wallH, w - 1.2, wallH, 0.06); outline(g, PAL.stone, px, 1.4);
+    // parapet top coping ledge + 3D crenellations
+    g.fillStyle = tint(PAL.stone, 0.28);
+    g.fillRect(-w / 2 + 0.6, -wallH - 0.06, w - 1.2, 0.1);
+    for (let x = -w / 2 + 0.7; x < w / 2 - 0.8; x += 0.55) {
+      poly(g, [[x + 0.32, -wallH - 0.32], [x + 0.44, -wallH - 0.38], [x + 0.44, -wallH - 0.04], [x + 0.32, -wallH + 0.02]]);
+      g.fillStyle = coolShade(PAL.stone, 0.26, 0.25); g.fill();
+      rr(g, x, -wallH - 0.32, 0.32, 0.34, 0.04); g.fillStyle = tint(PAL.stone, 0.16); g.fill(); outline(g, PAL.stone, px);
     }
     // keep windows
     for (const [x, y] of [[-0.8, -keepH * 0.72], [0.8, -keepH * 0.72], [0, -keepH * 0.5]]) windowShape(g, x, y, 0.42, 0.7, PAL.stoneDark, px);
-    // big door
+    // big gatehouse arch: thick stone voussoir surround + deep shadow recess + oak plank door
     const dw = 1.5, dh = top ? 1.3 : 2.1;
+    // stone arch surround
+    g.beginPath(); g.moveTo(-dw / 2 - 0.22, 0); g.lineTo(-dw / 2 - 0.22, -dh + dw / 2); g.arc(0, -dh + dw / 2, dw / 2 + 0.22, Math.PI, 0); g.lineTo(dw / 2 + 0.22, 0); g.closePath();
+    g.fillStyle = hgrad(g, -dw / 2 - 0.22, dw / 2 + 0.22, tint(PAL.stone2, 0.18), coolShade(PAL.stone2, 0.2, 0.22)); g.fill(); outline(g, PAL.stoneDark, px);
+    // dark deep archway reveal
     g.beginPath(); g.moveTo(-dw / 2, 0); g.lineTo(-dw / 2, -dh + dw / 2); g.arc(0, -dh + dw / 2, dw / 2, Math.PI, 0); g.lineTo(dw / 2, 0); g.closePath();
-    g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill(); outline(g, PAL.wood, px, 1.4);
+    g.fillStyle = vgrad(g, -dh, 0, PAL.wood, PAL.woodDark); g.fill();
+    g.save(); g.clip();
+    g.fillStyle = alpha(theme.shadeCol, 0.48);
+    g.beginPath(); g.arc(0.14, -dh + dw / 2 + 0.14, dw / 2 + 0.08, Math.PI * 0.95, Math.PI * 1.95); g.lineTo(-dw / 2, 0); g.closePath();
+    g.fillRect(-dw / 2, -dh, dw, 0.32);
+    g.fillRect(-dw / 2, -dh, 0.22, dh);
+    g.restore();
+    g.beginPath(); g.moveTo(-dw / 2, 0); g.lineTo(-dw / 2, -dh + dw / 2); g.arc(0, -dh + dw / 2, dw / 2, Math.PI, 0); g.lineTo(dw / 2, 0); g.closePath(); outline(g, PAL.wood, px, 1.4);
     g.strokeStyle = alpha(PAL.woodDark, 0.8); g.lineWidth = px * 1.2;
     for (let x = -dw / 2 + 0.3; x < dw / 2; x += 0.3) { g.beginPath(); g.moveTo(x, -dh + 0.35); g.lineTo(x, 0); g.stroke(); }
-    // flanking round towers
+    // flanking round towers: cylindrical volume + flared base plinth + corbel roof shadow
     const tw = 1.7, th = top ? 3.4 : 5.6;
     for (const sgn of [-1, 1]) {
       const tx = sgn * (w / 2 - 0.85);
-      rr(g, tx - tw / 2, -th, tw, th, 0.1);
-      g.fillStyle = hgrad(g, tx - tw / 2, tx + tw / 2, tint(PAL.stone, 0.35), shade(PAL.stone, 0.2)); g.fill();
-      g.save(); rr(g, tx - tw / 2, -th, tw, th, 0.1); g.clip(); brickWall(g, rng, tx - tw / 2, tx + tw / 2, -th, 0, PAL.stone, 0.34); g.restore();
-      rr(g, tx - tw / 2, -th, tw, th, 0.1); outline(g, PAL.stone, px, 1.3);
+      // flared stone plinth at tower foot
+      g.beginPath(); g.moveTo(tx - tw / 2 - 0.14, 0.04); g.lineTo(tx - tw / 2, -0.55); g.lineTo(tx + tw / 2, -0.55); g.lineTo(tx + tw / 2 + 0.14, 0.04); g.quadraticCurveTo(tx, 0.2, tx - tw / 2 - 0.14, 0.04); g.closePath();
+      g.fillStyle = cylGrad(g, tx - tw / 2 - 0.14, tx + tw / 2 + 0.14, PAL.stone2, 0.22, 0.28); g.fill(); outline(g, PAL.stone2, px);
+      // cylindrical tower shaft
+      rr(g, tx - tw / 2, -th, tw, th - 0.35, 0.1);
+      g.fillStyle = cylGrad(g, tx - tw / 2, tx + tw / 2, PAL.stone, 0.34, 0.26); g.fill();
+      g.save(); rr(g, tx - tw / 2, -th, tw, th - 0.35, 0.1); g.clip();
+      brickWall(g, rng, tx - tw / 2, tx + tw / 2, -th, 0, PAL.stone, 0.34);
+      g.fillStyle = cylGrad(g, tx - tw / 2, tx + tw / 2, PAL.stone, 0.16, 0.30);
+      g.globalAlpha = 0.44; g.fillRect(tx - tw / 2, -th, tw, th); g.globalAlpha = 1;
+      eaveShadow(g, tx - tw / 2, -th + 0.02, tw, 0.46, 0.42);
+      g.restore();
+      rr(g, tx - tw / 2, -th, tw, th - 0.35, 0.1); outline(g, PAL.stone, px, 1.3);
       windowShape(g, tx, -th * 0.6, 0.32, 0.55, PAL.stoneDark, px);
-      // cone roof
+      // conical roof with sunlit left slope & cool shaded right slope
       const rh = top ? 2.0 : 2.2;
-      g.beginPath(); g.moveTo(tx - tw / 2 - 0.25, -th + 0.05); g.quadraticCurveTo(tx - 0.2, -th - rh * 0.5, tx, -th - rh); g.quadraticCurveTo(tx + 0.2, -th - rh * 0.5, tx + tw / 2 + 0.25, -th + 0.05); g.closePath();
-      g.fillStyle = hgrad(g, tx - tw / 2, tx + tw / 2, tint(PAL.roofBlue, 0.25), shade(PAL.roofBlue, 0.25)); g.fill();
-      shingles(g, rng, [[tx - tw / 2 - 0.25, -th], [tx + tw / 2 + 0.25, -th], [tx, -th - rh]], PAL.roofBlue, 5);
-      g.beginPath(); g.moveTo(tx - tw / 2 - 0.25, -th + 0.05); g.quadraticCurveTo(tx - 0.2, -th - rh * 0.5, tx, -th - rh); g.quadraticCurveTo(tx + 0.2, -th - rh * 0.5, tx + tw / 2 + 0.25, -th + 0.05); g.closePath();
-      outline(g, PAL.roofBlue, px, 1.3);
+      const cone = () => {
+        g.beginPath(); g.moveTo(tx - tw / 2 - 0.26, -th + 0.06); g.quadraticCurveTo(tx - 0.2, -th - rh * 0.5, tx, -th - rh); g.quadraticCurveTo(tx + 0.2, -th - rh * 0.5, tx + tw / 2 + 0.26, -th + 0.06); g.quadraticCurveTo(tx, -th + 0.22, tx - tw / 2 - 0.26, -th + 0.06); g.closePath();
+      };
+      cone();
+      g.fillStyle = cylGrad(g, tx - tw / 2 - 0.26, tx + tw / 2 + 0.26, PAL.roofBlue, 0.32, 0.32); g.fill();
+      shingles(g, rng, [[tx - tw / 2 - 0.26, -th], [tx + tw / 2 + 0.26, -th], [tx, -th - rh]], PAL.roofBlue, 5);
+      cone(); outline(g, PAL.roofBlue, px, 1.3);
       g.strokeStyle = PAL.woodDark; g.lineWidth = px * 1.5; g.beginPath(); g.moveTo(tx, -th - rh); g.lineTo(tx, -th - rh - 0.7); g.stroke();
     }
     // core pedestal on the keep
     rr(g, -0.55, -keepH - 0.55, 1.1, 0.25, 0.08); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
-    // hanging banners
+    // hanging banners with subtle drop shadow on the curtain wall
     for (const x of [-1.25, 1.25]) {
+      g.fillStyle = alpha(theme.shadeCol, 0.24);
+      g.beginPath(); g.moveTo(x - 0.22, -wallH + 0.16); g.lineTo(x + 0.34, -wallH + 0.16); g.lineTo(x + 0.34, -wallH + 1.56); g.lineTo(x + 0.06, -wallH + 1.31); g.lineTo(x - 0.22, -wallH + 1.56); g.closePath(); g.fill();
       g.beginPath(); g.moveTo(x - 0.28, -wallH + 0.1); g.lineTo(x + 0.28, -wallH + 0.1); g.lineTo(x + 0.28, -wallH + 1.5); g.lineTo(x, -wallH + 1.25); g.lineTo(x - 0.28, -wallH + 1.5); g.closePath();
-      g.fillStyle = vgrad(g, -wallH, -wallH + 1.5, PAL.sky, shade(PAL.sky, 0.2)); g.fill(); outline(g, PAL.sky, px);
+      g.fillStyle = vgrad(g, -wallH, -wallH + 1.5, tint(PAL.sky, 0.12), shade(PAL.sky, 0.22)); g.fill(); outline(g, PAL.sky, px);
       g.fillStyle = PAL.core; g.beginPath(); g.moveTo(x, -wallH + 0.4); g.lineTo(x + 0.13, -wallH + 0.62); g.lineTo(x, -wallH + 0.84); g.lineTo(x - 0.13, -wallH + 0.62); g.closePath(); g.fill();
     }
     return {
@@ -1095,21 +1290,31 @@ export function castleSprite(lvl) {
 export function windmillSprite() {
   const top = cam.view === 'top';
   const h = top ? 3.2 : 4.6;
-  return sprite('mill', 3.4, h + 1.6, (g, view, px) => {
+  return sprite('mill', 3.6, h + 1.6, (g, view, px) => {
     const rng = mulberry(77);
-    groundShadow(g, 1.8);
-    g.beginPath(); g.moveTo(-1.25, 0); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, 0); g.closePath();
-    g.fillStyle = hgrad(g, -1.2, 1.2, tint(PAL.plaster, 0.3), shade(PAL.plaster2, 0.12)); g.fill();
+    groundShadow(g, 1.9);
+    // flared stone plinth base
+    g.beginPath(); g.moveTo(-1.35, 0.04); g.lineTo(-1.22, -0.55); g.lineTo(1.22, -0.55); g.lineTo(1.35, 0.04); g.quadraticCurveTo(0, 0.22, -1.35, 0.04); g.closePath();
+    g.fillStyle = cylGrad(g, -1.35, 1.35, PAL.stone2, 0.22, 0.26); g.fill(); outline(g, PAL.stone2, px);
+    // cylindrical tapered tower body
+    g.beginPath(); g.moveTo(-1.25, -0.42); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, -0.42); g.quadraticCurveTo(0, -0.26, -1.25, -0.42); g.closePath();
+    g.fillStyle = cylGrad(g, -1.25, 1.25, PAL.plaster, 0.32, 0.24); g.fill();
     wcWash(g, rng, -1.25, -h, 2.5, h, PAL.plaster, 0.2, 4);
     dabs(g, rng, -1.3, -h, 2.6, h, 26, PAL.plaster2, 0.18, 0.2);
-    g.beginPath(); g.moveTo(-1.25, 0); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, 0); g.closePath(); outline(g, PAL.plaster, px, 1.3);
+    g.save();
+    g.beginPath(); g.moveTo(-1.25, -0.42); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, -0.42); g.closePath(); g.clip();
+    eaveShadow(g, -1.1, -h + 0.02, 2.2, 0.45, 0.40);
+    g.restore();
+    g.beginPath(); g.moveTo(-1.25, -0.42); g.lineTo(-0.8, -h); g.lineTo(0.8, -h); g.lineTo(1.25, -0.42); outline(g, PAL.plaster, px, 1.3);
     rr(g, -0.35, -1.0, 0.7, 1.0, [0.35, 0.35, 0, 0]); g.fillStyle = PAL.wood2; g.fill(); outline(g, PAL.wood, px);
     windowShape(g, 0, -h * 0.55, 0.38, 0.5, PAL.wood2, px);
-    // cap
-    g.beginPath(); g.moveTo(-1.05, -h + 0.05); g.quadraticCurveTo(0, -h - 1.5, 1.05, -h + 0.05); g.closePath();
-    g.fillStyle = vgrad(g, -h - 1.4, -h, tint(PAL.roofSand, 0.15), shade(PAL.roofSand, 0.2)); g.fill();
-    shingles(g, rng, [[-1.05, -h], [1.05, -h], [0, -h - 1.4]], PAL.roofSand, 4);
-    g.beginPath(); g.moveTo(-1.05, -h + 0.05); g.quadraticCurveTo(0, -h - 1.5, 1.05, -h + 0.05); g.closePath(); outline(g, PAL.roofSand, px, 1.3);
+    // sculptural cap with lit left & cool shaded right
+    const cap = () => {
+      g.beginPath(); g.moveTo(-1.08, -h + 0.06); g.quadraticCurveTo(0, -h - 1.5, 1.08, -h + 0.06); g.quadraticCurveTo(0, -h + 0.22, -1.08, -h + 0.06); g.closePath();
+    };
+    cap(); g.fillStyle = cylGrad(g, -1.08, 1.08, PAL.roofSand, 0.28, 0.30); g.fill();
+    shingles(g, rng, [[-1.08, -h], [1.08, -h], [0, -h - 1.4]], PAL.roofSand, 4);
+    cap(); outline(g, PAL.roofSand, px, 1.3);
     return { hub: [0, -h - 0.35], lights: [[0, -h * 0.55 - 0.25]] };
   });
 }
@@ -1117,26 +1322,47 @@ export function windmillSprite() {
 export function granarySprite() {
   const top = cam.view === 'top';
   const wallH = top ? 1.3 : 2.2, roofH = top ? 2.2 : 1.5, w = 3.6;
-  return sprite('granary', w + 1, wallH + roofH + 0.6, (g, view, px) => {
+  const rd = top ? 0.55 : 0.48, ry = rd * (top ? 0.52 : 0.34);
+  return sprite('granary', w + rd * 2 + 1.2, wallH + roofH + 0.9, (g, view, px) => {
     const rng = mulberry(31);
-    groundShadow(g, 2.2);
+    groundShadow(g, 2.35);
+    // 3/4 shaded right timber return wall
+    poly(g, [[w / 2 - 0.04, 0], [w / 2 + rd, -ry], [w / 2 + rd, -wallH - ry], [w / 2 - 0.04, -wallH]]);
+    g.fillStyle = coolShade(PAL.wood, 0.26, 0.28); g.fill(); outline(g, coolShade(PAL.wood, 0.3, 0.25), px);
+    // front timber wall
     rr(g, -w / 2, -wallH, w, wallH, 0.05);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.wood, 0.25), shade(PAL.wood, 0.15)); g.fill();
+    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.wood, 0.28), shade(PAL.wood, 0.12)); g.fill();
     g.strokeStyle = alpha(PAL.woodDark, 0.5); g.lineWidth = px;
     for (let x = -w / 2 + 0.3; x < w / 2; x += 0.3) { g.beginPath(); g.moveTo(x, -wallH); g.lineTo(x, 0); g.stroke(); }
+    eaveShadow(g, -w / 2, -wallH + 0.02, w, top ? 0.24 : 0.34, 0.36);
     rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.wood, px, 1.3);
-    // big barn door with X brace
+    // big barn door with recessed frame + X brace
     const dw = 1.4, dh = wallH * 0.75;
-    rr(g, -dw / 2, -dh, dw, dh, 0.04); g.fillStyle = PAL.coral; g.fill(); outline(g, PAL.coral, px);
+    g.fillStyle = alpha(theme.shadeCol, 0.28); g.fillRect(-dw / 2 - 0.05, -dh - 0.04, dw + 0.1, dh + 0.06);
+    rr(g, -dw / 2, -dh, dw, dh, 0.04); g.fillStyle = hgrad(g, -dw / 2, dw / 2, tint(PAL.coral, 0.12), shade(PAL.coral, 0.12)); g.fill(); outline(g, PAL.coral, px);
     g.strokeStyle = PAL.cream; g.lineWidth = px * 1.6; g.beginPath(); g.moveTo(-dw / 2, -dh); g.lineTo(dw / 2, 0); g.moveTo(dw / 2, -dh); g.lineTo(-dw / 2, 0); g.stroke();
     rr(g, -dw / 2, -dh, dw, dh, 0.04); g.stroke();
-    const poly = top
-      ? [[-w / 2 - 0.3, -wallH + 0.1], [w / 2 + 0.3, -wallH + 0.1], [w / 2 + 0.1, -wallH - roofH], [-w / 2 - 0.1, -wallH - roofH]]
-      : [[-w / 2 - 0.35, -wallH + 0.1], [w / 2 + 0.35, -wallH + 0.1], [0, -wallH - roofH]];
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
-    g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofMoss, 0.15), shade(PAL.roofMoss, 0.2)); g.fill();
-    shingles(g, rng, poly, PAL.roofMoss, top ? 6 : 4);
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, PAL.roofMoss, px, 1.3);
+    // 3D pitched roof: shaded right return slope + sunlit front gable/slope
+    const sideRoof = top
+      ? [[w / 2 + 0.26, -wallH + 0.1], [w / 2 + rd + 0.2, -wallH - ry + 0.08], [w / 2 + rd + 0.05, -wallH - roofH - ry * 0.72], [w / 2 + 0.1, -wallH - roofH]]
+      : [[w / 2 + 0.3, -wallH + 0.1], [w / 2 + rd + 0.24, -wallH - ry + 0.06], [rd * 0.9, -wallH - roofH - ry * 0.72], [0, -wallH - roofH]];
+    poly(g, sideRoof);
+    g.fillStyle = vgrad(g, -wallH - roofH - ry, -wallH, coolShade(PAL.roofMoss, 0.22, 0.25), coolShade(PAL.roofMoss, 0.38, 0.30)); g.fill();
+    outline(g, coolShade(PAL.roofMoss, 0.32, 0.25), px, 1.2);
+    const rPts = top
+      ? [[-w / 2 - 0.3, -wallH + 0.1], [w / 2 + 0.26, -wallH + 0.1], [w / 2 + 0.1, -wallH - roofH], [-w / 2 - 0.1, -wallH - roofH]]
+      : [[-w / 2 - 0.35, -wallH + 0.1], [w / 2 + 0.3, -wallH + 0.1], [0, -wallH - roofH]];
+    poly(g, rPts);
+    g.fillStyle = hgrad(g, -w / 2 - 0.35, w / 2 + 0.3, tint(PAL.roofMoss, 0.24), shade(PAL.roofMoss, 0.16)); g.fill();
+    shingles(g, rng, rPts, PAL.roofMoss, top ? 6 : 4);
+    poly(g, rPts); outline(g, PAL.roofMoss, px, 1.3);
+    if (top) {
+      const rMid = -wallH - roofH * 0.56;
+      poly(g, [[-w / 2 - 0.1, -wallH - roofH], [w / 2 + 0.1, -wallH - roofH], [w / 2 + 0.2, rMid], [-w / 2 - 0.22, rMid]]);
+      g.fillStyle = alpha(coolShade(PAL.roofMoss, 0.32, 0.28), 0.42); g.fill();
+      g.strokeStyle = alpha(tint(PAL.roofMoss, 0.38), 0.72); g.lineWidth = px * 1.6;
+      g.beginPath(); g.moveTo(-w / 2 - 0.22, rMid); g.lineTo(w / 2 + 0.2, rMid); g.stroke();
+    }
     // hay loft
     rr(g, -0.35, -wallH - (top ? roofH * 0.3 : roofH * 0.45), 0.7, 0.5, 0.06); g.fillStyle = PAL.woodDark; g.fill();
     g.fillStyle = PAL.mustard; g.fillRect(-0.3, -wallH - (top ? roofH * 0.3 : roofH * 0.45) + 0.3, 0.6, 0.18);
@@ -1147,22 +1373,36 @@ export function granarySprite() {
 export function forgeSprite() {
   const top = cam.view === 'top';
   const wallH = top ? 1.1 : 1.7, roofH = top ? 1.9 : 1.1, w = 3.0;
-  return sprite('forge', w + 1.2, wallH + roofH + 1.6, (g, view, px) => {
+  const rd = top ? 0.5 : 0.44, ry = rd * (top ? 0.5 : 0.34);
+  return sprite('forge', w + rd * 2 + 1.2, wallH + roofH + 1.6, (g, view, px) => {
     const rng = mulberry(55);
-    groundShadow(g, 1.9);
-    rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = PAL.stone2; g.fill();
-    g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone2, 0.3); g.restore();
+    groundShadow(g, 2.0);
+    // 3/4 shaded right stone return wall
+    poly(g, [[w / 2 - 0.04, 0], [w / 2 + rd, -ry], [w / 2 + rd, -wallH - ry], [w / 2 - 0.04, -wallH]]);
+    g.fillStyle = coolShade(PAL.stone2, 0.28, 0.28); g.fill(); outline(g, PAL.stoneDark, px);
+    // front masonry wall
+    rr(g, -w / 2, -wallH, w, wallH, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone2, 0.22), shade(PAL.stone2, 0.12)); g.fill();
+    g.save(); rr(g, -w / 2, -wallH, w, wallH, 0.05); g.clip(); brickWall(g, rng, -w / 2, w / 2, -wallH, 0, PAL.stone2, 0.3);
+    eaveShadow(g, -w / 2, -wallH + 0.02, w, top ? 0.22 : 0.32, 0.38); g.restore();
     rr(g, -w / 2, -wallH, w, wallH, 0.05); outline(g, PAL.stone2, px, 1.3);
-    // open hearth
+    // recessed stone-rimmed open hearth
+    rr(g, -1.06, -wallH * 0.88, 1.52, wallH * 0.88, [0.58, 0.58, 0, 0]); g.fillStyle = PAL.stoneDark; g.fill();
     rr(g, -0.95, -wallH * 0.82, 1.3, wallH * 0.82, [0.5, 0.5, 0, 0]); g.fillStyle = PAL.ink; g.fill();
-    // lean-to roof
-    const poly = [[-w / 2 - 0.35, -wallH + 0.05], [w / 2 + 0.35, -wallH + 0.05], [w / 2 - 0.1, -wallH - roofH], [-w / 2 + 0.1, -wallH - roofH]];
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
-    g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofPlum, 0.15), shade(PAL.roofPlum, 0.2)); g.fill();
-    shingles(g, rng, poly, PAL.roofPlum, 3);
-    g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, PAL.roofPlum, px, 1.3);
-    // chimney stack
-    rr(g, 0.6, -wallH - roofH - 1.1, 0.55, 1.5, 0.05); g.fillStyle = PAL.stoneDark; g.fill(); outline(g, PAL.stoneDark, px);
+    // 3D lean-to slate roof: shaded right return + sunlit main slope
+    poly(g, [[w / 2 + 0.3, -wallH + 0.05], [w / 2 + rd + 0.22, -wallH - ry + 0.04], [w / 2 + rd - 0.08, -wallH - roofH - ry * 0.7], [w / 2 - 0.1, -wallH - roofH]]);
+    g.fillStyle = coolShade(PAL.roofPlum, 0.32, 0.28); g.fill(); outline(g, coolShade(PAL.roofPlum, 0.35, 0.25), px, 1.2);
+    const rPts = [[-w / 2 - 0.35, -wallH + 0.05], [w / 2 + 0.3, -wallH + 0.05], [w / 2 - 0.1, -wallH - roofH], [-w / 2 + 0.1, -wallH - roofH]];
+    poly(g, rPts);
+    g.fillStyle = vgrad(g, -wallH - roofH, -wallH, tint(PAL.roofPlum, 0.22), shade(PAL.roofPlum, 0.18)); g.fill();
+    shingles(g, rng, rPts, PAL.roofPlum, 3);
+    poly(g, rPts); outline(g, PAL.roofPlum, px, 1.3);
+    g.strokeStyle = alpha(tint(PAL.roofPlum, 0.36), 0.65); g.lineWidth = px * 1.4;
+    g.beginPath(); g.moveTo(-w / 2 + 0.12, -wallH - roofH + 0.03); g.lineTo(w / 2 - 0.12, -wallH - roofH + 0.03); g.stroke();
+    // 3D chimney stack with shaded right cheek & corbeled cap
+    poly(g, [[1.15, -wallH - roofH + 0.4], [1.34, -wallH - roofH + 0.3], [1.34, -wallH - roofH - 1.18], [1.15, -wallH - roofH - 1.1]]);
+    g.fillStyle = coolShade(PAL.stoneDark, 0.26, 0.28); g.fill();
+    rr(g, 0.6, -wallH - roofH - 1.1, 0.55, 1.5, 0.05); g.fillStyle = hgrad(g, 0.6, 1.15, tint(PAL.stoneDark, 0.14), PAL.stoneDark); g.fill(); outline(g, PAL.stoneDark, px);
+    rr(g, 0.52, -wallH - roofH - 1.2, 0.84, 0.14, 0.03); g.fillStyle = PAL.stoneDark; g.fill();
     // anvil
     g.fillStyle = PAL.stoneDark;
     g.beginPath(); g.moveTo(0.75, -0.55); g.lineTo(1.35, -0.55); g.lineTo(1.25, -0.42); g.lineTo(1.12, -0.42); g.lineTo(1.12, -0.15); g.lineTo(1.25, 0); g.lineTo(0.85, 0); g.lineTo(0.98, -0.15); g.lineTo(0.98, -0.42); g.lineTo(0.8, -0.42); g.closePath(); g.fill();
@@ -1175,24 +1415,36 @@ export function mineSprite() {
   const h = top ? 2.4 : 3.0, w = 6.2;
   return sprite('mine', w + 1, h + 0.8, (g, view, px) => {
     const rng = mulberry(901);
-    groundShadow(g, 3.4);
-    g.beginPath(); g.moveTo(-w / 2, 0);
-    g.bezierCurveTo(-w / 2 + 0.5, -h * 0.9, -0.8, -h * 1.15, 0.4, -h);
-    g.bezierCurveTo(1.6, -h * 0.9, w / 2 - 0.3, -h * 0.55, w / 2, 0); g.closePath();
-    g.fillStyle = vgrad(g, -h, 0, mixHex(PAL.stone2, PAL.moss, 0.25), shade(PAL.stone2, 0.25)); g.fill();
+    groundShadow(g, 3.5);
+    const mound = () => {
+      g.beginPath(); g.moveTo(-w / 2, 0);
+      g.bezierCurveTo(-w / 2 + 0.5, -h * 0.9, -0.8, -h * 1.15, 0.4, -h);
+      g.bezierCurveTo(1.6, -h * 0.9, w / 2 - 0.3, -h * 0.55, w / 2, 0); g.closePath();
+    };
+    mound();
+    const mg = g.createLinearGradient(-w * 0.4, -h, w * 0.45, 0);
+    mg.addColorStop(0, tint(mixHex(PAL.stone2, PAL.moss, 0.22), 0.18));
+    mg.addColorStop(0.55, mixHex(PAL.stone2, PAL.moss, 0.22));
+    mg.addColorStop(1, coolShade(PAL.stone2, 0.34, 0.28));
+    g.fillStyle = mg; g.fill();
     dabs(g, rng, -w / 2, -h, w, h, 30, PAL.stoneDark, 0.22, 0.3);
-    g.beginPath(); g.moveTo(-w / 2, 0);
-    g.bezierCurveTo(-w / 2 + 0.5, -h * 0.9, -0.8, -h * 1.15, 0.4, -h);
-    g.bezierCurveTo(1.6, -h * 0.9, w / 2 - 0.3, -h * 0.55, w / 2, 0); g.closePath();
+    mound();
     g.save(); g.clip();
-    // moss cap
+    // sunlit mossy brow cap casting shadow downward
     g.fillStyle = alpha(PAL.moss, 0.75);
-    g.beginPath(); g.ellipse(0, -h * 0.95, w * 0.45, h * 0.28, 0, 0, TAU); g.fill();
-    for (let i = 0; i < 9; i++) { g.fillStyle = alpha(PAL.stone, 0.7); g.beginPath(); g.ellipse(-2.4 + rng() * 4.8, -rng() * h * 0.6, 0.35, 0.22, 0, 0, TAU); g.fill(); }
+    g.beginPath(); g.ellipse(-0.2, -h * 0.92, w * 0.46, h * 0.3, -0.05, 0, TAU); g.fill();
+    g.fillStyle = alpha(tint(PAL.moss, 0.26), 0.45);
+    g.beginPath(); g.ellipse(-0.9, -h * 0.96, w * 0.28, h * 0.16, -0.1, 0, TAU); g.fill();
+    for (let i = 0; i < 9; i++) { g.fillStyle = alpha(i % 2 ? PAL.stone : coolShade(PAL.stone2, 0.2, 0.2), 0.65); g.beginPath(); g.ellipse(-2.4 + rng() * 4.8, -rng() * h * 0.6, 0.35, 0.22, 0, 0, TAU); g.fill(); }
     g.restore();
-    // entrance
+    // recessed mine entrance with deep shadowed timber portal
+    g.beginPath(); g.moveTo(-0.88, 0); g.lineTo(-0.88, -1.28); g.quadraticCurveTo(0, -1.78, 0.88, -1.28); g.lineTo(0.88, 0); g.closePath();
+    g.fillStyle = alpha(theme.shadeCol, 0.38); g.fill();
     g.beginPath(); g.moveTo(-0.75, 0); g.lineTo(-0.75, -1.15); g.quadraticCurveTo(0, -1.65, 0.75, -1.15); g.lineTo(0.75, 0); g.closePath();
     g.fillStyle = PAL.ink; g.fill();
+    // inner tunnel timber ribs receding inside
+    g.strokeStyle = alpha(PAL.woodDark, 0.72); g.lineWidth = 0.08;
+    g.beginPath(); g.moveTo(-0.55, 0); g.lineTo(-0.55, -0.95); g.lineTo(0.55, -0.95); g.lineTo(0.55, 0); g.stroke();
     g.strokeStyle = PAL.wood; g.lineWidth = 0.17;
     g.beginPath(); g.moveTo(-0.8, 0); g.lineTo(-0.8, -1.3); g.lineTo(0.8, -1.3); g.lineTo(0.8, 0); g.stroke();
     return { lantern: [0.95, -1.25], door: [0, -0.1] };
@@ -1204,60 +1456,127 @@ export function gateSprite(lvl, shore = false) {
   const stone = lvl >= 2;
   const col = stone ? PAL.stone : PAL.wood;
   if (!top) {
-    const w = 3.2, th = 3.4 + lvl * 0.3;
-    return sprite(`gate:${lvl}`, w + 1, th + 1.2, (g, view, px) => {
+    const w = 3.2, th = 3.4 + lvl * 0.3, rd = 0.42, ry = 0.16;
+    return sprite(`gate:${lvl}`, w + rd * 2 + 1.2, th + 1.3, (g, view, px) => {
       const rng = mulberry(12 + lvl);
-      groundShadow(g, 2.2);
+      groundShadow(g, 2.35);
+      // heavy recessed lintel beam + shadow casting down into gateway
+      poly(g, [[w / 2 - 0.6, -th * 0.78], [w / 2 - 0.6 + rd * 0.7, -th * 0.78 - ry * 0.7], [w / 2 - 0.6 + rd * 0.7, -th * 0.78 + 0.45 - ry * 0.7], [w / 2 - 0.6, -th * 0.78 + 0.45]]);
+      g.fillStyle = coolShade(stone ? PAL.stone2 : PAL.wood2, 0.28, 0.26); g.fill();
       for (const sgn of [-1, 1]) {
         const x = sgn * (w / 2 - 0.5);
-        rr(g, x - 0.55, -th, 1.1, th, 0.06);
-        g.fillStyle = hgrad(g, x - 0.55, x + 0.55, tint(col, 0.25), shade(col, 0.2)); g.fill();
+        // 3/4 shaded right return cheek on each gate pier
+        poly(g, [[x + 0.54, 0], [x + 0.54 + rd, -ry], [x + 0.54 + rd, -th - ry], [x + 0.54, -th]]);
+        g.fillStyle = coolShade(col, 0.26, 0.26); g.fill(); outline(g, coolShade(col, 0.3, 0.24), px);
+        // battered stone plinth base
+        if (stone) {
+          g.beginPath(); g.moveTo(x - 0.64, 0.04); g.lineTo(x - 0.55, -0.45); g.lineTo(x + 0.55, -0.45); g.lineTo(x + 0.64, 0.04); g.closePath();
+          g.fillStyle = hgrad(g, x - 0.64, x + 0.64, tint(PAL.stone2, 0.16), coolShade(PAL.stone2, 0.22, 0.22)); g.fill(); outline(g, PAL.stone2, px);
+        }
+        rr(g, x - 0.55, -th, 1.1, th - (stone ? 0.32 : 0), 0.06);
+        g.fillStyle = hgrad(g, x - 0.55, x + 0.55, tint(col, 0.28), shade(col, 0.14)); g.fill();
         g.save(); rr(g, x - 0.55, -th, 1.1, th, 0.06); g.clip();
         if (stone) brickWall(g, rng, x - 0.55, x + 0.55, -th, 0, PAL.stone, 0.32);
         else { g.strokeStyle = alpha(PAL.woodDark, 0.6); g.lineWidth = px; for (let i = -0.4; i < 0.5; i += 0.27) { g.beginPath(); g.moveTo(x + i, -th); g.lineTo(x + i, 0); g.stroke(); } }
+        eaveShadow(g, x - 0.55, -th + 0.02, 1.1, 0.32, 0.34);
         g.restore();
-        rr(g, x - 0.55, -th, 1.1, th, 0.06); outline(g, col, px, 1.3);
-        if (stone) for (let i = 0; i < 2; i++) { rr(g, x - 0.55 + i * 0.6, -th - 0.32, 0.45, 0.34, 0.04); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone, px); }
+        rr(g, x - 0.55, -th, 1.1, th - (stone ? 0.32 : 0), 0.06); outline(g, col, px, 1.3);
+        if (stone) for (let i = 0; i < 2; i++) {
+          const mx = x - 0.55 + i * 0.6;
+          poly(g, [[mx + 0.45, -th - 0.32], [mx + 0.57, -th - 0.38], [mx + 0.57, -th - 0.04], [mx + 0.45, -th + 0.02]]);
+          g.fillStyle = coolShade(PAL.stone, 0.28, 0.26); g.fill();
+          rr(g, mx, -th - 0.32, 0.45, 0.34, 0.04); g.fillStyle = tint(PAL.stone, 0.18); g.fill(); outline(g, PAL.stone, px);
+        }
         else { for (let i = -0.4; i < 0.5; i += 0.27) { g.beginPath(); g.moveTo(x + i - 0.12, -th); g.lineTo(x + i, -th - 0.35); g.lineTo(x + i + 0.12, -th); g.fillStyle = PAL.wood; g.fill(); } }
       }
-      // lintel
-      rr(g, -w / 2 + 0.6, -th * 0.78, w - 1.2, 0.45, 0.05); g.fillStyle = stone ? PAL.stone2 : PAL.wood2; g.fill(); outline(g, col, px);
+      // lintel + deep under-lintel arch shadow
+      rr(g, -w / 2 + 0.55, -th * 0.78, w - 1.1, 0.48, 0.05); g.fillStyle = vgrad(g, -th * 0.78, -th * 0.78 + 0.48, tint(stone ? PAL.stone2 : PAL.wood2, 0.18), coolShade(stone ? PAL.stone2 : PAL.wood2, 0.24, 0.22)); g.fill(); outline(g, col, px);
+      eaveShadow(g, -w / 2 + 0.6, -th * 0.78 + 0.48, w - 1.2, 0.34, 0.42);
       if (lvl >= 3) {
-        g.fillStyle = PAL.sky; g.beginPath(); g.moveTo(-0.3, -th * 0.78 + 0.45); g.lineTo(0.3, -th * 0.78 + 0.45); g.lineTo(0.3, -th * 0.78 + 1.2); g.lineTo(0, -th * 0.78 + 1.0); g.lineTo(-0.3, -th * 0.78 + 1.2); g.closePath(); g.fill();
+        g.fillStyle = PAL.sky; g.beginPath(); g.moveTo(-0.3, -th * 0.78 + 0.48); g.lineTo(0.3, -th * 0.78 + 0.48); g.lineTo(0.3, -th * 0.78 + 1.22); g.lineTo(0, -th * 0.78 + 1.02); g.lineTo(-0.3, -th * 0.78 + 1.22); g.closePath(); g.fill();
       }
-      return { doorTop: -th * 0.78 + 0.45, doorW: w - 2.1, torches: [[-(w / 2 - 0.5), -th * 0.62], [w / 2 - 0.5, -th * 0.62]] };
+      return { doorTop: -th * 0.78 + 0.48, doorW: w - 2.1, torches: [[-(w / 2 - 0.5), -th * 0.62], [w / 2 - 0.5, -th * 0.62]] };
     });
   }
-  // top view: in valley biomes the wall spans edge-to-edge; in coastal/margin biomes it meets the shore bastion
-  const zr = cam.kz / Math.max(1, cam.ks);
-  const wL = Math.min(-2.2, -7.2 * zr), wR = Math.max(2.2, (shore ? 4.45 : 7.8) * zr), wh = 1.5 + lvl * 0.15;
-  const span = Math.max(Math.abs(wL), Math.abs(wR) + 0.8) * 2 + 0.6;
-  return sprite(`gateTop:${lvl}:${shore ? 's' : 'v'}:${zr.toFixed(2)}`, span, wh + 1.8, (g, view, px) => {
+  // top view: monumental battlemented curtain wall with real thickness, buttresses, walkway parapet & ground shadow
+  const sc = Math.max(0.55, sceneryScale(46.5, 0));
+  const zr = (cam.kz / Math.max(1, cam.ks)) / sc;
+  const wL = Math.min(-2.4, -7.8 * zr), wR = Math.max(2.4, (shore ? 4.45 : 8.4) * zr), wh = 1.65 + lvl * 0.16;
+  const span = Math.max(Math.abs(wL), Math.abs(wR) + 0.8) * 2 + 0.8;
+  return sprite(`gateTop:${lvl}:${shore ? 's' : 'v'}:${zr.toFixed(2)}`, span, wh + 2.2, (g, view, px) => {
     const rng = mulberry(33 + lvl);
+    // deep grounded cast shadow skirt along the south (village-facing) base of the wall
     for (const [a, b] of [[wL, -1.55], [1.55, wR]]) {
+      const sg = g.createLinearGradient(0, -0.05, 0, 0.72);
+      sg.addColorStop(0, alpha(theme.shadeCol, 0.40));
+      sg.addColorStop(0.5, alpha(theme.shadeCol, 0.18));
+      sg.addColorStop(1, alpha(theme.shadeCol, 0));
+      g.fillStyle = sg;
+      g.fillRect(a, -0.05, b - a, 0.78);
+      // battered stone wall body (slightly recessed in shade compared to sunlit parapet walkway)
       rr(g, a, -wh, b - a, wh, 0.05);
-      g.fillStyle = vgrad(g, -wh, 0, tint(col, 0.3), shade(col, 0.15)); g.fill();
+      g.fillStyle = vgrad(g, -wh, 0, tint(col, 0.14), coolShade(col, 0.24, 0.24)); g.fill();
       g.save(); rr(g, a, -wh, b - a, wh, 0.05); g.clip();
       if (stone) brickWall(g, rng, a, b, -wh, 0, PAL.stone, 0.3);
       else { g.strokeStyle = alpha(PAL.woodDark, 0.55); g.lineWidth = px; for (let x = a; x < b; x += 0.3) { g.beginPath(); g.moveTo(x, -wh); g.lineTo(x, 0); g.stroke(); } }
+      // parapet overhang shadow down the upper wall face
+      eaveShadow(g, a, -wh + 0.02, b - a, 0.38, 0.38);
+      // battered darker base course
+      g.fillStyle = alpha(coolShade(col, 0.28, 0.26), 0.34);
+      g.fillRect(a, -0.34, b - a, 0.34);
       g.restore();
-      rr(g, a, -wh, b - a, wh, 0.05); outline(g, col, px, 1.2);
-      // walkway top
-      rr(g, a, -wh - 0.5, b - a, 0.5, 0.05); g.fillStyle = tint(col, 0.4); g.fill(); outline(g, col, px);
+      rr(g, a, -wh, b - a, wh, 0.05); outline(g, col, px, 1.25);
+      // projecting stone buttress piers along the wall face (gives unmistakable weight & rhythm!)
+      if (stone) {
+        const dir = a < 0 ? -1 : 1;
+        for (let bx = (dir < 0 ? -3.8 : 3.8); dir < 0 ? bx > a + 0.8 : bx < b - 0.8; bx += dir * 2.5) {
+          // buttress cast shadow to right
+          g.fillStyle = alpha(theme.shadeCol, 0.26);
+          g.fillRect(bx + 0.24, -wh + 0.12, 0.28, wh - 0.05);
+          // buttress pier with lit left cheek & shaded right cheek
+          rr(g, bx - 0.26, -wh + 0.05, 0.52, wh + 0.06, 0.04);
+          g.fillStyle = hgrad(g, bx - 0.26, bx + 0.26, tint(PAL.stone, 0.22), coolShade(PAL.stone2, 0.22, 0.22)); g.fill();
+          outline(g, PAL.stone2, px, 0.95);
+          // sloped cap on buttress
+          rr(g, bx - 0.28, -wh - 0.05, 0.56, 0.16, 0.03);
+          g.fillStyle = tint(PAL.stone, 0.34); g.fill();
+        }
+      }
+      // thick flagstone parapet walkway on top
+      rr(g, a, -wh - 0.62, b - a, 0.62, 0.05);
+      g.fillStyle = vgrad(g, -wh - 0.62, -wh, tint(col, 0.42), tint(col, 0.22)); g.fill();
+      outline(g, col, px);
+      // recessed inner walkway lane + outer crenellated parapet merlons
+      g.fillStyle = alpha(coolShade(col, 0.18, 0.2), 0.28);
+      g.fillRect(a + 0.08, -wh - 0.34, b - a - 0.16, 0.24);
+      if (stone) {
+        for (let mx = a + 0.22; mx < b - 0.45; mx += 0.72) {
+          rr(g, mx, -wh - 0.68, 0.42, 0.22, 0.03);
+          g.fillStyle = tint(col, 0.48); g.fill(); outline(g, col, px * 0.8);
+        }
+      }
     }
     if (shore) {
       // coastal end bastion at the shore so the wall terminates cleanly before the margin
       rr(g, wR - 0.48, -wh - 0.85, 0.96, wh + 0.85, 0.08);
-      g.fillStyle = hgrad(g, wR - 0.48, wR + 0.48, tint(col, 0.25), shade(col, 0.2)); g.fill(); outline(g, col, px, 1.2);
-      rr(g, wR - 0.54, -wh - 1.15, 1.08, 0.38, 0.07); g.fillStyle = tint(col, 0.42); g.fill(); outline(g, col, px);
+      g.fillStyle = cylGrad(g, wR - 0.48, wR + 0.48, col, 0.28, 0.26); g.fill(); outline(g, col, px, 1.2);
+      rr(g, wR - 0.54, -wh - 1.18, 1.08, 0.4, 0.07); g.fillStyle = tint(col, 0.44); g.fill(); outline(g, col, px);
     }
+    // twin flanking gatehouse towers with heavy cast shadows + 3D parapet rooftops
     for (const sgn of [-1, 1]) {
       const x = sgn * 1.55;
-      rr(g, x - 0.6, -wh - 1.2, 1.2, wh + 1.2, 0.08);
-      g.fillStyle = hgrad(g, x - 0.6, x + 0.6, tint(col, 0.3), shade(col, 0.2)); g.fill(); outline(g, col, px, 1.3);
-      rr(g, x - 0.65, -wh - 1.55, 1.3, 0.5, 0.08); g.fillStyle = tint(col, 0.45); g.fill(); outline(g, col, px);
+      g.fillStyle = alpha(theme.shadeCol, 0.30);
+      g.beginPath(); g.ellipse(x + 0.36, 0.18, 0.82, 0.34, 0, 0, TAU); g.fill();
+      rr(g, x - 0.62, -wh - 1.25, 1.24, wh + 1.25, 0.08);
+      g.fillStyle = cylGrad(g, x - 0.62, x + 0.62, col, 0.32, 0.26); g.fill(); outline(g, col, px, 1.3);
+      eaveShadow(g, x - 0.62, -wh - 1.18, 1.24, 0.32, 0.36);
+      rr(g, x - 0.68, -wh - 1.62, 1.36, 0.56, 0.08);
+      g.fillStyle = vgrad(g, -wh - 1.62, -wh - 1.06, tint(col, 0.46), tint(col, 0.24)); g.fill(); outline(g, col, px);
+      // recessed roof deck inside tower parapet
+      rr(g, x - 0.46, -wh - 1.48, 0.92, 0.30, 0.05);
+      g.fillStyle = coolShade(col, 0.14, 0.22); g.fill();
     }
-    return { doorTop: -wh + 0.1, doorW: 1.9, torches: [[-1.55, -wh - 1.0], [1.55, -wh - 1.0]] };
+    return { doorTop: -wh + 0.1, doorW: 1.9, torches: [[-1.55, -wh - 1.05], [1.55, -wh - 1.05]] };
   });
 }
 
@@ -1267,56 +1586,87 @@ export function towerSprite(type, lvl) {
   if (type === 'archer') {
     const h = (3.0 + Math.min(lvl, 5) * 0.75) * f, w = 1.7 + Math.min(lvl, 5) * 0.12;
     const stoneBase = lvl >= 2, roofCol = lvl >= 4 ? PAL.teal : lvl >= 3 ? PAL.roofBlue : PAL.roofRed;
-    return sprite(`archer:${lvl}`, w + 1.2, h + 3, (g, view, px) => {
+    return sprite(`archer:${lvl}`, w + 1.4, h + 3.1, (g, view, px) => {
       const rng = mulberry(lvl * 17);
-      groundShadow(g, w);
+      groundShadow(g, w * 1.06);
       if (stoneBase) {
-        g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, 0); g.closePath();
-        g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.stone, 0.3), shade(PAL.stone, 0.2)); g.fill();
-        g.save(); g.clip(); brickWall(g, rng, -w / 2, w / 2, -h, 0, PAL.stone, 0.32); g.restore();
-        g.beginPath(); g.moveTo(-w / 2, 0); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, 0); g.closePath(); outline(g, PAL.stone, px, 1.3);
+        // flared battered stone plinth base
+        g.beginPath(); g.moveTo(-w / 2 - 0.14, 0.04); g.lineTo(-w / 2, -0.52 * f); g.lineTo(w / 2, -0.52 * f); g.lineTo(w / 2 + 0.14, 0.04); g.quadraticCurveTo(0, 0.2, -w / 2 - 0.14, 0.04); g.closePath();
+        g.fillStyle = cylGrad(g, -w / 2 - 0.14, w / 2 + 0.14, PAL.stone2, 0.24, 0.28); g.fill(); outline(g, PAL.stone2, px);
+        // cylindrical tapered stone shaft
+        g.beginPath(); g.moveTo(-w / 2, -0.35 * f); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, -0.35 * f); g.quadraticCurveTo(0, -0.18 * f, -w / 2, -0.35 * f); g.closePath();
+        g.fillStyle = cylGrad(g, -w / 2, w / 2, PAL.stone, 0.34, 0.28); g.fill();
+        g.save(); g.clip();
+        brickWall(g, rng, -w / 2, w / 2, -h, 0, PAL.stone, 0.32);
+        g.fillStyle = cylGrad(g, -w / 2, w / 2, PAL.stone, 0.16, 0.30); g.globalAlpha = 0.44; g.fillRect(-w / 2, -h, w, h); g.globalAlpha = 1;
+        // deep overhang shadow cast by the wooden archer gallery onto the stone shaft
+        eaveShadow(g, -w / 2, -h + 0.02, w, 0.56 * f + 0.12, 0.44);
+        g.restore();
+        g.beginPath(); g.moveTo(-w / 2, -0.35 * f); g.lineTo(-w / 2 + 0.2, -h); g.lineTo(w / 2 - 0.2, -h); g.lineTo(w / 2, -0.35 * f); outline(g, PAL.stone, px, 1.3);
         windowShape(g, 0, -h * 0.45, 0.22, 0.5, PAL.stoneDark, px);
+        // corbel brackets supporting the gallery
+        g.fillStyle = PAL.woodDark;
+        for (const bx of [-w / 2 + 0.12, 0, w / 2 - 0.12]) { g.fillRect(bx - 0.06, -h - 0.04, 0.12, 0.22); }
       } else {
         g.strokeStyle = PAL.wood2; g.lineWidth = 0.16;
         g.beginPath(); g.moveTo(-w / 2 + 0.15, 0); g.lineTo(-w / 2 + 0.3, -h); g.moveTo(w / 2 - 0.15, 0); g.lineTo(w / 2 - 0.3, -h);
         g.moveTo(-w / 2 + 0.2, -h * 0.25); g.lineTo(w / 2 - 0.25, -h * 0.7); g.moveTo(w / 2 - 0.2, -h * 0.25); g.lineTo(-w / 2 + 0.25, -h * 0.7); g.stroke();
       }
-      // platform
-      rr(g, -w / 2 - 0.15, -h - 0.25, w + 0.3, 0.3, 0.05); g.fillStyle = PAL.wood; g.fill(); outline(g, PAL.wood, px);
-      rr(g, -w / 2 - 0.05, -h - 0.85, w + 0.1, 0.6, 0.05); g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.wood, 0.25), shade(PAL.wood, 0.1)); g.fill(); outline(g, PAL.wood, px);
-      // roof posts + roof
+      // overhanging wooden gallery platform + parapet with cylindrical lighting
+      rr(g, -w / 2 - 0.16, -h - 0.26, w + 0.32, 0.3, 0.05); g.fillStyle = cylGrad(g, -w / 2 - 0.16, w / 2 + 0.16, PAL.wood, 0.22, 0.28); g.fill(); outline(g, PAL.wood, px);
+      rr(g, -w / 2 - 0.06, -h - 0.86, w + 0.12, 0.62, 0.05); g.fillStyle = cylGrad(g, -w / 2, w / 2, PAL.wood, 0.28, 0.24); g.fill(); outline(g, PAL.wood, px);
+      // roof posts + volumetric pyramidal/conical roof
       g.strokeStyle = PAL.woodDark; g.lineWidth = 0.08;
       g.beginPath(); g.moveTo(-w / 2 + 0.05, -h - 0.85); g.lineTo(-w / 2 + 0.05, -h - 1.6); g.moveTo(w / 2 - 0.05, -h - 0.85); g.lineTo(w / 2 - 0.05, -h - 1.6); g.stroke();
       const rh = top ? 1.6 : 1.1;
-      const poly = [[-w / 2 - 0.35, -h - 1.55], [w / 2 + 0.35, -h - 1.55], [0, -h - 1.55 - rh]];
-      g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
-      g.fillStyle = vgrad(g, -h - 1.55 - rh, -h - 1.55, tint(roofCol, 0.2), shade(roofCol, 0.2)); g.fill();
-      shingles(g, rng, poly, roofCol, 3);
-      g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); outline(g, roofCol, px, 1.3);
+      // dark shadowed roof soffit underside
+      g.fillStyle = alpha(theme.shadeCol, 0.42);
+      g.beginPath(); g.ellipse(0, -h - 1.54, w / 2 + 0.34, 0.14, 0, 0, TAU); g.fill();
+      const rPts = [[-w / 2 - 0.35, -h - 1.55], [w / 2 + 0.35, -h - 1.55], [0, -h - 1.55 - rh]];
+      poly(g, rPts);
+      g.fillStyle = cylGrad(g, -w / 2 - 0.35, w / 2 + 0.35, roofCol, 0.30, 0.32); g.fill();
+      shingles(g, rng, rPts, roofCol, 3);
+      // subtle ridge highlight down left-center spine
+      g.strokeStyle = alpha(tint(roofCol, 0.38), 0.55); g.lineWidth = px * 1.2;
+      g.beginPath(); g.moveTo(0, -h - 1.55 - rh); g.lineTo(-w * 0.18, -h - 1.55); g.stroke();
+      poly(g, rPts); outline(g, roofCol, px, 1.3);
       if (lvl >= 4) { g.fillStyle = PAL.gold; g.beginPath(); g.arc(0, -h - 1.55 - rh - 0.12, 0.12, 0, TAU); g.fill(); }
       return { muzzle: [0, -h - 1.1], flag: [0, -h - 1.55 - rh], lights: stoneBase ? [[0, -h * 0.45 - 0.25]] : [] };
     });
   }
   // mage tower
   const h = (3.6 + Math.min(lvl, 5) * 0.85) * f, w = 1.35 + Math.min(lvl, 5) * 0.1;
-  return sprite(`mage:${lvl}`, w + 1.4, h + 3.6, (g, view, px) => {
+  return sprite(`mage:${lvl}`, w + 1.5, h + 3.6, (g, view, px) => {
     const rng = mulberry(lvl * 29 + 3);
-    groundShadow(g, w);
-    g.beginPath(); g.moveTo(-w / 2 - 0.15, 0); g.quadraticCurveTo(-w / 2 + 0.1, -h * 0.5, -w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.quadraticCurveTo(w / 2 - 0.1, -h * 0.5, w / 2 + 0.15, 0); g.closePath();
+    groundShadow(g, w * 1.08);
     const sc = mixHex(PAL.stone, PAL.lavender, 0.25);
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(sc, 0.3), shade(sc, 0.2)); g.fill();
-    g.save(); g.clip(); brickWall(g, rng, -w, w, -h, 0, sc, 0.3); g.restore();
-    g.beginPath(); g.moveTo(-w / 2 - 0.15, 0); g.quadraticCurveTo(-w / 2 + 0.1, -h * 0.5, -w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.quadraticCurveTo(w / 2 - 0.1, -h * 0.5, w / 2 + 0.15, 0); g.closePath(); outline(g, sc, px, 1.3);
+    // flared stone base plinth
+    g.beginPath(); g.moveTo(-w / 2 - 0.24, 0.04); g.lineTo(-w / 2 - 0.12, -0.45 * f); g.lineTo(w / 2 + 0.12, -0.45 * f); g.lineTo(w / 2 + 0.24, 0.04); g.quadraticCurveTo(0, 0.2, -w / 2 - 0.24, 0.04); g.closePath();
+    g.fillStyle = cylGrad(g, -w / 2 - 0.24, w / 2 + 0.24, sc, 0.22, 0.28); g.fill(); outline(g, sc, px);
+    // curved cylindrical mage shaft
+    const shaft = () => {
+      g.beginPath(); g.moveTo(-w / 2 - 0.15, -0.3 * f); g.quadraticCurveTo(-w / 2 + 0.1, -h * 0.5, -w / 2 + 0.15, -h); g.lineTo(w / 2 - 0.15, -h); g.quadraticCurveTo(w / 2 - 0.1, -h * 0.5, w / 2 + 0.15, -0.3 * f); g.quadraticCurveTo(0, -0.15 * f, -w / 2 - 0.15, -0.3 * f); g.closePath();
+    };
+    shaft(); g.fillStyle = cylGrad(g, -w / 2 - 0.15, w / 2 + 0.15, sc, 0.34, 0.28); g.fill();
+    g.save(); shaft(); g.clip();
+    brickWall(g, rng, -w, w, -h, 0, sc, 0.3);
+    g.fillStyle = cylGrad(g, -w / 2 - 0.15, w / 2 + 0.15, sc, 0.16, 0.30); g.globalAlpha = 0.44; g.fillRect(-w, -h, w * 2, h); g.globalAlpha = 1;
+    // deep overhang shadow under stone balcony ring
+    eaveShadow(g, -w, -h + 0.02, w * 2, 0.52 * f + 0.12, 0.45);
+    g.restore();
+    shaft(); outline(g, sc, px, 1.3);
     windowShape(g, 0, -h * 0.35, 0.3, 0.55, PAL.stoneDark, px);
     windowShape(g, 0, -h * 0.7, 0.3, 0.5, PAL.stoneDark, px);
-    // balcony ring
-    rr(g, -w / 2 - 0.3, -h - 0.15, w + 0.6, 0.25, 0.1); g.fillStyle = PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
-    // witch-hat roof
+    // stone balcony ring with cylindrical volume
+    rr(g, -w / 2 - 0.3, -h - 0.16, w + 0.6, 0.28, 0.1); g.fillStyle = cylGrad(g, -w / 2 - 0.3, w / 2 + 0.3, PAL.stone2, 0.28, 0.28); g.fill(); outline(g, PAL.stone2, px);
+    // witch-hat roof with curved brim soffit + sunlit left / shaded right
     const rh = top ? 2.6 : 2.4;
-    g.beginPath(); g.moveTo(-w / 2 - 0.45, -h - 0.15); g.quadraticCurveTo(-0.1, -h - rh * 0.45, 0.25, -h - rh); g.quadraticCurveTo(0.2, -h - rh * 0.45, w / 2 + 0.45, -h - 0.15); g.closePath();
-    g.fillStyle = hgrad(g, -w / 2, w / 2, tint(PAL.roofPlum, 0.25), shade(PAL.roofPlum, 0.25)); g.fill();
+    const hat = () => {
+      g.beginPath(); g.moveTo(-w / 2 - 0.45, -h - 0.15); g.quadraticCurveTo(-0.1, -h - rh * 0.45, 0.25, -h - rh); g.quadraticCurveTo(0.2, -h - rh * 0.45, w / 2 + 0.45, -h - 0.15); g.quadraticCurveTo(0, -h + 0.06, -w / 2 - 0.45, -h - 0.15); g.closePath();
+    };
+    hat(); g.fillStyle = cylGrad(g, -w / 2 - 0.45, w / 2 + 0.45, PAL.roofPlum, 0.32, 0.34); g.fill();
     shingles(g, rng, [[-w / 2 - 0.45, -h - 0.15], [w / 2 + 0.45, -h - 0.15], [0.25, -h - rh]], PAL.roofPlum, 5);
-    g.beginPath(); g.moveTo(-w / 2 - 0.45, -h - 0.15); g.quadraticCurveTo(-0.1, -h - rh * 0.45, 0.25, -h - rh); g.quadraticCurveTo(0.2, -h - rh * 0.45, w / 2 + 0.45, -h - 0.15); g.closePath(); outline(g, PAL.roofPlum, px, 1.3);
+    hat(); outline(g, PAL.roofPlum, px, 1.3);
     return { orb: [0.25, -h - rh - 0.45], lights: [[0, -h * 0.35 - 0.27], [0, -h * 0.7 - 0.25]] };
   });
 }
@@ -1366,8 +1716,12 @@ export function canopySprite(type, size, seed) {
     if (type === 'pine') {
       for (let i = 0; i < 4; i++) {
         const y = -h * (i / 4.3), tw = w * (1 - i * 0.2) / 2, th = h * 0.42;
-        g.beginPath(); g.moveTo(-tw, y); g.quadraticCurveTo(-tw * 0.3, y - th * 0.4, 0, y - th); g.quadraticCurveTo(tw * 0.3, y - th * 0.4, tw, y); g.quadraticCurveTo(0, y + 0.18, -tw, y); g.closePath();
-        g.fillStyle = hgrad(g, -tw, tw, tint(base, 0.2), shade(base, 0.3)); g.fill(); outline(g, base, px);
+        if (i > 0) {
+          g.fillStyle = alpha(theme.shadeCol, 0.26);
+          g.beginPath(); g.ellipse(tw * 0.1, y + 0.08, tw * 0.92, 0.16, 0, 0, TAU); g.fill();
+        }
+        g.beginPath(); g.moveTo(-tw, y); g.quadraticCurveTo(-tw * 0.3, y - th * 0.4, 0, y - th); g.quadraticCurveTo(tw * 0.3, y - th * 0.4, tw, y); g.quadraticCurveTo(0, y + 0.2, -tw, y); g.closePath();
+        g.fillStyle = cylGrad(g, -tw, tw, base, 0.26, 0.34); g.fill(); outline(g, base, px);
         dabs(g, rng, -tw, y - th, tw * 2, th, 6, tint(base, 0.35), 0.25, 0.14 * size);
       }
       return {};
@@ -1583,11 +1937,13 @@ export function propSprite(kind) {
       } else if (fKey === 'lotusFountain' || fKey === 'lionFountain' || fKey === 'starBasin' || fKey === 'aethelBasin' || fKey === 'clockworkFountain') {
         groundShadow(g, 1.15);
         g.beginPath(); g.ellipse(0, -0.18, 1.0, 0.32, 0, 0, TAU);
-        g.fillStyle = fKey === 'starBasin' ? PAL.lavender : fKey === 'aethelBasin' || fKey === 'clockworkFountain' ? '#f4ead8' : PAL.stone2; g.fill(); outline(g, PAL.stone2, px);
+        const stone = fKey === 'starBasin' ? PAL.lavender : fKey === 'aethelBasin' || fKey === 'clockworkFountain' ? PAL.cream : PAL.stone2;
+        g.fillStyle = hgrad(g, -0.96, 0.98, tint(stone, 0.35), shade(stone, 0.25)); g.fill();
         g.beginPath(); g.ellipse(0, -0.24, 0.82, 0.22, 0, 0, TAU);
-        g.fillStyle = fKey === 'starBasin' || fKey === 'aethelBasin' || fKey === 'clockworkFountain' ? PAL.core : PAL.water; g.fill();
+        const water = fKey === 'starBasin' || fKey === 'aethelBasin' || fKey === 'clockworkFountain' ? mixHex(PAL.core, PAL.water, 0.42) : PAL.water;
+        g.fillStyle = vgrad(g, -0.45, -0.03, shade(water, 0.23), tint(water, 0.28)); g.fill();
         const col = fKey === 'lionFountain' || fKey === 'aethelBasin' || fKey === 'clockworkFountain' ? PAL.gold : fKey === 'starBasin' ? PAL.goldDark : PAL.rose;
-        rr(g, -0.18, -1.15, 0.36, 0.9, 0.06); g.fillStyle = PAL.stone; g.fill(); outline(g, PAL.stone2, px);
+        rr(g, -0.18, -1.15, 0.36, 0.9, 0.06); g.fillStyle = hgrad(g, -0.18, 0.18, tint(stone, 0.29), shade(stone, 0.24)); g.fill();
         g.beginPath(); g.ellipse(0, -1.18, fKey === 'lotusFountain' ? 0.42 : 0.36, 0.14, 0, 0, TAU); g.fillStyle = col; g.fill(); outline(g, col, px);
         if (fKey === 'starBasin' || fKey === 'aethelBasin' || fKey === 'clockworkFountain') {
           g.strokeStyle = PAL.gold; g.lineWidth = px * 1.4;
@@ -1622,6 +1978,7 @@ export function propSprite(kind) {
       rr(g, -0.3, -0.8, 0.6, 0.8, 0.2); g.fillStyle = hgrad(g, -0.3, 0.3, tint(PAL.wood, 0.25), shade(PAL.wood, 0.2)); g.fill(); outline(g, PAL.wood, px);
       g.strokeStyle = PAL.stoneDark; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.3, -0.2); g.lineTo(0.3, -0.2); g.moveTo(-0.3, -0.6); g.lineTo(0.3, -0.6); g.stroke();
     } else if (kind === 'lamp') {
+      groundShadow(g, 0.34, 0.39);
       if (fKey === 'paperGlobe') {
         g.strokeStyle = PAL.wood2; g.lineWidth = 0.085; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.95); g.quadraticCurveTo(0.18, -2.08, 0.36, -1.92); g.stroke();
         g.beginPath(); g.arc(0.36, -1.7, 0.2, 0, TAU); g.fillStyle = PAL.cream; g.fill(); outline(g, PAL.ember, px);
@@ -1638,14 +1995,14 @@ export function propSprite(kind) {
         g.fillStyle = PAL.core; g.fill(); outline(g, PAL.teal, px);
       } else if (fKey === 'mirageLantern') {
         g.strokeStyle = PAL.goldDark; g.lineWidth = 0.095; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -2.0); g.quadraticCurveTo(0.2, -2.22, 0.42, -1.96); g.stroke();
-        g.fillStyle = '#f6c873'; g.beginPath(); g.moveTo(0.42, -2.04); g.lineTo(0.58, -1.78); g.lineTo(0.42, -1.54); g.lineTo(0.26, -1.78); g.closePath(); g.fill(); outline(g, PAL.woodDark, px);
+        g.fillStyle = vgrad(g, -2.04, -1.54, tint(PAL.gold, 0.46), shade(PAL.gold, 0.18)); g.beginPath(); g.moveTo(0.42, -2.04); g.lineTo(0.58, -1.78); g.lineTo(0.42, -1.54); g.lineTo(0.26, -1.78); g.closePath(); g.fill(); outline(g, PAL.woodDark, px);
       } else if (fKey === 'moonChandelier') {
         g.strokeStyle = PAL.goldDark; g.lineWidth = 0.09; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -2.1); g.stroke();
         g.strokeStyle = PAL.gold; g.lineWidth = 0.07; g.beginPath(); g.arc(0.22, -2.02, 0.24, Math.PI * 0.8, Math.PI * 1.9); g.stroke();
-        g.fillStyle = '#fff0b8'; g.beginPath(); g.arc(0.44, -1.92, 0.14, 0, TAU); g.fill(); outline(g, PAL.goldDark, px);
+        g.fillStyle = hgrad(g, 0.3, 0.58, tint(PAL.glassLit, 0.63), PAL.gold); g.beginPath(); g.arc(0.44, -1.92, 0.14, 0, TAU); g.fill(); outline(g, PAL.goldDark, px);
       } else {
         g.strokeStyle = PAL.woodDark; g.lineWidth = 0.09; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.9); g.lineTo(0.35, -1.9); g.stroke();
-        rr(g, 0.22, -1.85, 0.26, 0.34, 0.06); g.fillStyle = PAL.emberHot; g.fill(); outline(g, PAL.ink, px);
+        rr(g, 0.22, -1.85, 0.26, 0.34, 0.06); g.fillStyle = vgrad(g, -1.85, -1.51, tint(PAL.emberHot, 0.46), PAL.ember); g.fill(); outline(g, PAL.wood2, px);
       }
     } else if (kind === 'logs') {
       groundShadow(g, 1.0);
@@ -1673,6 +2030,109 @@ export function propSprite(kind) {
   });
 }
 
+const GAZEBO_EAVE = new Path2D('M-1.17 -.015 Q-.79 -.43 -.27 -.60 Q-.055 -.70 0 -.84 Q.28 -.63 .58 -.50 Q.98 -.29 1.19 -.015 Q0 .26 -1.17 -.015Z');
+const GAZEBO_FACET = new Path2D('M0 -.84 Q.48 -.64 .83 -.31 L1.19 -.015 Q.87 .08 .50 .093 Q.53 -.31 0 -.84Z');
+const GAZEBO_SEAM = new Path2D('M-.84 .028 Q-.61 -.49 -.11 -.68');
+const STONE_LAMP_CAP = new Path2D('M-.38 -1.17 Q-.21 -1.28 -.02 -1.47 Q.14 -1.35 .38 -1.17 Q.01 -1.05 -.38 -1.17Z');
+const OWL_SCULPTURE = new Path2D('M-.27 -.45 Q-.38 -.76 -.24 -1.02 L-.26 -1.31 L-.09 -1.22 Q0 -1.27 .10 -1.22 L.25 -1.30 L.24 -1.10 Q.39 -.81 .25 -.47 Q0 -.37 -.27 -.45Z');
+const OWL_BEAK = new Path2D('M-.053 -.96 Q0 -.993 .060 -.96 L0 -.86Z');
+const CAT_SCULPTURE = new Path2D('M-.34 -.49 Q-.43 -.59 -.35 -.81 L-.36 -1.07 L-.22 -.98 L-.11 -1.02 L-.087 -.84 Q.07 -.79 .17 -.84 Q.35 -.85 .36 -.58 Q.34 -.42 .13 -.40 L-.26 -.40Z');
+const CAT_SCULPTURE_TAIL = new Path2D('M.23 -.45 Q.50 -.43 .47 -.68 Q.46 -.80 .37 -.80');
+const SUNDIAL_FIN = new Path2D('M-.02 -.58 L.16 -.93 L.21 -.61Z');
+const HERALD_ROBE = new Path2D('M-.11 -1.27 Q.09 -1.28 .16 -1.13 Q.14 -.79 .26 -.46 Q0 -.37 -.24 -.45 Q-.19 -.77 -.21 -1.08Z');
+const PLAZA_OBELISK = new Path2D('M-.25 -.43 L-.12 -1.73 L0 -1.98 L.112 -1.76 L.215 -.46 L.027 -.37Z');
+const PLAZA_OBELISK_SIDE = new Path2D('M0 -1.98 L.112 -1.76 L.215 -.46 L.027 -.37 L.025 -1.76Z');
+const STAG_SCULPTURE = new Path2D('M-.40 -1.01 Q-.35 -1.17 -.20 -1.12 Q-.11 -1.08 -.09 -.94 L-.03 -.86 Q.29 -.92 .37 -.73 Q.43 -.60 .31 -.54 L.31 -.40 L.19 -.40 L.14 -.57 L-.11 -.57 L-.16 -.40 L-.28 -.40 L-.28 -.65 Q-.37 -.77 -.29 -.89 L-.43 -.91Z');
+const STAG_ANTLERS = new Path2D('M-.25 -1.07 Q-.33 -1.28 -.42 -1.52 M-.34 -1.30 L-.50 -1.39 M-.20 -1.10 Q-.15 -1.32 -.08 -1.55 M-.13 -1.39 L.01 -1.45');
+
+export function gardenOrnamentSprite(kind) {
+  return sprite('ornament:' + kind, 3, 2.6, (g, view, px) => {
+    const high = view === 'top';
+    const wash = (col, x0, x1, y0 = 0, y1 = 0) => {
+      const coat = g.createLinearGradient(x0, y0, x1, y1);
+      coat.addColorStop(0, tint(col, 0.38)); coat.addColorStop(0.52, col); coat.addColorStop(1, shade(col, 0.27));
+      return coat;
+    };
+    const box = (x, y, w, h, r, fill) => { rr(g, x, y, w, h, r); g.fillStyle = fill; g.fill(); };
+    const oval = (x, y, rx, ry, fill, angle = 0) => {
+      g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, angle, 0, TAU); g.fill();
+    };
+    const shape = (path, fill) => { g.fillStyle = fill; g.fill(path); };
+    if (kind === 'gazebo') {
+      const h = high ? 1.34 : 1.62;
+      groundShadow(g, 1.36, high ? 0.44 : 0.27);
+      oval(0, -0.04, 1.07, high ? 0.33 : 0.20, wash(PAL.stone2, -1.0, 1.0));
+      for (const [x, foot] of [[-0.61, -0.16], [0.52, -0.16], [-0.89, 0], [0.86, 0]]) {
+        box(x - 0.07, -h, 0.14, h + foot, 0.045, wash(foot ? PAL.woodDark : PAL.wood2, x - 0.08, x + 0.08));
+      }
+      g.save(); g.translate(0, -h); g.scale(1, high ? 1.28 : 1);
+      shape(GAZEBO_EAVE, wash(PAL.teal, -0.91, 0.93, -0.70, 0.3));
+      shape(GAZEBO_FACET, alpha(shade(PAL.teal, 0.31), 0.56));
+      g.strokeStyle = alpha(tint(PAL.teal, 0.42), 0.64); g.lineWidth = px * 0.8; g.stroke(GAZEBO_SEAM);
+      g.restore();
+    } else if (kind === 'stoneLanterns') {
+      groundShadow(g, 0.55, high ? 0.49 : 0.36);
+      box(-0.25, -0.15, 0.50, 0.16, 0.068, wash(PAL.stone2, -0.26, 0.25));
+      box(-0.13, -0.83, 0.26, 0.74, 0.06, wash(PAL.stone, -0.15, 0.16));
+      box(-0.23, -1.20, 0.46, 0.46, 0.08, wash(PAL.stone2, -0.22, 0.23));
+      box(-0.143, -1.105, 0.286, 0.27, 0.065, wash(PAL.emberHot, -0.14, 0.15, -0.82, -1.13));
+      shape(STONE_LAMP_CAP, wash(PAL.stone, -0.30, 0.35, -1.43, -1.15));
+    } else if (kind === 'teaTables') {
+      groundShadow(g, 0.74, high ? 0.49 : 0.31);
+      oval(0, -0.015, 0.29, 0.106, shade(PAL.wood2, 0.23));
+      box(-0.075, -0.67, 0.15, 0.64, 0.056, wash(PAL.wood, -0.075, 0.075));
+      oval(0, -0.54, 0.63, high ? 0.31 : 0.22, wash(PAL.wood2, -0.51, 0.51));
+      oval(0, -0.61, 0.62, high ? 0.27 : 0.18, wash(PAL.cream, -0.5, 0.5, -0.8, -0.41));
+      oval(0.24, -0.71, 0.074, 0.06, shade(PAL.teal, 0.25));
+      box(-0.005, -0.82, 0.23, 0.19, 0.066, wash(PAL.teal, 0, 0.23));
+      oval(0.11, -0.81, 0.103, 0.046, PAL.woodDark);
+    } else if (kind === 'benches') {
+      groundShadow(g, 0.85, high ? 0.38 : 0.26);
+      for (const x of [-0.54, 0.47]) box(x - 0.064, -0.77, 0.128, 0.77, 0.03, wash(PAL.woodDark, x - 0.07, x + 0.08));
+      box(-0.69, -0.83, 1.30, 0.22, 0.065, wash(PAL.wood, -0.7, 0.56, -0.84, -0.62));
+      box(-0.72, -0.43, 1.45, high ? 0.30 : 0.23, 0.072, wash(PAL.wood2, -0.7, 0.66, -0.43, -0.14));
+      for (const x of [-0.57, 0.53]) box(x - 0.065, -0.28, 0.13, 0.28, 0.033, wash(PAL.wood, x - 0.07, x + 0.07));
+      box(0.86, -0.27, 0.34, 0.27, 0.08, wash(PAL.coral, 0.86, 1.21));
+      oval(1.03, -0.27, 0.18, 0.062, PAL.woodDark);
+      oval(0.95, -0.40, 0.10, 0.14, PAL.moss, -0.42); oval(1.08, -0.405, 0.10, 0.19, PAL.sage, 0.42);
+    } else {
+      groundShadow(g, 0.77, high ? 0.39 : 0.29);
+      box(-0.49, -0.37, 0.98, 0.37, 0.09, wash(PAL.stone2, -0.48, 0.5, -0.40, 0.04));
+      oval(0, -0.35, 0.48, high ? 0.16 : 0.105, tint(PAL.stone, 0.24));
+      const stone = wash(PAL.stone, -0.36, 0.33, -1.36, -0.39);
+      if (kind === 'owlStatue') {
+        shape(OWL_SCULPTURE, stone);
+        for (const x of [-0.107, 0.107]) {
+          oval(x, -1.023, 0.092, 0.088, tint(PAL.stone2, 0.41));
+          oval(x, -1.027, 0.035, 0.039, shade(PAL.stone2, 0.34));
+        }
+        shape(OWL_BEAK, PAL.goldDark);
+      } else if (kind === 'catStatue') {
+        shape(CAT_SCULPTURE, wash(mixHex(PAL.stone, PAL.peach, 0.47), -0.34, 0.36, -1.10, -0.40));
+        g.strokeStyle = alpha(shade(PAL.stone2, 0.34), 0.64); g.lineWidth = 0.068;
+        g.stroke(CAT_SCULPTURE_TAIL);
+        oval(-0.20, -0.85, 0.035, 0.039, PAL.stoneDark);
+      } else if (kind === 'sundial') {
+        oval(0, -0.50, 0.40, high ? 0.19 : 0.12, shade(PAL.goldDark, 0.16));
+        oval(0, -0.56, 0.39, high ? 0.175 : 0.12, wash(PAL.gold, -0.39, 0.39));
+        shape(SUNDIAL_FIN, wash(PAL.goldDark, 0, 0.21));
+      } else if (kind === 'heraldStatue') {
+        oval(-0.23, -1.04, 0.29, 0.14, shade(PAL.stone, 0.21), -0.55);
+        oval(0.22, -1.04, 0.29, 0.14, stone, 0.54);
+        shape(HERALD_ROBE, stone);
+        oval(-0.025, -1.35, 0.17, 0.18, stone);
+      } else if (kind === 'obelisk') {
+        shape(PLAZA_OBELISK, wash(PAL.stone, -0.20, 0.18, -1.56, -0.43));
+        shape(PLAZA_OBELISK_SIDE, shade(PAL.stone2, 0.17));
+        oval(-0.016, -1.25, 0.085, 0.10, PAL.core);
+      } else if (kind === 'guardianStag') {
+        shape(STAG_SCULPTURE, wash(PAL.sage, -0.3, 0.35, -1.15, -0.36));
+        g.strokeStyle = shade(PAL.sage, 0.37); g.lineWidth = 0.061; g.stroke(STAG_ANTLERS);
+        oval(-0.42, -1.52, 0.061, 0.064, PAL.rose); oval(-0.08, -1.55, 0.055, 0.06, PAL.rose);
+      }
+    }
+  });
+}
 // ------------------------------------------------------------------ people (live, per frame)
 // s = px per unit. (sx, sy) = feet on the ground.
 // colours resolved once per theme (clothes may be palette keys)
@@ -1717,7 +2177,7 @@ function personCols(p) {
   const cl = pc(p.cloth), c2 = p.cloth2 ? pc(p.cloth2) : null;
   const seed = (p.seed || 0) | 0;
   p._cl = cl; p._cb = c2;
-  p._ol = alpha(shade(cl, 0.62), 0.92);
+  p._ol = alpha(shade(cl, 0.49), 0.63);
   // trousers: always a deep, warm value so legs read against the tunic and the ground
   p._leg = mixHex(shade(cl, 0.5), PAL.woodDark, 0.4);
   p._boot = mixHex(PAL.woodDark, PAL.ink, 0.35);
@@ -1726,7 +2186,7 @@ function personCols(p) {
   p._arm = shade(cl, 0.04);
   p._cuff = c2 || tint(cl, 0.45);
   p._trim = c2 || PAL.cream;
-  p._sk = alpha(shade(p.skin, 0.62), 0.85);
+  p._sk = alpha(shade(p.skin, 0.53), 0.62);
   p._skShade = alpha(shade(p.skin, 0.25), 0.55);
   p._hood = p.hood ? pc(p.hood) : shade(cl, 0.1);
   p._cheek = alpha(PAL.coral, 0.38);
@@ -1800,12 +2260,12 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
   const big = H > 14, fine = H > 22;
   ctx.save();
   ctx.translate(sx, sy);
-  // shadow, with a darker core so the feet sit on the ground
+  const overhead = (p.top ?? (cam.view === 'top' && p.role !== 'hero')) && !p.sit;
   if (!p.noShadow) {
-    ctx.fillStyle = 'rgba(70,55,79,0.2)';
-    ctx.beginPath(); ctx.ellipse(0, 0, 0.38 * H, 0.1 * H, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = 'rgba(70,55,79,0.16)';
-    ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, 0.055 * H, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(theme.shadeCol, 0.20);
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.38 * H, (overhead ? 0.155 : 0.10) * H, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(theme.shadeCol, 0.16);
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.2 * H, (overhead ? 0.09 : 0.055) * H, 0, 0, TAU); ctx.fill();
   }
   if (p.station && !p.moving && H > 9) drawStation(ctx, p, H, f);
   ctx.translate(0, -bob * H);
@@ -1834,7 +2294,7 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     drawArm((isOts ? 0.24 : 0.21) * f * H * wf, -0.78 * H, armA * 0.6 - 0.18, f);
   }
   // legs + boots (a robe hides the legs; seated pose tucks knees forward)
-  const bw = Math.max(1.6, 0.1 * H), bh = Math.max(1.2, 0.055 * H);
+  const bw = Math.max(1.35, 0.10 * H), bh = Math.max(0.85, (overhead ? 0.083 : 0.055) * H);
   if (p.sit) {
     if (shape !== 'robe') {
       ctx.strokeStyle = p._leg; ctx.lineWidth = lw;
@@ -1852,16 +2312,20 @@ export function drawPerson(ctx, sx, sy, s, p, t) {
     const step = isBack ? walk * 0.06 * H : walk * 0.12 * H;
     const lx = (isBack ? -0.11 : -0.08) * H, rx = (isBack ? 0.11 : 0.08) * H;
     if (shape !== 'robe') {
-      ctx.strokeStyle = p._leg; ctx.lineWidth = lw;
-      ctx.beginPath();
-      ctx.moveTo(lx, -0.36 * H); ctx.lineTo(lx + (isBack ? 0 : step), -0.05 * H - (isBack ? Math.max(0, walk) * 0.05 * H : 0));
-      ctx.moveTo(rx, -0.36 * H); ctx.lineTo(rx - (isBack ? 0 : step), -0.05 * H - (isBack ? Math.max(0, -walk) * 0.05 * H : 0));
-      ctx.stroke();
+      ctx.lineWidth = lw;
+      for (const [hip, stride, far] of [[lx, step, true], [rx, -step, false]]) {
+        const lift = (isBack ? Math.max(0, far ? walk : -walk) * 0.05 : 0) + (overhead && far ? 0.055 : 0);
+        ctx.strokeStyle = far ? shade(p._leg, 0.16) : p._leg;
+        ctx.beginPath();
+        ctx.moveTo(hip, -0.36 * H);
+        ctx.quadraticCurveTo(hip + stride * 0.32, -0.17 * H, hip + (isBack ? 0 : stride), -(0.05 + lift) * H);
+        ctx.stroke();
+      }
     }
     ctx.fillStyle = p._boot;
     const bxOff = isBack ? 0 : f * 0.03 * H;
     ctx.beginPath();
-    ctx.ellipse(lx + (isBack ? 0 : step) + bxOff, -0.03 * H - (isBack ? Math.max(0, walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
+    ctx.ellipse(lx + (isBack ? 0 : step) + bxOff, -(overhead ? 0.085 : 0.03) * H - (isBack ? Math.max(0, walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
     ctx.ellipse(rx - (isBack ? 0 : step) + bxOff, -0.03 * H - (isBack ? Math.max(0, -walk) * 0.04 * H : 0), bw, bh, 0, 0, TAU);
     ctx.fill();
   }
@@ -2365,8 +2829,12 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
   const fly = e.alt > 0;
   // shadow
   if (!e.noShadow) {
-    ctx.fillStyle = 'rgba(59,46,69,0.25)';
-    ctx.beginPath(); ctx.ellipse(0, 0, 0.45 * sz, 0.12 * sz, 0, 0, TAU); ctx.fill();
+    const depth = cam.view === 'top' ? 0.16 : 0.12;
+    const ground = fly ? 1 / (1 + e.alt * 0.38) : 1;
+    ctx.fillStyle = alpha(theme.shadeCol, 0.20 * ground);
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.47 * sz * ground, depth * sz * ground, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(theme.shadeCol, 0.10 * ground);
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.32 * sz * ground, depth * 0.62 * sz * ground, 0, 0, TAU); ctx.fill();
   }
   if (fly) ctx.translate(0, -e.alt * s);
   if (e.rank > 0) {
@@ -2387,15 +2855,23 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
   if (lunge > 0) { ctx.translate(lunge * 0.16 * sz, 0); ctx.rotate(lunge * 0.06); }
   if (hurt > 0) { ctx.translate(-hurt * 0.06 * sz, 0); ctx.scale(1 + hurt * 0.1, 1 - hurt * 0.12); ctx.rotate(-hurt * 0.08); }
   const flash = hurt;
-  const C = (c) => (flash > 0 ? mixHex(c, '#fff8ea', Math.min(0.85, flash)) : c);
+  const flashPaint = (c) => (flash > 0 ? mixHex(c, PAL.cream, Math.min(0.85, flash)) : c);
+  const C = (c) => flashPaint(harmonize(c));
   const ph = e.phase;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const hook = (a, w) => alpha(shade(a, 0.55), w || 0.78);
+  const hook = (a, w = 0.78) => alpha(shade(harmonize(a), 0.45), w * 0.68);
   const EL = (x, y, rx, ry, rot = 0) => { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, TAU); };
   const CI = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0.1, r), 0, TAU); };
   const PT = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x * sz, y * sz) : ctx.moveTo(x * sz, y * sz))); ctx.closePath(); };
   const glowEye = (x, y, r, col) => { ctx.fillStyle = col; CI(x, y, r); ctx.fill(); ctx.fillStyle = alpha('#ffffff', 0.85); CI(x - r * 0.25, y - r * 0.25, r * 0.38); ctx.fill(); };
-  if (MOBS[e.kind]) MOBS[e.kind](ctx, sz, e, t, C, ph);
+  const mass = (col, x, y, r) => {
+    const wash = ctx.createRadialGradient((x - r * 0.34) * sz, (y - r * 0.42) * sz, 0, x * sz, y * sz, r * sz);
+    wash.addColorStop(0, tint(col, 0.38));
+    wash.addColorStop(0.57, col);
+    wash.addColorStop(1, shade(col, 0.28));
+    return wash;
+  };
+  if (MOBS[e.kind]) MOBS[e.kind](ctx, sz, e, t, flashPaint, ph);
   else switch (e.kind) {
     case 'slime': {
       // a crowned gel: translucent body, a bright core, a sprout of leaf on top, drips where it sits
@@ -2427,9 +2903,9 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       ctx.strokeStyle = body; ctx.lineWidth = Math.max(1, 0.03 * sz); ctx.beginPath(); ctx.moveTo(-0.05 * sz, -0.6 * sz); ctx.lineTo(-0.5 * sz, (-0.85 - fl) * sz); ctx.stroke();
       ctx.strokeStyle = C(PAL.gloom2); ctx.lineWidth = Math.max(1.2, 0.1 * sz);
       ctx.beginPath(); ctx.moveTo(-0.08 * sz, -0.3 * sz); ctx.lineTo(-0.08 * sz + w, 0); ctx.moveTo(0.08 * sz, -0.3 * sz); ctx.lineTo(0.08 * sz - w, 0); ctx.stroke();
-      ctx.fillStyle = body; EL(0, -0.5 * sz, 0.22 * sz, 0.26 * sz); ctx.fill(); ctx.strokeStyle = hook(PAL.gloom); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = mass(body, 0, -0.55, 0.32); EL(0, -0.5 * sz, 0.22 * sz, 0.26 * sz); ctx.fill();
       ctx.fillStyle = C(mixHex(PAL.gloom, PAL.rose, 0.45)); EL(0.06 * sz, -0.44 * sz, 0.12 * sz, 0.16 * sz); ctx.fill();   // a pale belly
-      ctx.fillStyle = body; CI(0.04 * sz, -0.86 * sz, 0.21 * sz); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = mass(body, 0.04, -0.86, 0.24); CI(0.04 * sz, -0.86 * sz, 0.21 * sz); ctx.fill();
       ctx.fillStyle = dark; PT([[-0.14, -1.0], [-0.26, -1.28], [0.0, -1.06]]); ctx.fill(); PT([[0.16, -1.0], [0.3, -1.28], [0.08, -1.06]]); ctx.fill();   // horns
       ctx.fillStyle = body; PT([[-0.16, -0.9], [-0.3, -0.96], [-0.17, -0.8]]); ctx.fill();   // an ear
       glowEye(0.13 * sz, -0.88 * sz, Math.max(1.1, 0.045 * sz), PAL.emberHot);
@@ -2449,9 +2925,9 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       ctx.stroke();
       ctx.fillStyle = C('#3b2e45'); ctx.beginPath(); for (const [x, d] of [[-0.3, 1], [-0.15, -1], [0.18, 1], [0.32, -1]]) EL(x * sz + w * d, -0.02 * sz, 0.06 * sz, 0.035 * sz); ctx.fill();   // hooves
       ctx.strokeStyle = C('#6e555c'); ctx.lineWidth = Math.max(1, 0.04 * sz); ctx.beginPath(); ctx.moveTo(-0.48 * sz, -0.46 * sz); ctx.quadraticCurveTo(-0.62 * sz, -0.5 * sz, -0.58 * sz, -0.34 * sz); ctx.stroke();   // a curly tail
-      ctx.fillStyle = C(fur); EL(0, -0.42 * sz, 0.5 * sz, 0.26 * sz); ctx.fill(); ctx.strokeStyle = hook(fur); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = mass(C(fur), -0.08, -0.49, 0.60); EL(0, -0.42 * sz, 0.5 * sz, 0.26 * sz); ctx.fill();
       ctx.fillStyle = C(shade(fur, 0.22)); EL(-0.1 * sz, -0.32 * sz, 0.28 * sz, 0.12 * sz); ctx.fill();
-      ctx.fillStyle = C(fur); EL(0.45 * sz, -0.4 * sz, 0.2 * sz, 0.17 * sz, 0.3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = mass(C(fur), 0.45, -0.4, 0.23); EL(0.45 * sz, -0.4 * sz, 0.24 * sz, 0.18 * sz, 0.3); ctx.fill();
       ctx.fillStyle = C(PAL.moss);
       for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo((-0.4 + i * 0.17) * sz, -0.6 * sz); ctx.lineTo((-0.33 + i * 0.17) * sz, -0.86 * sz); ctx.lineTo((-0.26 + i * 0.17) * sz, -0.6 * sz); ctx.fill(); }
       ctx.fillStyle = C(shade(fur, 0.12)); PT([[0.4, -0.58], [0.44, -0.74], [0.52, -0.58]]); ctx.fill();   // an ear
@@ -2629,13 +3105,17 @@ export function drawRift(ctx, sx, sy, s, t, power, top, col = null) {
 // arch-stones around the rift (static)
 export function riftFrameSprite() {
   const top = cam.view === 'top';
-  return sprite('riftframe', 6, top ? 2.2 : 4.6, (g, view, px) => {
-    groundShadow(g, 3, 0.3);
+  return sprite('riftframe', 6.4, top ? 2.4 : 4.8, (g, view, px) => {
+    groundShadow(g, 3.2, 0.32);
     const stones = top ? [[-2.4, 0], [2.4, 0], [-1.6, -1.2], [1.6, -1.2], [0, -1.6]] : [[-2.1, 0], [2.1, 0], [-2.3, -1.6], [2.3, -1.6], [-1.6, -3.4], [1.6, -3.4], [0, -4.1]];
     stones.forEach(([x, y], i) => {
-      g.beginPath(); g.ellipse(x, y - 0.45, 0.45, 0.55, i * 0.4, 0, TAU);
-      g.fillStyle = vgrad(g, y - 1, y, mixHex(PAL.stone, PAL.lavender, 0.35), shade(PAL.stoneDark, 0.1)); g.fill(); outline(g, PAL.stoneDark, px);
-      g.fillStyle = alpha(PAL.lavender, 0.8); g.beginPath(); g.arc(x, y - 0.5, 0.08, 0, TAU); g.fill();
+      const col = mixHex(PAL.stone, PAL.lavender, 0.32);
+      g.beginPath(); g.ellipse(x, y - 0.45, 0.47, 0.57, i * 0.4, 0, TAU);
+      g.fillStyle = cylGrad(g, x - 0.47, x + 0.47, col, 0.28, 0.34); g.fill(); outline(g, PAL.stoneDark, px);
+      // sunlit upper-left facet + glowing carved rune
+      g.fillStyle = alpha(tint(col, 0.42), 0.38);
+      g.beginPath(); g.ellipse(x - 0.14, y - 0.62, 0.18, 0.26, i * 0.4, 0, TAU); g.fill();
+      g.fillStyle = alpha(PAL.lavender, 0.85); g.beginPath(); g.arc(x, y - 0.5, 0.085, 0, TAU); g.fill();
     });
     return {};
   });

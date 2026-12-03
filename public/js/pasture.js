@@ -1,7 +1,7 @@
 import { worldBox } from './focus-occlusion.js';
 // Livestock, custom field crops, farmyard props, and animal care.
-import { cam, Pc, onScreenX, topShoreZ } from './cam.js';
-import { PAL, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
+import { cam, Pc, onScreenX, topShoreZ, sceneryScale } from './cam.js';
+import { PAL, theme, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
 import { t as tr } from './i18n.js';
 import './pasture-text.js';
 
@@ -559,21 +559,48 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
   const top = cam.view === 'top';
   const safeZ = (x, z) => (top ? Math.min(z, topShoreZ(x) - 1.2) : z);
 
-  // Cozy Barn
+  // Cozy Barn (3/4 shaded return wall, gambrel roof volume, and grounded shadow)
   if (f.barn > 0) {
     const bp = W.siteAt('barn') || { x: 19.4, z: -4.8 };
     const bz = safeZ(bp.x, bp.z);
     if (onScreenX(bp.x, 5)) add(bp.x, bz, (ctx) => {
-      const p = Pc(bp.x, bz, 0), s = cam.ks;
+      const p = Pc(bp.x, bz, 0), s = cam.ks * sceneryScale(bp.x, bz);
       const w = (2.4 + f.barn * 0.25) * s, h = (top ? 1.0 : 1.55 + f.barn * 0.12) * s;
-      ctx.fillStyle = 'rgba(70,55,79,0.18)'; ell(ctx, p[0], p[1], w * 0.6, 0.25 * s);
-      ctx.fillStyle = mixHex(PAL.coral, PAL.wood, 0.25); ctx.fillRect(p[0] - w / 2, p[1] - h, w, h);
+      const rd = 0.42 * s, ry = rd * (top ? 0.5 : 0.34);
+      const wallCol = mixHex(PAL.coral, PAL.wood, 0.25);
+      const roofCol = f.barn >= 3 ? PAL.roofBlue : PAL.roofSand;
+      // directional cast shadow + contact shadow
+      ctx.fillStyle = alpha(theme.shadeCol, 0.20); ell(ctx, p[0] + w * 0.24, p[1] + 0.08 * s, w * 0.72, 0.26 * s);
+      ctx.fillStyle = alpha(theme.shadeCol, 0.28); ell(ctx, p[0], p[1], w * 0.58, 0.22 * s);
+      // 3/4 shaded right return wall
+      ctx.fillStyle = mixHex(shade(wallCol, 0.26), theme.shadeCol, 0.25);
+      ctx.beginPath(); ctx.moveTo(p[0] + w / 2, p[1]); ctx.lineTo(p[0] + w / 2 + rd, p[1] - ry); ctx.lineTo(p[0] + w / 2 + rd, p[1] - h - ry); ctx.lineTo(p[0] + w / 2, p[1] - h); ctx.closePath(); ctx.fill();
+      // front wall lit from upper-left
+      const wg = ctx.createLinearGradient(p[0] - w / 2, 0, p[0] + w / 2, 0);
+      wg.addColorStop(0, tint(wallCol, 0.22)); wg.addColorStop(1, shade(wallCol, 0.12));
+      ctx.fillStyle = wg; ctx.fillRect(p[0] - w / 2, p[1] - h, w, h);
+      // eave cast shadow onto upper wall
+      const es = ctx.createLinearGradient(0, p[1] - h, 0, p[1] - h + 0.28 * s);
+      es.addColorStop(0, alpha(theme.shadeCol, 0.34)); es.addColorStop(1, alpha(theme.shadeCol, 0));
+      ctx.fillStyle = es; ctx.fillRect(p[0] - w / 2, p[1] - h, w, 0.28 * s);
+      // barn door with X brace
       ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1.2, s * 0.08);
       ctx.strokeRect(p[0] - w * 0.24, p[1] - h * 0.72, w * 0.48, h * 0.72);
       ctx.beginPath(); ctx.moveTo(p[0] - w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] + w * 0.24, p[1]); ctx.moveTo(p[0] + w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] - w * 0.24, p[1]); ctx.stroke();
-      // gambrel roof
-      ctx.fillStyle = f.barn >= 3 ? PAL.roofBlue : PAL.roofSand;
-      ctx.beginPath(); ctx.moveTo(p[0] - w * 0.6, p[1] - h); ctx.lineTo(p[0] - w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0], p[1] - h - 0.95 * s); ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0] + w * 0.6, p[1] - h); ctx.closePath(); ctx.fill();
+      // 3D gambrel roof: shaded right roof sweep + lit front gable
+      ctx.fillStyle = mixHex(shade(roofCol, 0.30), theme.shadeCol, 0.26);
+      ctx.beginPath();
+      ctx.moveTo(p[0] + w * 0.58, p[1] - h);
+      ctx.lineTo(p[0] + w * 0.58 + rd, p[1] - h - ry);
+      ctx.lineTo(p[0] + w * 0.35 + rd, p[1] - h - 0.65 * s - ry);
+      ctx.lineTo(p[0] + rd * 0.85, p[1] - h - 0.95 * s - ry * 0.75);
+      ctx.lineTo(p[0], p[1] - h - 0.95 * s);
+      ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s);
+      ctx.closePath(); ctx.fill();
+      const rg = ctx.createLinearGradient(p[0] - w * 0.6, p[1] - h - 0.95 * s, p[0] + w * 0.6, p[1] - h);
+      rg.addColorStop(0, tint(roofCol, 0.26)); rg.addColorStop(1, shade(roofCol, 0.16));
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.moveTo(p[0] - w * 0.6, p[1] - h); ctx.lineTo(p[0] - w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0], p[1] - h - 0.95 * s); ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0] + w * 0.58, p[1] - h); ctx.closePath(); ctx.fill();
       if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], w * 0.62, PAL.cream, t);
       if (night > 0.2) light(p[0], p[1] - h * 0.75, s * 2.2, PAL.emberHot, night * 0.8);
       hit(p[0] - w * 0.55, p[1] - h - s, p[0] + w * 0.55, p[1] + 2, 'barn', 'barn', tr('lbl.barn'));

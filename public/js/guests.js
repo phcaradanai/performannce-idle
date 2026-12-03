@@ -31,10 +31,19 @@ function material(ctx, color, x, y, r) {
   wash.addColorStop(1, shade(color, 0.28));
   return wash;
 }
+// Long painted surfaces turn down and away from the same upper-left light as the round pieces.
+function panelWash(ctx, color, left, top, right, bottom) {
+  const wash = ctx.createLinearGradient(left, top, right, bottom);
+  wash.addColorStop(0, tint(color, 0.39));
+  wash.addColorStop(0.52, color);
+  wash.addColorStop(1, shade(color, 0.28));
+  return wash;
+}
 function line(ctx, pts, col, w) { ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, w); ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
 function wheel(ctx, x, y, r, rot) {
-  ctx.fillStyle = PAL.woodDark; circ(ctx, x, y, r);
-  ctx.fillStyle = PAL.stone; circ(ctx, x, y, r * 0.5);
+  ctx.fillStyle = PAL.woodDark; ell(ctx, x, y, r, r * 0.98);
+  ctx.fillStyle = tint(PAL.woodDark, 0.24); ell(ctx, x - r * 0.10, y - r * 0.09, r * 0.78, r * 0.75);
+  ctx.fillStyle = PAL.stone; circ(ctx, x, y, r * 0.48);
   ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, r * 0.18);
   ctx.beginPath(); ctx.moveTo(x + Math.cos(rot) * r * 0.45, y + Math.sin(rot) * r * 0.45); ctx.lineTo(x - Math.cos(rot) * r * 0.45, y - Math.sin(rot) * r * 0.45); ctx.stroke();
 }
@@ -81,11 +90,14 @@ function drawIceCream(ctx, x, y, s, t, v) {
   const f = v.face, X = (u) => x + f * u * s;
   const box = (u0, u1, h0, h1, r) => rr(ctx, Math.min(X(u0), X(u1)), y - h1 * s, Math.abs(X(u1) - X(u0)), (h1 - h0) * s, r * s);
   shadow(ctx, x, y, s * 1.9);
-  ctx.fillStyle = PAL.cream; box(-1.7, 1.7, 0.3, 1.95, 0.32);
-  ctx.fillStyle = PAL.rose; box(-1.7, 1.7, 0.3, 0.75, 0.2);
-  ctx.fillStyle = tint(PAL.rose, 0.4); box(1.05, 1.75, 0.3, 1.3, 0.25);              // cab nose
-  ctx.fillStyle = alpha(PAL.glass, 0.75); box(1.05, 1.55, 1.05, 1.7, 0.12);          // windscreen
-  ctx.fillStyle = alpha(PAL.glassLit, 0.9); box(-0.9, 0.55, 0.95, 1.6, 0.1);         // serving hatch
+  const paint = (color, top, bottom) => panelWash(ctx, color, x - 1.30 * s, y - top * s, x + 1.44 * s, y - bottom * s);
+  ctx.fillStyle = paint(PAL.cream, 1.95, 0.27); box(-1.7, 1.68, 0.3, 1.95, 0.32);
+  ctx.fillStyle = paint(PAL.rose, 0.92, 0.27); box(-1.7, 1.72, 0.30, 0.76, 0.20);
+  ctx.fillStyle = paint(mixHex(PAL.cream, PAL.rose, 0.66), 1.34, 0.42); box(1.09, 1.77, 0.37, 1.32, 0.24);
+  ctx.fillStyle = paint(mixHex(PAL.glass, PAL.sky, 0.44), 1.82, 1.04); box(1.03, 1.55, 1.06, 1.71, 0.105);
+  ctx.fillStyle = alpha(PAL.cream, 0.55); box(1.14, 1.27, 1.30, 1.58, 0.05);
+  ctx.fillStyle = paint(mixHex(PAL.wood2, PAL.glassLit, 0.48), 1.28, 1.61); box(-0.90, 0.55, 0.95, 1.60, 0.10);
+  ctx.fillStyle = tint(PAL.cream, 0.30); box(-0.96, 0.59, 0.88, 0.99, 0.045);
   const open = !v.moving;
   // scalloped awning over the hatch
   for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? PAL.cream : PAL.mustard; const ux = -0.95 + i * 0.26; box(ux, ux + 0.26, open ? 1.62 : 1.7, 1.86, 0.06); if (open) { ctx.beginPath(); ctx.arc(X(ux + 0.13), y - 1.62 * s, 0.13 * s, 0, Math.PI); ctx.fill(); } }
@@ -93,7 +105,7 @@ function drawIceCream(ctx, x, y, s, t, v) {
   // the cone on the roof
   const cx = X(-0.4), cy = y - 1.95 * s;
   ctx.fillStyle = PAL.wheat; ctx.beginPath(); ctx.moveTo(cx - 0.28 * s, cy - 0.55 * s); ctx.lineTo(cx + 0.28 * s, cy - 0.55 * s); ctx.lineTo(cx, cy + 0.05 * s); ctx.fill();
-  ctx.fillStyle = PAL.blossom; circ(ctx, cx, cy - 0.7 * s, 0.3 * s);
+  ctx.fillStyle = material(ctx, PAL.blossom, cx, cy - 0.7 * s, 0.34 * s); circ(ctx, cx, cy - 0.7 * s, 0.3 * s);
   ctx.fillStyle = tint(PAL.mustard, 0.3); circ(ctx, cx + 0.12 * s, cy - 0.92 * s, 0.2 * s);
   ctx.fillStyle = PAL.coral; circ(ctx, cx + 0.05 * s, cy - 1.12 * s, 0.08 * s);
   wheel(ctx, X(-1.05), y - 0.3 * s, 0.32 * s, v.x * 2); wheel(ctx, X(1.1), y - 0.3 * s, 0.32 * s, v.x * 2);
@@ -110,13 +122,21 @@ function drawTuktuk(ctx, x, y, s, t, v) {
   // passengers first (the body sits in front of their legs)
   A.drawPerson(ctx, X(-0.55), y - 0.45 * s, s * 0.8, v.st.tourist, t);
   A.drawPerson(ctx, X(0.75), y - 0.45 * s, s * 0.8, v.st.driver, t);
-  ctx.fillStyle = PAL.coral; box(-1.25, 0.35, 0.3, 1.05, 0.3);
-  ctx.fillStyle = PAL.mustard; box(0.2, 1.4, 0.3, 0.95, 0.35);
+  ctx.fillStyle = panelWash(ctx, PAL.coral, x - s, y - 1.07 * s, x + 0.8 * s, y - 0.3 * s);
+  box(-1.25, 0.38, 0.30, 1.05, 0.28);
+  ctx.fillStyle = panelWash(ctx, PAL.mustard, x - 0.5 * s, y - 0.97 * s, x + 1.18 * s, y - 0.28 * s);
+  box(0.2, 1.4, 0.3, 0.95, 0.33);
   ctx.fillStyle = tint(PAL.coral, 0.35); box(-1.2, 0.3, 0.75, 0.85, 0.05);
   // canopy posts, roof and swaying tassels
   line(ctx, [[X(-1.15), y - 1.0 * s], [X(-1.15), y - 2.05 * s]], PAL.woodDark, s * 0.08);
   line(ctx, [[X(1.2), y - 0.95 * s], [X(1.05), y - 2.05 * s]], PAL.woodDark, s * 0.08);
-  ctx.fillStyle = PAL.teal; box(-1.35, 1.3, 2.0, 2.3, 0.14);
+  ctx.fillStyle = panelWash(ctx, PAL.teal, x - s, y - 2.38 * s, x + s, y - 1.97 * s);
+  ctx.beginPath();
+  ctx.moveTo(X(-1.37), y - 2.02 * s);
+  ctx.quadraticCurveTo(X(-1.29), y - 2.36 * s, X(-0.76), y - 2.36 * s);
+  ctx.quadraticCurveTo(X(0.88), y - 2.42 * s, X(1.14), y - 2.30 * s);
+  ctx.quadraticCurveTo(X(1.34), y - 2.19 * s, X(1.33), y - 2.02 * s);
+  ctx.quadraticCurveTo(X(0), y - 1.93 * s, X(-1.37), y - 2.02 * s); ctx.fill();
   for (let i = 0; i < 9; i++) { const ux = -1.25 + i * 0.3, sw = Math.sin(t * 4 + i) * 0.05 * s * (v.moving ? 2 : 1); ctx.fillStyle = i % 2 ? PAL.gold : PAL.rose; ctx.beginPath(); ctx.moveTo(X(ux) - 0.06 * s, y - 2.0 * s); ctx.lineTo(X(ux) + 0.06 * s, y - 2.0 * s); ctx.lineTo(X(ux) + sw, y - 1.78 * s); ctx.fill(); }
   wheel(ctx, X(-0.95), y - 0.3 * s, 0.3 * s, v.x * 2.4); wheel(ctx, X(1.15), y - 0.27 * s, 0.27 * s, v.x * 2.6);
   // the camera comes up while parked; a little lens glint
@@ -150,7 +170,7 @@ function drawSaucer(ctx, x, y, s, t, v) {
   ctx.fillStyle = PAL.ink; circ(ctx, x + 0.14 * s, y - 0.46 * s, 0.04 * s); circ(ctx, x + 0.0 * s, y - 0.46 * s, 0.04 * s);
   line(ctx, [[x + 0.08 * s, y - 0.6 * s], [x + 0.14 * s, y - 0.78 * s]], PAL.sage, s * 0.04);
   ctx.fillStyle = alpha('#ffffff', 0.5); ell(ctx, x - 0.3 * s, y - 0.5 * s, 0.12 * s, 0.07 * s, -0.6);
-  ctx.fillStyle = mixHex(PAL.stone, PAL.lavender, 0.35); ell(ctx, x, y - 0.12 * s, 1.5 * s, 0.36 * s);
+  ctx.fillStyle = panelWash(ctx, mixHex(PAL.stone, PAL.lavender, 0.35), x - 0.5 * s, y - 0.50 * s, x + 0.9 * s, y + 0.23 * s); ell(ctx, x, y - 0.12 * s, 1.5 * s, 0.36 * s);
   ctx.fillStyle = shade(mixHex(PAL.stone, PAL.lavender, 0.35), 0.18); ell(ctx, x, y - 0.02 * s, 1.1 * s, 0.18 * s);
   const cols = [PAL.gold, PAL.coral, PAL.core, PAL.rose, PAL.gold];
   cols.forEach((c, i) => { const on = Math.floor(t * 4 + i) % 3 === 0; ctx.fillStyle = on ? c : alpha(c, 0.35); circ(ctx, x + (i - 2) * 0.55 * s, y - 0.1 * s, 0.09 * s); });
@@ -348,7 +368,8 @@ function drawScooter(ctx, x, y, s, t, v) {
   A.drawPerson(ctx, X(-0.1), y - 0.42 * s, s * 0.9, p, t);
   ctx.fillStyle = PAL.mustard; rr(ctx, Math.min(X(-1.0), X(-0.35)), y - 1.25 * s, 0.65 * s, 0.6 * s, 0.08 * s);
   ctx.fillStyle = tint(PAL.mustard, 0.4); ctx.fillRect(Math.min(X(-1.0), X(-0.35)), y - 1.0 * s, 0.65 * s, 0.08 * s);
-  ctx.fillStyle = PAL.teal; rr(ctx, Math.min(X(-0.75), X(0.55)), y - 0.55 * s, 1.3 * s, 0.25 * s, 0.12 * s);
+  ctx.fillStyle = panelWash(ctx, PAL.teal, x - s, y - 0.66 * s, x + s, y - 0.25 * s);
+  rr(ctx, Math.min(X(-0.75), X(0.55)), y - 0.60 * s, 1.31 * s, 0.30 * s, 0.125 * s);
   line(ctx, [[X(0.55), y - 0.45 * s], [X(0.75), y - 1.35 * s]], PAL.teal, s * 0.14);
   line(ctx, [[X(0.6), y - 1.35 * s], [X(0.95), y - 1.38 * s]], PAL.ink, s * 0.07);
   ctx.fillStyle = PAL.gold; circ(ctx, X(0.82), y - 1.1 * s, 0.08 * s);
@@ -413,13 +434,14 @@ function drawTinPupAt(ctx, x, y, s, t, f, moving, sitting) {
   y -= hop;
   ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, 0.1 * s);
   for (const [lx, ph] of [[-0.3, 0], [-0.15, 1], [0.2, 1], [0.33, 0]]) { const sw = moving ? Math.sin(t * 10 + ph * Math.PI) * 0.08 * s : 0; ctx.beginPath(); ctx.moveTo(x + f * lx * s, y - 0.32 * s); ctx.lineTo(x + f * lx * s + sw, y - (sitting && lx < 0 ? 0.12 : 0) * s); ctx.stroke(); }
-  ctx.fillStyle = tin; rr(ctx, x - 0.45 * s, y - (sitting ? 0.62 : 0.6) * s, 0.9 * s, 0.34 * s, 0.14 * s);
+  ctx.fillStyle = panelWash(ctx, tin, x - 0.45 * s, y - 0.63 * s, x + 0.45 * s, y - 0.25 * s);
+  rr(ctx, x - 0.45 * s, y - (sitting ? 0.62 : 0.6) * s, 0.9 * s, 0.34 * s, 0.14 * s);
   ctx.fillStyle = dark; for (const k of [-0.25, 0, 0.25]) circ(ctx, x + k * s, y - 0.43 * s, 0.025 * s + 0.4);
   // tail spring
   ctx.beginPath(); for (let i = 0; i < 5; i++) ctx.lineTo(x - f * (0.45 + i * 0.05) * s, y - (0.5 + i * 0.06) * s + (i % 2 ? 0.04 : -0.04) * s); ctx.stroke();
   // head with a flap ear
   const hx = x + f * 0.45 * s, hy = y - 0.78 * s;
-  ctx.fillStyle = tin; rr(ctx, hx - 0.2 * s, hy - 0.18 * s, 0.4 * s, 0.34 * s, 0.1 * s);
+  ctx.fillStyle = material(ctx, tin, hx, hy, 0.25 * s); rr(ctx, hx - 0.2 * s, hy - 0.18 * s, 0.4 * s, 0.34 * s, 0.1 * s);
   ctx.fillStyle = PAL.coral; ell(ctx, hx - f * 0.12 * s, hy - 0.05 * s, 0.07 * s, 0.16 * s, f * 0.3 + Math.sin(t * 6) * 0.15);
   ctx.fillStyle = PAL.ink; circ(ctx, hx + f * 0.07 * s, hy - 0.05 * s, 0.035 * s + 0.3); circ(ctx, hx + f * 0.22 * s, hy + 0.04 * s, 0.04 * s + 0.3);
   // the wind-up key turns

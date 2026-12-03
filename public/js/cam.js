@@ -8,6 +8,15 @@ export const ZMAX = 6.5;
 export const TOP_Z_MIN = -6.2;
 export const TOP_Z_MAX = 7.4;
 export const TOP_Z_CENTER = (TOP_Z_MIN + TOP_Z_MAX) / 2;
+const PERSP_SIDE = 0.024;
+const PERSP_TOP = 0.0052;
+
+function topProjectX(x) {
+  return (x * (1 + PERSP_TOP * LANE.max)) / (1 + PERSP_TOP * Math.max(-45, x));
+}
+function topUnprojectX(d) {
+  return d / Math.max(0.15, 1 + PERSP_TOP * (LANE.max - d));
+}
 
 export function topShoreZ(x) {
   return 4.65 + 0.22 * Math.sin(x * 0.085) + 0.12 * Math.cos(x * 0.17);
@@ -36,19 +45,19 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false, edg
     cam.k = W / 108;
     const skylineRoom = 16.7 + 3.3 * clamp((W / H - 8) / 4);
     cam.ks = Math.min(showcase ? clamp(H / 45, cam.k, cam.k * 1.38) : cam.k, H / skylineRoom);
-    // The town sits above the foreground in the image, with room to see down
-    // onto the pond and the fields between the town road and the hillside.
-    cam.depthF = H * 0.023 / cam.k;
-    cam.groundY = H * (showcase ? 0.55 : 0.54);
+    // The town sits below a wide receding mountain horizon and above the near
+    // hillside overlook, with open floor depth between front and back rows.
+    cam.depthF = H * (showcase ? 0.0265 : 0.0245) / cam.k;
+    cam.groundY = H * (showcase ? 0.565 : 0.555);
     cam.camX = 50;
   } else {
-    const head = Math.min(H * 0.25, Math.max(108, W * 0.45));
-    const foot = Math.min(H * 0.22, Math.max(W * 0.33, H * 0.117));
+    const head = Math.min(H * 0.27, Math.max(132, W * 0.48));
+    const foot = Math.min(H * 0.21, Math.max(W * 0.30, H * 0.115));
     cam.k = (H - foot - head) / LANE.max;
     cam.kz = Math.max(1, (W - 14) / (TOP_Z_MAX - TOP_Z_MIN));
-    cam.ks = Math.min(cam.kz * 0.76, cam.k * 1.85);
+    cam.ks = Math.min(cam.kz * 0.84, cam.k * 2.02);
     cam.baseY = H - foot;
-    cam.pitch = Math.min(0.18, H / (W * 5));
+    cam.pitch = Math.min(0.065, H / (W * 12));
   }
 }
 
@@ -75,7 +84,9 @@ export function foregroundY(u) {
 }
 
 export function sceneryScale(x, z) {
-  return cam.view === 'side' ? 1 / (1 + z * 0.013) : 1 / (1 + x * 0.0028);
+  return cam.view === 'side'
+    ? 1 / (1 + clamp(z, -8, 12) * PERSP_SIDE)
+    : 1 / (1 + Math.max(-45, x) * PERSP_TOP);
 }
 
 export function visibleSpan() {
@@ -101,7 +112,7 @@ export function P(x, z, y = 0) {
   } else {
     const across = (z - TOP_Z_CENTER) * cam.kz * scale;
     out[0] = cam.W / 2 + across * (cam.mirror ? -1 : 1) + cam.sx;
-    out[1] = cam.baseY - x * cam.k + across * cam.pitch - y * cam.ks * 0.8 * scale + cam.sy;
+    out[1] = cam.baseY - topProjectX(x) * cam.k + across * cam.pitch - y * cam.ks * 0.8 * scale + cam.sy;
   }
   return out;
 }
@@ -110,12 +121,13 @@ export function Pc(x, z, y = 0) { const p = P(x, z, y); return [p[0], p[1]]; }
 export function screenToWorld(sx, sy) {
   if (cam.view === 'side') {
     const depth = (cam.groundY + cam.sy - sy) / (cam.k * cam.depthF);
-    const z = depth / Math.max(0.01, 1 - depth * 0.013);
+    const z = depth / Math.max(0.01, 1 - depth * PERSP_SIDE);
     const x = cam.camX + ((sx - cam.sx - cam.W / 2) / cam.k - z * 0.12) / sceneryScale(0, z);
     return [x, z];
   }
   const across = (sx - cam.sx - cam.W / 2) * (cam.mirror ? -1 : 1);
-  const x = (cam.baseY + cam.sy - sy + across * cam.pitch) / cam.k;
+  const d = (cam.baseY + cam.sy - sy + across * cam.pitch) / cam.k;
+  const x = topUnprojectX(d);
   const z = TOP_Z_CENTER + across / (cam.kz * sceneryScale(x, 0));
   return [x, z];
 }

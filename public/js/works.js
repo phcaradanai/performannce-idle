@@ -9,7 +9,7 @@
 import { cam, P, Pc, onScreenX } from './cam.js';
 import { S, live, canAfford, pay, toast, roadZ, CORE_X, GATE_X, houseSpot } from './world.js';
 import * as A from './art.js';
-import { PAL, alpha, mixHex, clamp, lerp, TAU } from './util.js';
+import { PAL, alpha, mixHex, tint, shade, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
 import { metCount } from './guests.js';
 
@@ -290,7 +290,10 @@ function moongate(add, light, t, night) {
   const [c1, c2] = styleOf('moongate').map(col);
   add(x, z, (ctx) => {
     const k = cam.ks, R = mx(11, k * 2.1), c = Pc(x, z, 0), cx = c[0], cy = c[1] - R - mx(2, k * 0.25);
-    ctx.fillStyle = PAL.stone2; ctx.fillRect(cx - R * 1.15, c[1] - mx(2, k * 0.25), R * 2.3, mx(2, k * 0.25));
+    ctx.fillStyle = alpha(PAL.ink, 0.18); ell(ctx, cx, c[1], R * 1.20, R * 0.18);
+    const plinth = mx(2, k * 0.25);
+    ctx.fillStyle = PAL.stone2; ctx.beginPath();
+    ctx.roundRect(cx - R * 1.15, c[1] - plinth, R * 2.3, plinth, plinth * 0.28); ctx.fill();
     // the veil
     const a = 0.3 + night * 0.5;
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.82, 0, TAU); ctx.clip();
@@ -300,9 +303,12 @@ function moongate(add, light, t, night) {
     for (let i = 0; i < 7; i++) { const tw = (Math.sin(t * 2 + i * 3.3) + 1) / 2; ctx.globalAlpha = tw; ctx.fillRect(cx + Math.cos(i * 2.4) * R * 0.55, cy + Math.sin(i * 1.7) * R * 0.5, 1.5, 1.5); }
     ctx.globalAlpha = 1; ctx.restore();
     // the ring of stones
-    ctx.strokeStyle = PAL.stone; ctx.lineWidth = mx(3, k * 0.42); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = PAL.stoneDark; ctx.lineWidth = 1; ctx.beginPath();
-    for (let i = 0; i < 14; i++) { const an = (i / 14) * TAU; ctx.moveTo(cx + Math.cos(an) * R * 0.75, cy + Math.sin(an) * R * 0.75); ctx.lineTo(cx + Math.cos(an) * R * 1.08, cy + Math.sin(an) * R * 1.08); }
+    const stone = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+    stone.addColorStop(0, tint(PAL.stone, 0.46)); stone.addColorStop(0.51, PAL.stone);
+    stone.addColorStop(1, shade(PAL.stone2, 0.36));
+    ctx.strokeStyle = stone; ctx.lineWidth = mx(3, k * 0.42); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = alpha(shade(PAL.stone2, 0.32), 0.67); ctx.lineWidth = 0.8; ctx.beginPath();
+    for (let i = 0; i < 14; i++) { const an = (i / 14) * TAU; ctx.moveTo(cx + Math.cos(an) * R * 0.83, cy + Math.sin(an) * R * 0.83); ctx.lineTo(cx + Math.cos(an) * R * 1.01, cy + Math.sin(an) * R * 1.01); }
     ctx.stroke();
     ctx.fillStyle = c1; ell(ctx, cx, cy - R * 0.95, mx(2, k * 0.25), mx(2, k * 0.25));
     light(cx, cy, R * 1.45, c1, 0.22 + night * 0.42);

@@ -149,53 +149,129 @@ function gradeColor(night, dusk, cloud) {
 
 // ------------------------------------------------------------------ distant hills (side view)
 const HILLS = [
-  { par: 0.15, h: 0.95, col: 'hill1', amp: 0.55, f: 0.05, seed: 1 },
-  { par: 0.3, h: 0.7, col: 'hill2', amp: 0.4, f: 0.08, seed: 2 },
-  { par: 0.55, h: 0.42, col: 'hill3', amp: 0.3, f: 0.13, seed: 3 },
+  { par: 0.08, h: 0.94, col: 'hill1', amp: 0.42, f: 0.044, seed: 11, skyMix: 0.56, mist: 0.30 },
+  { par: 0.18, h: 0.68, col: 'hill1', amp: 0.36, f: 0.058, seed: 1,  skyMix: 0.38, mist: 0.25 },
+  { par: 0.34, h: 0.44, col: 'hill2', amp: 0.28, f: 0.088, seed: 2,  skyMix: 0.20, mist: 0.20 },
+  { par: 0.56, h: 0.24, col: 'hill3', amp: 0.19, f: 0.135, seed: 3,  skyMix: 0.07, mist: 0.13 },
 ];
 function drawHills(ctx) {
   const hy = horizonY();
   const span = cam.W;
-  const dl = 0.8;
+  const dl = 0.84;
+  const [skyTop, skyBot] = skyCols(S.day);
+  const wc = isWatercolor();
+  // Keep upper 40%+ of sky open for clouds, sun/moon, sky isles, and starry night
+  const maxLift = Math.min(cam.H * 0.25, hy * 0.56);
+  let minY = hy;
   HILLS.forEach((L, idx) => {
     const off = cam.showcase ? (cam.camX - 50) * cam.k * L.par : 0;
-    ctx.beginPath(); ctx.moveTo(-14, cam.H);
-    for (let x = -14; x <= span + 14; x += 14) {
+    const pts = [];
+    for (let x = -14; x <= span + 14; x += 10) {
       const wx = (x + off) / cam.k;
-      const n = noise1(wx * L.f, L.seed) * 0.6 + noise1(wx * L.f * 2.7, L.seed + 9) * 0.3;
-      const y = hy + 4 - (L.h + n * L.amp) * Math.min(cam.H * 0.34, hy * 0.74);
-      ctx.lineTo(x, y);
+      const n = noise1(wx * L.f, L.seed) * 0.64 + noise1(wx * L.f * 2.5, L.seed + 9) * 0.28 + noise1(wx * L.f * 4.8, L.seed + 19) * 0.08;
+      const y = hy + 5 - (L.h + n * L.amp) * maxLift;
+      pts.push([x, y]);
+      if (y < minY) minY = y;
     }
+    ctx.beginPath(); ctx.moveTo(-14, cam.H);
+    for (const [x, y] of pts) ctx.lineTo(x, y);
     ctx.lineTo(span + 14, cam.H); ctx.closePath();
-    const g = ctx.createLinearGradient(0, hy - cam.H * 0.25, 0, hy + 6);
-    let ridge = mixHex(PAL[L.col], PAL.haze, idx === 0 ? 0.22 : idx === 1 ? 0.1 : 0);
-    // painters push distance toward the sky's own hue, not grey: far ridges borrow the horizon wash
-    if (isWatercolor()) ridge = mixHex(ridge, skyCols(S.day)[1], [0.3, 0.16, 0.05][idx]);
-    g.addColorStop(0, ridge); g.addColorStop(1, mixHex(ridge, isWatercolor() ? skyCols(S.day)[1] : PAL.haze, (isWatercolor() ? 0.55 : 0.45) * dl));
+    // atmospheric perspective: distant ranges borrow cooler sky-horizon air, nearer ridges hold richer chroma
+    let ridge = mixHex(PAL[L.col], PAL.haze, idx === 0 ? 0.36 : idx === 1 ? 0.22 : idx === 2 ? 0.09 : 0);
+    ridge = mixHex(ridge, skyBot, L.skyMix * (wc ? 1.04 : 0.84));
+    if (idx === 0) ridge = mixHex(ridge, skyTop, 0.22);
+    const topY = hy - (L.h + L.amp) * maxLift;
+    const g = ctx.createLinearGradient(0, topY, 0, hy + 8);
+    g.addColorStop(0, ridge);
+    g.addColorStop(0.65, mixHex(ridge, skyBot, (wc ? 0.44 : 0.36) * dl));
+    g.addColorStop(1, mixHex(ridge, skyBot, (wc ? 0.70 : 0.58) * dl));
     ctx.fillStyle = g; ctx.fill();
-    if (isWatercolor()) {
+
+    // Smooth mountain slope chiaroscuro: group continuous right-facing lee runs into one soft gradient wash
+    ctx.save();
+    ctx.clip();
+    const shadeHue = mixHex(shade(ridge, 0.32), theme.shadeCol, 0.38);
+    const sunRim = tint(mixHex(ridge, skyBot, 0.35), 0.24);
+    const shadowAlpha = [0.09, 0.13, 0.17, 0.21][idx];
+    let i = 1;
+    while (i < pts.length) {
+      if (pts[i][1] - pts[i - 1][1] > 0.22) {
+        const start = i - 1;
+        while (i < pts.length && pts[i][1] - pts[i - 1][1] > -0.15) i++;
+        const end = i - 1;
+        if (end - start >= 2) {
+          const [sx, sy] = pts[start], [ex, ey] = pts[end];
+          const drop = Math.max(18, hy + 10 - sy);
+          const sg = ctx.createLinearGradient(sx, sy, ex + drop * 0.25, hy + 10);
+          sg.addColorStop(0, alpha(shadeHue, shadowAlpha));
+          sg.addColorStop(0.55, alpha(shadeHue, shadowAlpha * 0.55));
+          sg.addColorStop(1, alpha(shadeHue, 0));
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          for (let k = start + 1; k <= end; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+          ctx.lineTo(ex + drop * 0.38, hy + 12);
+          ctx.lineTo(sx + drop * 0.18, hy + 12);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        i++;
+      }
+    }
+    // Soft warm sunlit shoulder highlight along left-facing rising slopes
+    if (idx >= 1) {
+      ctx.strokeStyle = alpha(sunRim, [0.14, 0.22, 0.26, 0.30][idx]);
+      ctx.lineWidth = idx === 3 ? 2.4 : 1.8;
+      ctx.lineCap = 'round';
+      for (let k = 1; k < pts.length; k++) {
+        if (pts[k][1] - pts[k - 1][1] < -0.25) {
+          ctx.beginPath(); ctx.moveTo(pts[k - 1][0], pts[k - 1][1] + 0.9); ctx.lineTo(pts[k][0], pts[k][1] + 0.9); ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+
+    if (wc && idx >= 1) {
       ctx.save();
-      ctx.strokeStyle = alpha(shade(PAL[L.col], 0.35), 0.16);
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = alpha(shade(ridge, 0.3), [0.05, 0.08, 0.12, 0.15][idx]);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.stroke();
       ctx.restore();
     }
+    // soft inter-ridge valley mist veil separating each receding range
+    const mTop = hy - (L.h * 0.55) * maxLift;
+    const mg = ctx.createLinearGradient(0, mTop, 0, hy + 8);
+    mg.addColorStop(0, alpha(skyBot, 0));
+    mg.addColorStop(0.7, alpha(skyBot, L.mist * 0.72));
+    mg.addColorStop(1, alpha(skyBot, L.mist));
+    ctx.fillStyle = mg;
+    ctx.fillRect(0, mTop, span, hy + 10 - mTop);
   });
-  // Break the near ridge into copses, with openings where the hills show through.
+  // Break the near ridge into copses, with sunlit upper crowns & soft shaded foot
   const off = cam.showcase ? (cam.camX - 50) * cam.k * 0.8 : 0;
-  ctx.fillStyle = PAL.treeline;
-  ctx.beginPath(); ctx.moveTo(-10, hy + 8);
   const unit = clamp(cam.ks * 0.36, 3, 10);
-  for (let x = -unit * 2; x <= cam.W + unit * 2; x += unit) {
-    const wx = (x + off) / unit;
-    const base = hy + 2 + noise1(wx * 0.12, 4) * unit * 0.5;
-    const crown = Math.max(0, noise1(wx * 0.21, 7) + 0.35) * unit * (1.25 + Math.sin(wx * 2.4) * 0.65);
-    ctx.lineTo(x - unit * 0.5, base);
-    ctx.quadraticCurveTo(x - unit * 0.22, base - crown * 0.85, x, base - crown);
-    ctx.quadraticCurveTo(x + unit * 0.28, base - crown * 0.67, x + unit * 0.5, base);
-  }
-  ctx.lineTo(cam.W + 8, hy + 8); ctx.closePath(); ctx.fill();
+  const traceTreeline = (dy = 0) => {
+    ctx.beginPath(); ctx.moveTo(-10, hy + 8);
+    for (let x = -unit * 2; x <= cam.W + unit * 2; x += unit) {
+      const wx = (x + off) / unit;
+      const base = hy + 2 + noise1(wx * 0.12, 4) * unit * 0.5 + dy;
+      const crown = Math.max(0, noise1(wx * 0.21, 7) + 0.35) * unit * (1.25 + Math.sin(wx * 2.4) * 0.65);
+      ctx.lineTo(x - unit * 0.5, base);
+      ctx.quadraticCurveTo(x - unit * 0.22, base - crown * 0.85, x, base - crown);
+      ctx.quadraticCurveTo(x + unit * 0.28, base - crown * 0.67, x + unit * 0.5, base);
+    }
+    ctx.lineTo(cam.W + 8, hy + 8); ctx.closePath();
+  };
+  const tg = ctx.createLinearGradient(0, hy - unit * 2.2, 0, hy + 8);
+  tg.addColorStop(0, tint(mixHex(PAL.treeline, PAL.grassLight, 0.2), 0.14));
+  tg.addColorStop(0.55, PAL.treeline);
+  tg.addColorStop(1, mixHex(PAL.treeline, theme.shadeCol, 0.22));
+  traceTreeline(0); ctx.fillStyle = tg; ctx.fill();
   Rf.drawProvince(ctx, cam.W, hy, true);
+  return minY - 12;
 }
 
 // ------------------------------------------------------------------ near mountainside
@@ -225,83 +301,142 @@ function buildGroundTex() {
   const g = groundTex.getContext('2d');
   g.scale(groundTex.width / cam.W, groundTex.height / cam.H);
   const r = mulberry(7);
+  const [skyTop, skyBot] = skyCols(S.day);
   if (cam.view === 'side') {
     const hy = horizonY();
     const gr = g.createLinearGradient(0, hy, 0, cam.H);
-    gr.addColorStop(0, mixHex(PAL.groundFar, PAL.haze, 0.36));
-    gr.addColorStop(0.48, mixHex(PAL.grass, PAL.groundFar, 0.34));
-    gr.addColorStop(0.8, mixHex(PAL.grass, PAL.haze, 0.28));
+    gr.addColorStop(0, mixHex(PAL.groundFar, skyBot, 0.34));
+    gr.addColorStop(0.24, mixHex(PAL.groundFar, PAL.grass, 0.45));
+    gr.addColorStop(0.56, mixHex(PAL.grass, PAL.grassLight, 0.22));
+    gr.addColorStop(0.84, mixHex(PAL.grass, PAL.grass2, 0.36));
     gr.addColorStop(1, PAL.groundNear);
     g.fillStyle = gr; g.fillRect(0, hy, cam.W, cam.H - hy);
+    // rolling terrain light-and-shadow swells: warm sunlit village clearing, subtle shadow along the hill foot & wilds
+    const gSpan = Math.max(1, cam.H - hy);
+    const swells = [
+      [0.24, 0.36, 0.30, 0.24, tint(PAL.grassLight, 0.24), 0.22],
+      [0.08, 0.38, 0.16, 0.20, tint(PAL.wheat, 0.18), 0.14],
+      [0.58, 0.50, 0.26, 0.22, mixHex(PAL.grass2, PAL.grass3, 0.35), 0.13],
+      [0.86, 0.34, 0.24, 0.28, mixHex(PAL.grass3, theme.shadeCol, 0.26), 0.16],
+      [0.42, 0.10, 0.36, 0.12, mixHex(PAL.treeline, theme.shadeCol, 0.22), 0.14],
+    ];
+    for (const [ux, uy, rx, ry, col, a] of swells) {
+      const cx = ux * cam.W, cy = hy + uy * gSpan;
+      const rg = g.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx * cam.W, ry * gSpan));
+      rg.addColorStop(0, alpha(col, a));
+      rg.addColorStop(0.65, alpha(col, a * 0.4));
+      rg.addColorStop(1, alpha(col, 0));
+      g.save(); g.translate(cx, cy); g.scale(1, (ry * gSpan) / Math.max(1, rx * cam.W));
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, rx * cam.W, 0, TAU); g.fill(); g.restore();
+    }
     wcGroundWashes(g, r, cam.W, cam.H, hy, PAL.grass, PAL.grassLight, Math.max(14, Math.round(cam.W / 55)));
     const n = (cam.W * (cam.H - hy)) / 90;
     for (let i = 0; i < n; i++) {
       const y = hy + Math.pow(r(), 0.8) * (cam.H - hy);
       const dep = (y - hy) / (cam.H - hy);
-      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.12 + r() * 0.12);
-      g.beginPath(); g.ellipse(r() * cam.W, y, (2 + r() * 6) * (0.4 + dep), (0.8 + r()) * (0.4 + dep), 0, 0, TAU); g.fill();
+      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, (0.09 + r() * 0.12) * (0.45 + dep * 0.75));
+      g.beginPath(); g.ellipse(r() * cam.W, y, (2 + r() * 6) * (0.35 + dep * 0.85), (0.8 + r()) * (0.35 + dep * 0.85), 0, 0, TAU); g.fill();
     }
-    // grass tufts
-    g.strokeStyle = alpha(PAL.grass3, 0.5); g.lineWidth = 1;
+    // grass tufts (smaller and fainter near horizon, crisper closer to camera)
+    g.strokeStyle = alpha(PAL.grass3, 0.46); g.lineWidth = 1;
     for (let i = 0; i < cam.W / 5; i++) {
-      const x = r() * cam.W, y = hy + 8 + r() * (cam.H - hy - 8), h = 2 + r() * 4;
+      const x = r() * cam.W, y = hy + 10 + r() * (cam.H - hy - 10);
+      const dep = (y - hy) / gSpan;
+      const h = (1.6 + r() * 3.8) * (0.45 + dep * 0.85);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - 1, y - h); g.moveTo(x, y); g.lineTo(x + 1.5, y - h * 0.8); g.stroke();
     }
   } else {
-    // the bird's-eye strip is drawn as its own map: a warm village below the wall, cooler
-    // wilds above it, the land beyond the Rift at the head, and the province margin along the far side
+    // vertical dock: looking down the valley from the near castle & sunlit village, past the town wall,
+    // across the wilds and Rift, into receding pale misty foothills and luminous horizon air at the top!
     const W = cam.W, H = cam.H, head = cam.baseY - 101 * cam.k, yGate = P(GATE_X, 0, 0)[1];
-    const warm = mixHex(PAL.grass, PAL.wheat, 0.2), cool = mixHex(PAL.grass, PAL.grass3, 0.42), far = mixHex(PAL.topFar, PAL.pineDark, 0.12);   // the head of the strip: distant, so lighter, not a dark band
+    const warm = mixHex(PAL.grass, PAL.wheat, 0.22);
+    const cool = mixHex(PAL.grass, PAL.grass3, 0.32);
+    const farLand = mixHex(PAL.groundFar, skyBot, 0.46);
+    const farSky = mixHex(skyBot, skyTop, 0.32);
     const gr = g.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, far); gr.addColorStop(clamp(head / H + 0.02), cool); gr.addColorStop(clamp((yGate - 30) / H), cool);
-    gr.addColorStop(clamp((yGate + 30) / H), warm); gr.addColorStop(1, mixHex(warm, PAL.grassLight, 0.2));
+    gr.addColorStop(0, farSky);
+    gr.addColorStop(clamp((head * 0.52) / H), mixHex(farLand, skyBot, 0.55));
+    gr.addColorStop(clamp((head * 1.08) / H), mixHex(cool, farLand, 0.48));
+    gr.addColorStop(clamp((yGate - 28) / H), cool);
+    gr.addColorStop(clamp((yGate + 28) / H), warm);
+    gr.addColorStop(1, mixHex(warm, PAL.grassLight, 0.24));
     g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    for (let layer = 2; layer >= 0; layer--) {
-      g.beginPath(); g.moveTo(0, 0);
-      for (let n = 0; n <= 24; n++) {
-        const u = n / 24, q = cam.mirror ? 1 - u : u;
-        const y = head * (0.3 + layer * 0.2 + noise1(q * 4.5, layer + 51) * 0.15);
-        g.lineTo(W * u, y);
+    // receding layered foothills above the Rift: farthest ridges sit highest and PALEST, nearer ridges richer
+    const topRidges = [
+      { yFrac: 0.34, amp: 0.14, col: mixHex(PAL.hill1, skyBot, 0.62), mist: 0.36, seed: 41 },
+      { yFrac: 0.58, amp: 0.16, col: mixHex(PAL.hill2, skyBot, 0.38), mist: 0.26, seed: 51 },
+      { yFrac: 0.82, amp: 0.15, col: mixHex(PAL.hill3, PAL.haze, 0.22), mist: 0.18, seed: 61 },
+    ];
+    for (let li = 0; li < topRidges.length; li++) {
+      const L = topRidges[li];
+      const pts = [];
+      for (let n = 0; n <= 28; n++) {
+        const u = n / 28, q = cam.mirror ? 1 - u : u;
+        const crest = head * (L.yFrac + noise1(q * 4.4, L.seed) * L.amp + Math.sin(q * Math.PI) * -0.08);
+        pts.push([W * u, crest]);
       }
-      g.lineTo(W, 0); g.closePath();
-      g.fillStyle = alpha([PAL.hill1, PAL.treeline, PAL.pineDark][layer], [0.32, 0.25, 0.2][layer]); g.fill();
+      g.beginPath(); g.moveTo(0, head * 1.18);
+      for (const [x, y] of pts) g.lineTo(x, y);
+      g.lineTo(W, head * 1.18); g.closePath();
+      const rg = g.createLinearGradient(0, head * (L.yFrac - 0.18), 0, head * 1.15);
+      rg.addColorStop(0, L.col);
+      rg.addColorStop(0.65, mixHex(L.col, skyBot, 0.34));
+      rg.addColorStop(1, alpha(mixHex(L.col, cool, 0.5), 0));
+      g.fillStyle = rg; g.fill();
+      // soft sunlit ridge lip
+      g.strokeStyle = alpha(tint(L.col, 0.3), 0.28); g.lineWidth = 1.4;
+      g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+      // inter-ridge valley mist
+      const mg = g.createLinearGradient(0, head * (L.yFrac - 0.06), 0, head * (L.yFrac + 0.28));
+      mg.addColorStop(0, alpha(skyBot, 0));
+      mg.addColorStop(0.55, alpha(skyBot, L.mist));
+      mg.addColorStop(1, alpha(skyBot, 0));
+      g.fillStyle = mg; g.fillRect(0, head * (L.yFrac - 0.06), W, head * 0.34);
     }
+    // subtle sunlit village contour wash around the courtyard & plaza
+    const vgGlow = g.createRadialGradient(W * 0.48, lerp(yGate, cam.baseY, 0.52), 4, W * 0.48, lerp(yGate, cam.baseY, 0.52), W * 0.65);
+    vgGlow.addColorStop(0, alpha(tint(PAL.grassLight, 0.24), 0.22));
+    vgGlow.addColorStop(1, alpha(PAL.grassLight, 0));
+    g.fillStyle = vgGlow; g.fillRect(0, yGate, W, H - yGate);
+
     const loc = Rf.location(), farEdge = cam.mirror ? 0 : W;
-    // grass speckles & tufts live on the land side only
+    // grass speckles & tufts live on the land side only (and fade out into the misty hills above the Rift)
     const shoreAtScreenY = (sy) => {
       const margin = loc === 'coast' ? 0.55 : 0.15;
       let [wx] = screenToWorld(W / 2, sy);
-      // At the shore, cross-valley tilt shifts the corresponding world x.
       const sx = P(wx, topShoreZ(wx) - margin, 0)[0];
       [wx] = screenToWorld(sx, sy);
       return P(clamp(wx, -8, 112), topShoreZ(wx) - margin, 0)[0];
     };
-    const onLand = (sx, sy) => loc === 'vale' || (cam.mirror ? sx > shoreAtScreenY(sy) : sx < shoreAtScreenY(sy));
-    wcGroundWashes(g, r, W, H, 0, warm, cool, Math.max(18, Math.round((W * H) / 14000)), onLand);
+    const onLand = (sx, sy) => sy > head * 0.88 && (loc === 'vale' || (cam.mirror ? sx > shoreAtScreenY(sy) : sx < shoreAtScreenY(sy)));
+    wcGroundWashes(g, r, W, H, head * 0.85, warm, cool, Math.max(18, Math.round((W * H) / 14000)), onLand);
     for (let i = 0; i < (W * H) / 70; i++) {
-      const sx = r() * W, sy = r() * H;
+      const sx = r() * W, sy = head * 0.85 + r() * (H - head * 0.85);
       if (!onLand(sx, sy)) continue;
-      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, 0.1 + r() * 0.12);
-      g.beginPath(); g.ellipse(sx, sy, 2 + r() * 7, 1 + r() * 3, r() * 3, 0, TAU); g.fill();
+      const dep = clamp((sy - head * 0.85) / Math.max(1, H - head * 0.85));
+      g.fillStyle = alpha(r() < 0.5 ? PAL.grass3 : PAL.grassLight, (0.07 + r() * 0.11) * (0.35 + dep * 0.75));
+      g.beginPath(); g.ellipse(sx, sy, (1.6 + r() * 6) * (0.45 + dep * 0.7), (0.8 + r() * 2.6) * (0.45 + dep * 0.7), r() * 3, 0, TAU); g.fill();
     }
-    g.strokeStyle = alpha(PAL.grass3, 0.45); g.lineWidth = 1;
-    for (let i = 0; i < (W * H) / 400; i++) {
-      const sx = r() * W, sy = r() * H, h = 2 + r() * 3;
+    g.strokeStyle = alpha(PAL.grass3, 0.42); g.lineWidth = 1;
+    for (let i = 0; i < (W * H) / 420; i++) {
+      const sx = r() * W, sy = head * 0.92 + r() * (H - head * 0.92);
       if (!onLand(sx, sy)) continue;
+      const dep = clamp((sy - head * 0.92) / Math.max(1, H - head * 0.92));
+      const h = (1.6 + r() * 2.8) * (0.45 + dep * 0.75);
       g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx - 1, sy - h); g.moveTo(sx, sy); g.lineTo(sx + 1.5, sy - h * 0.8); g.stroke();
     }
     // organic biome band along topShoreZ(x)
     const traceBand = (dz) => {
       g.beginPath();
-      const end = Math.ceil(cam.baseY / cam.k) + 15;
-      for (let wx = -32; wx <= end; wx += 3) {
+      const end = 260;
+      for (let wx = -32; wx <= end; wx += 4) {
         const q = P(wx, topShoreZ(wx) + dz, 0);
         wx === -32 ? g.moveTo(q[0], q[1]) : g.lineTo(q[0], q[1]);
+        if (q[1] <= -4) break;
       }
-      g.lineTo(farEdge, 0); g.lineTo(farEdge, H); g.closePath();
+      g.lineTo(farEdge, -4); g.lineTo(farEdge, H); g.closePath();
     };
     if (loc === 'coast') {
-      // sandy beach bank -> damp sand -> shallow aqua -> deeper coastal sea
       traceBand(-0.7); g.fillStyle = mixHex(PAL.road, PAL.wheat, 0.28); g.fill();
       traceBand(-0.12); g.fillStyle = mixHex(PAL.road2, PAL.dirt, 0.35); g.fill();
       const s0 = P(50, topShoreZ(50), 0)[0];
@@ -337,8 +472,8 @@ function buildGroundTex() {
     } else {
       const s0 = P(50, 5.1, 0)[0];
       const vg = g.createLinearGradient(s0, 0, farEdge, 0);
-      vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.12)); vg.addColorStop(1, alpha(mixHex(PAL.forest, PAL.pineDark, 0.4), 0.22));   // the wooded far flank: a tint, not a dark band
-      g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
+      vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.10)); vg.addColorStop(1, alpha(mixHex(PAL.forest, PAL.pineDark, 0.35), 0.18));
+      g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), head * 0.8, Math.abs(farEdge - s0), H - head * 0.8);
     }
     paintValleySides(g, loc);
   }
@@ -443,11 +578,11 @@ function drawBackdrop(ctx) {
     const b = backdrop.getContext('2d');
     b.setTransform(backdrop.width / cam.W, 0, 0, backdrop.height / cam.H, 0, 0);
     b.clearRect(0, 0, cam.W, cam.H);
-    if (cam.view === 'side') drawHills(b);
+    const hillMin = cam.view === 'side' ? drawHills(b) : 0;
     b.drawImage(groundTex, 0, 0, cam.W, cam.H);
     drawRoad(b);
     bakeDecor(b, 'back');
-    backTop = cam.view === 'side' ? Math.min(layerTop('back'), horizonY() - Math.min(cam.H * 0.32, horizonY() * 0.75) * 0.95) : 0;
+    backTop = cam.view === 'side' ? Math.max(0, Math.min(layerTop('back'), hillMin)) : 0;
   }
   blitRows(ctx, backdrop, backTop);
 }
@@ -464,6 +599,13 @@ function drawRoad(ctx) {
   const pts = [], pts2 = [];
   for (let x = 3; x <= 95; x += 1.5) { pts.push([x, roadZ(x) + rw]); pts2.push([x, roadZ(x) - rw]); }
   const poly = pts.concat(pts2.reverse());
+  // soft trodden verge shadow grounding the road into the turf
+  if (rd !== 'stepping') {
+    const vPts = [], vPts2 = [];
+    for (let x = 3; x <= 95; x += 1.5) { vPts.push([x, roadZ(x) + rw * 1.24]); vPts2.push([x, roadZ(x) - rw * 1.24]); }
+    groundPoly(ctx, vPts.concat(vPts2.reverse()));
+    ctx.fillStyle = alpha(mixHex(PAL.grass3, PAL.dirt, 0.55), 0.28); ctx.fill();
+  }
   groundPoly(ctx, poly);
   const roadCol = rd === 'cobble' ? mixHex(PAL.stone, PAL.road, 0.45)
     : rd === 'brick' ? mixHex(PAL.coral, PAL.road2, 0.52)
@@ -474,10 +616,28 @@ function drawRoad(ctx) {
               : rd === 'goldDust' ? mixHex(PAL.road, '#efd6a0', 0.55)
                 : rd === 'starpath' ? mixHex('#5b648f', PAL.stone, 0.35)
                   : PAL.road;
-  ctx.fillStyle = roadCol; ctx.fill();
+  if (cam.view === 'side' && rd !== 'stepping') {
+    const rTop = P(50, rw, 0)[1], rBot = P(50, -rw, 0)[1];
+    const rg = ctx.createLinearGradient(0, rTop, 0, rBot);
+    rg.addColorStop(0, mixHex(roadCol, PAL.road2, 0.35));
+    rg.addColorStop(0.42, tint(roadCol, 0.14));
+    rg.addColorStop(0.76, roadCol);
+    rg.addColorStop(1, mixHex(roadCol, PAL.road2, 0.42));
+    ctx.fillStyle = rg;
+  } else if (cam.view === 'top' && rd !== 'stepping') {
+    const y0 = P(3, roadZ(3), 0)[1], y1 = P(95, roadZ(95), 0)[1];
+    const rg = ctx.createLinearGradient(0, y0, 0, y1);
+    rg.addColorStop(0, tint(roadCol, 0.12));
+    rg.addColorStop(0.55, roadCol);
+    rg.addColorStop(1, mixHex(roadCol, PAL.haze, 0.32));
+    ctx.fillStyle = rg;
+  } else {
+    ctx.fillStyle = roadCol;
+  }
+  ctx.fill();
   // seen from above, the road keeps a crisp darker edge so it never melts into pale ground
-  if (cam.view === 'top') { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.38); ctx.lineWidth = 1.8; }
-  else { ctx.strokeStyle = mixHex(PAL.road2, PAL.ink, 0.2); ctx.lineWidth = Math.max(1.2, cam.ks * 0.1); }
+  if (cam.view === 'top') { ctx.strokeStyle = alpha(mixHex(PAL.road2, theme.shadeCol, 0.35), 0.55); ctx.lineWidth = 1.4; }
+  else { ctx.strokeStyle = alpha(mixHex(PAL.road2, theme.shadeCol, 0.26), 0.45); ctx.lineWidth = Math.max(1.1, cam.ks * 0.08); }
   if (rd !== 'stepping') ctx.stroke();
   cobbleRoad(ctx, () => groundPoly(ctx, poly));
   if (rd === 'cobble' || rd === 'brick') {
@@ -638,20 +798,35 @@ function drawPastureGround(ctx) {
   const safeRailZ = top ? Math.min(zBack, topShoreZ(21) - 1.35) : zBack;
   const posts = [15.4, 18.3, 21.2, 24.1, 27.0];
   const s = cam.ks;
-  ctx.strokeStyle = alpha(PAL.wood2, 0.72);
-  ctx.lineWidth = Math.max(1.2, s * 0.08);
-  for (const ry of [0.22, 0.44]) {
+  ctx.strokeStyle = alpha(PAL.wood2, top ? 0.52 : 0.72);
+  ctx.lineWidth = Math.max(1.1, s * (top ? 0.065 : 0.08));
+  if (top) {
+    // In vertical view x runs vertically, so draw a single crisp horizontal-offset rail line + small ground posts
     ctx.beginPath();
     posts.forEach((px, i) => {
       const q = P(px, safeRailZ, 0);
-      i ? ctx.lineTo(q[0], q[1] - ry * s) : ctx.moveTo(q[0], q[1] - ry * s);
+      i ? ctx.lineTo(q[0], q[1] - 0.16 * s) : ctx.moveTo(q[0], q[1] - 0.16 * s);
     });
     ctx.stroke();
-  }
-  for (const px of posts) {
-    const q = P(px, safeRailZ, 0);
-    ctx.fillStyle = PAL.woodDark;
-    ctx.fillRect(q[0] - Math.max(1, s * 0.05), q[1] - 0.54 * s, Math.max(2, s * 0.1), 0.54 * s);
+    for (const px of posts) {
+      const q = P(px, safeRailZ, 0);
+      ctx.fillStyle = PAL.woodDark;
+      ctx.beginPath(); ctx.arc(q[0], q[1] - 0.16 * s, Math.max(1.3, s * 0.075), 0, TAU); ctx.fill();
+    }
+  } else {
+    for (const ry of [0.22, 0.44]) {
+      ctx.beginPath();
+      posts.forEach((px, i) => {
+        const q = P(px, safeRailZ, 0);
+        i ? ctx.lineTo(q[0], q[1] - ry * s) : ctx.moveTo(q[0], q[1] - ry * s);
+      });
+      ctx.stroke();
+    }
+    for (const px of posts) {
+      const q = P(px, safeRailZ, 0);
+      ctx.fillStyle = PAL.woodDark;
+      ctx.fillRect(q[0] - Math.max(1, s * 0.05), q[1] - 0.54 * s, Math.max(2, s * 0.1), 0.54 * s);
+    }
   }
   ctx.restore();
 }
@@ -681,14 +856,26 @@ function drawPond(ctx, t, night = 0) {
     ctx.stroke();
   }
   ctx.save(); ctx.clip();
-  const depth = cam.view === 'top' ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF;
+  const pSc = sceneryScale(POND.x, POND.z);
+  const depth = (cam.view === 'top' ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF) * pSc * 1.12;
   const reflection = ctx.createLinearGradient(c[0], c[1] - depth, c[0], c[1] + depth);
   reflection.addColorStop(0, alpha(PAL.forest, 0.41));
   reflection.addColorStop(0.44, alpha(PAL.forest, 0));
   reflection.addColorStop(1, alpha(skyCols(S.day)[0], 0.38));
-  const width = cam.view === 'top' ? POND.rz * cam.kz : POND.rx * cam.k;
+  const width = (cam.view === 'top' ? POND.rz * cam.kz : POND.rx * cam.k) * pSc * 1.12;
   ctx.fillStyle = reflection;
-  ctx.fillRect(c[0] - width - 2, c[1] - depth - 2, width * 2 + 4, depth * 2 + 4);
+  ctx.fillRect(c[0] - width - 6, c[1] - depth - 6, width * 2 + 12, depth * 2 + 12);
+  // sunken bank undercut shadow along the upper-left rim + sunlit water lip on lower-right
+  ctx.strokeStyle = alpha(theme.shadeCol, 0.34);
+  ctx.lineWidth = Math.max(2.2, cam.ks * pSc * 0.22);
+  ctx.beginPath();
+  ctx.ellipse(c[0] + width * 0.04, c[1] + depth * 0.12, width * 0.92, depth * 0.92, 0, Math.PI * 0.92, Math.PI * 1.92);
+  ctx.stroke();
+  ctx.strokeStyle = alpha(PAL.cream, 0.30);
+  ctx.lineWidth = Math.max(1, cam.ks * pSc * 0.08);
+  ctx.beginPath();
+  ctx.ellipse(c[0] - width * 0.02, c[1] - depth * 0.05, width * 0.9, depth * 0.9, 0, Math.PI * 0.08, Math.PI * 0.88);
+  ctx.stroke();
   // drifting shimmer
   ctx.strokeStyle = 'rgba(255,250,240,0.45)'; ctx.lineWidth = 1;
   for (let i = 0; i < 9; i++) {
@@ -783,6 +970,35 @@ function treeLimits(o) {
 function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kind, ref, label }); }
 
 function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
+// Directional palette-tinted cast shadow on the ground plane, driven by the warm upper-left sun.
+// Lengthens gently at golden hour, softens under cloud and night, and stays crisp without harsh black.
+function castShadow(ctx, sx, sy, wU, hU, sc = 1, night = 0) {
+  const vis = (1 - night * 0.72) * (1 - S.weather.cloud * 0.52);
+  if (vis < 0.08) return;
+  const k = cam.ks * sc;
+  const top = cam.view === 'top';
+  const golden = Math.max(0, 1 - Math.abs(S.day - 0.78) / 0.1) + Math.max(0, 1 - Math.abs(S.day - 0.26) / 0.09);
+  const reach = hU * k * (top ? 0.44 : 0.42) * (1 + golden * 0.36);
+  const dx = reach * (top ? 0.92 : 1.0);
+  const dy = reach * (top ? 0.48 : clamp(cam.depthF * 1.15, 0.22, 0.42));
+  const halfW = wU * k * 0.46;
+  const baseD = wU * k * (top ? 0.22 : 0.14);
+  const gr = ctx.createLinearGradient(sx, sy, sx + dx + halfW * 0.45, sy + dy);
+  gr.addColorStop(0, alpha(theme.shadeCol, 0.26 * vis));
+  gr.addColorStop(0.55, alpha(theme.shadeCol, 0.13 * vis));
+  gr.addColorStop(1, alpha(theme.shadeCol, 0));
+  ctx.save();
+  ctx.fillStyle = gr;
+  ctx.beginPath();
+  ctx.moveTo(sx - halfW * 0.7, sy + baseD * 0.2);
+  ctx.lineTo(sx + halfW * 0.82, sy - baseD * 0.45);
+  ctx.quadraticCurveTo(sx + dx + halfW * 0.92, sy + dy * 0.55, sx + dx + halfW * 0.38, sy + dy + baseD * 0.35);
+  ctx.lineTo(sx + dx * 0.55 - halfW * 0.35, sy + dy + baseD * 0.65);
+  ctx.quadraticCurveTo(sx - halfW * 0.55, sy + baseD * 0.6, sx - halfW * 0.7, sy + baseD * 0.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 function isHover(ref) { return hover.item && hover.item.ref === ref; }
 function hoverRing(ctx, sx, sy, r, col = PAL.gold, t = 0) {
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
@@ -836,6 +1052,7 @@ function treeItem(o, t) {
     const tt = mapTreeType(o.type);
     const tk = A.trunkSprite(tt, o.size, o.seed);
     const cn = A.canopySprite(tt, o.size, o.seed);
+    castShadow(ctx, p[0], p[1], 1.7 * o.size, 3.2 * o.size, sc, 1 - daylight());
     A.blit(ctx, tk, p[0], p[1], sc);
     const sway = Math.sin(atm.t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
     ctx.save();
@@ -935,15 +1152,9 @@ function collectCosmetics({ add, light }, t, night) {
     const dx = 22.8, dz = safeZ(22.8, -1.35);
     if (onScreenX(dx, 4)) add(dx, dz, (ctx) => {
       const c = Pc(dx, dz, 0), s = cam.ks;
-      if (dc === 'benches') {
-        ctx.fillStyle = PAL.wood; ctx.fillRect(c[0] - 0.7 * s, c[1] - 0.42 * s, 1.1 * s, 0.12 * s);
-        ctx.fillRect(c[0] - 0.6 * s, c[1] - 0.3 * s, 0.12 * s, 0.3 * s); ctx.fillRect(c[0] + 0.18 * s, c[1] - 0.3 * s, 0.12 * s, 0.3 * s);
-        ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.roundRect(c[0] + 0.65 * s, c[1] - 0.8 * s, 0.34 * s, 0.4 * s, 0.1 * s); ctx.fill();
-        ctx.fillStyle = PAL.woodDark; ctx.fillRect(c[0] + 0.78 * s, c[1] - 0.4 * s, 0.08 * s, 0.4 * s);
-      } else if (dc === 'teaTables') {
-        ctx.fillStyle = PAL.wood2; ctx.fillRect(c[0] - 0.07 * s, c[1] - 0.55 * s, 0.14 * s, 0.55 * s);
-        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.56 * s, 0.6 * s, 0.22 * s, 0, 0, TAU); ctx.fill();
-        ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.arc(c[0] + 0.1 * s, c[1] - 0.7 * s, 0.13 * s, 0, TAU); ctx.fill();
+      if (dc === 'benches' || dc === 'teaTables' || dc === 'stoneLanterns' || dc === 'gazebo') {
+        A.blit(ctx, A.gardenOrnamentSprite(dc), c[0], c[1]);
+        if (dc === 'stoneLanterns') light(c[0], c[1] - s, s * 2.1, PAL.emberHot, 0.4 + night * 0.55);
       } else if (dc === 'bunting') {
         for (const [xA, xB] of [[18, 28], [32, 41]]) {
           const pA = Pc(xA, -1.6, 2.2), pB = Pc(xB, -1.6, 2.2);
@@ -963,15 +1174,6 @@ function collectCosmetics({ add, light }, t, night) {
           ctx.fillStyle = i % 2 ? PAL.gold : PAL.sage;
           ctx.fillRect(c[0] - 0.1 * s + i * 0.22 * s + sw, c[1] - 1.45 * s, 0.09 * s, (0.45 + (i % 2) * 0.18) * s);
         }
-      } else if (dc === 'stoneLanterns') {
-        ctx.fillStyle = PAL.stone2; ctx.fillRect(c[0] - 0.14 * s, c[1] - 0.85 * s, 0.28 * s, 0.85 * s);
-        ctx.fillStyle = PAL.emberHot; ctx.fillRect(c[0] - 0.16 * s, c[1] - 1.15 * s, 0.32 * s, 0.3 * s);
-        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(c[0] - 0.38 * s, c[1] - 1.15 * s); ctx.lineTo(c[0], c[1] - 1.45 * s); ctx.lineTo(c[0] + 0.38 * s, c[1] - 1.15 * s); ctx.closePath(); ctx.fill();
-        light(c[0], c[1] - s, s * 2.1, PAL.emberHot, 0.4 + night * 0.55);
-      } else if (dc === 'gazebo') {
-        ctx.strokeStyle = PAL.wood; ctx.lineWidth = Math.max(1.6, s * 0.12);
-        ctx.beginPath(); ctx.moveTo(c[0] - 0.9 * s, c[1]); ctx.lineTo(c[0] - 0.9 * s, c[1] - 1.5 * s); ctx.moveTo(c[0] + 0.9 * s, c[1]); ctx.lineTo(c[0] + 0.9 * s, c[1] - 1.5 * s); ctx.stroke();
-        ctx.fillStyle = PAL.teal; ctx.beginPath(); ctx.moveTo(c[0] - 1.15 * s, c[1] - 1.5 * s); ctx.quadraticCurveTo(c[0], c[1] - 2.4 * s, c[0] + 1.15 * s, c[1] - 1.5 * s); ctx.closePath(); ctx.fill();
       }
     }, 0, solid('decor:' + dc, dx, dz, 1.9, 3, dc === 'gazebo' ? 'local' : 'whole'));
   }
@@ -982,31 +1184,8 @@ function collectCosmetics({ add, light }, t, night) {
     const sx = 8.4, sz = safeZ(8.4, 2.2);
     if (onScreenX(sx, 3)) add(sx, sz, (ctx) => {
       const c = Pc(sx, sz, 0), s = cam.ks;
-      ctx.fillStyle = PAL.stone2; ctx.beginPath(); ctx.roundRect(c[0] - 0.48 * s, c[1] - 0.45 * s, 0.96 * s, 0.45 * s, 0.08 * s); ctx.fill();
-      if (st === 'owlStatue') {
-        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.85 * s, 0.28 * s, 0.4 * s, 0, 0, TAU); ctx.fill();
-        ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(c[0] - 0.1 * s, c[1] - 1.0 * s, 0.05 * s, 0, TAU); ctx.arc(c[0] + 0.1 * s, c[1] - 1.0 * s, 0.05 * s, 0, TAU); ctx.fill();
-      } else if (st === 'catStatue') {
-        ctx.fillStyle = PAL.peach || PAL.stone; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.62 * s, 0.34 * s, 0.18 * s, 0, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(c[0] - 0.22 * s, c[1] - 0.72 * s, 0.14 * s, 0, TAU); ctx.fill();
-      } else if (st === 'sundial') {
-        ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.55 * s, 0.4 * s, 0.14 * s, 0, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(c[0], c[1] - 0.55 * s); ctx.lineTo(c[0] + 0.22 * s, c[1] - 0.95 * s); ctx.lineTo(c[0] + 0.18 * s, c[1] - 0.55 * s); ctx.closePath(); ctx.fill();
-      } else if (st === 'heraldStatue') {
-        ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(c[0] - 0.22 * s, c[1] - 1.05 * s, 0.26 * s, 0.12 * s, -0.5, 0, TAU); ctx.ellipse(c[0] + 0.22 * s, c[1] - 1.05 * s, 0.26 * s, 0.12 * s, 0.5, 0, TAU); ctx.fill();
-        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.roundRect(c[0] - 0.16 * s, c[1] - 1.25 * s, 0.32 * s, 0.8 * s, 0.12 * s); ctx.fill();
-        ctx.beginPath(); ctx.arc(c[0], c[1] - 1.38 * s, 0.15 * s, 0, TAU); ctx.fill();
-      } else if (st === 'obelisk') {
-        ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.moveTo(c[0] - 0.22 * s, c[1] - 0.45 * s); ctx.lineTo(c[0] - 0.09 * s, c[1] - 1.75 * s); ctx.lineTo(c[0], c[1] - 1.98 * s); ctx.lineTo(c[0] + 0.09 * s, c[1] - 1.75 * s); ctx.lineTo(c[0] + 0.22 * s, c[1] - 0.45 * s); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = PAL.core; ctx.beginPath(); ctx.arc(c[0], c[1] - 1.25 * s, 0.09 * s, 0, TAU); ctx.fill();
-        light(c[0], c[1] - 1.25 * s, s * 1.8, PAL.core, 0.35 + night * 0.55);
-      } else if (st === 'guardianStag') {
-        ctx.fillStyle = PAL.sage; ctx.beginPath(); ctx.ellipse(c[0], c[1] - 0.72 * s, 0.36 * s, 0.24 * s, 0, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(c[0] - 0.2 * s, c[1] - 0.98 * s, 0.16 * s, 0, TAU); ctx.fill();
-        ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.2, 0.06 * s);
-        ctx.beginPath(); ctx.moveTo(c[0] - 0.2 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.36 * s, c[1] - 1.48 * s); ctx.moveTo(c[0] - 0.18 * s, c[1] - 1.12 * s); ctx.lineTo(c[0] - 0.04 * s, c[1] - 1.48 * s); ctx.stroke();
-        ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(c[0] - 0.36 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.arc(c[0] - 0.04 * s, c[1] - 1.48 * s, 0.07 * s, 0, TAU); ctx.fill();
-      }
+      A.blit(ctx, A.gardenOrnamentSprite(st), c[0], c[1]);
+      if (st === 'obelisk') light(c[0], c[1] - 1.25 * s, s * 1.8, PAL.core, 0.35 + night * 0.55);
     }, 0, solid('statue:' + st, sx, sz, 1.1, 2.45, 'whole'));
   }
 }
@@ -1050,7 +1229,9 @@ function projectItems(t, night) {
       }
       const s = A.projectSprite(pj.k, lvl), m = s.meta;
       const topScale = cam.view === 'top' && pj.k === 'gardens' ? 0.55 : 1;
-      const scale = clamp((p[1] - 5) / s.ay, 0.48, 1) * topScale, k = cam.ks * scale;
+      const pSc = sceneryScale(x, z);
+      const scale = clamp((p[1] - 5) / s.ay, 0.48, 1) * topScale * pSc, k = cam.ks * scale;
+      if (pj.k !== 'gardens' && pj.k !== 'fountain') castShadow(ctx, p[0], p[1], s.w / cam.ks * 0.55, s.h / cam.ks * 0.65, scale, night);
       A.blit(ctx, s, p[0], p[1], scale);
       spriteHit(s, p[0], p[1], 'project', pj.k, label, scale);
       if (isHover(pj.k)) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
@@ -1131,24 +1312,27 @@ function collect(t) {
     if (!onScreenX(at.x)) continue;
     add(at.x, at.z, (ctx) => {
       const p = P(o.x, o.z, 0);
-      if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1]);
-      else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1]);
-      else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1]);
+      const sc = sceneryScale(at.x, at.z);
+      if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1], sc);
+      else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1], sc);
+      else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1], sc);
       else if (o.kind === 'lamp') {
         const s = A.propSprite('lamp');
-        A.blit(ctx, s, p[0], p[1]);
+        A.blit(ctx, s, p[0], p[1], sc);
         const idx = [9.5, 17.5, 26, 34, 42.5, 49].indexOf(o.x);
         const lit = idx < live.lampsLit || (isNight() && S.day < 0.21);
-        if (lit) light(p[0] + cam.ks * 0.35, p[1] - cam.ks * 1.7, cam.ks * 1.9, PAL.emberHot, 0.55 * Math.max(night, 0.2), 0.82);
+        const k = cam.ks * sc;
+        if (lit) light(p[0] + k * 0.35, p[1] - k * 1.7, k * 1.9, PAL.emberHot, 0.55 * Math.max(night, 0.2), 0.82);
       } else if (o.kind === 'prop') {
         const s = A.propSprite(o.p);
         const pos = o.p === 'stones' ? siteAt('stonepile') : o.p === 'well' ? siteAt('well') : o;
         const q = Pc(pos.x, pos.z, 0);
-        A.blit(ctx, s, q[0], q[1]);
-        if (o.p === 'well' && isHover('well')) hoverRing(ctx, q[0], q[1], cam.ks * 1.1, PAL.cream, t);
-        if (o.p === 'logs') spriteHit(s, q[0], q[1], 'lumber', 'lumber', tr('lbl.logs'));
-        if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'stones', tr('lbl.stones'));
-        if (o.p === 'hay' || o.p === 'well') spriteHit(s, q[0], q[1], o.p === 'hay' ? 'farm' : 'info', o.p, tr(o.p === 'hay' ? 'lbl.hay' : 'lbl.well'));
+        const psc = sceneryScale(pos.x, pos.z);
+        A.blit(ctx, s, q[0], q[1], psc);
+        if (o.p === 'well' && isHover('well')) hoverRing(ctx, q[0], q[1], cam.ks * psc * 1.1, PAL.cream, t);
+        if (o.p === 'logs') spriteHit(s, q[0], q[1], 'lumber', 'lumber', tr('lbl.logs'), psc);
+        if (o.p === 'stones') spriteHit(s, q[0], q[1], 'quarry', 'stones', tr('lbl.stones'), psc);
+        if (o.p === 'hay' || o.p === 'well') spriteHit(s, q[0], q[1], o.p === 'hay' ? 'farm' : 'info', o.p, tr(o.p === 'hay' ? 'lbl.hay' : 'lbl.well'), psc);
       }
     }, 0, solid(o, at.x, at.z, 2.8, 3.1, 'whole', o.p === 'well' ? 'plaza' : null));
   }
@@ -1157,7 +1341,9 @@ function collect(t) {
   add(CORE_X, cz, (ctx) => {
     const p = Pc(CORE_X, cz, 0);
     const s = A.castleSprite(1 + projLvl('keep'));
-    const scale = clamp((p[1] - 5) / s.ay, 0.48, 1), k = cam.ks * scale;
+    const pSc = sceneryScale(CORE_X, cz);
+    const scale = clamp((p[1] - 5) / s.ay, 0.48, 1) * pSc, k = cam.ks * scale;
+    castShadow(ctx, p[0], p[1], 8.2, top ? 4.4 : 6.2, scale, night);
     A.blit(ctx, s, p[0], p[1], scale);
     spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'), scale);
     if (isHover('castle')) hoverRing(ctx, p[0], p[1], k * 2.8, PAL.cream, t);
@@ -1186,10 +1372,8 @@ function collect(t) {
     const sets = Object.keys(RELIC_SETS).filter(setDone);
     sets.forEach((set, i) => { const x = p[0] + (m.battlement[0] + 0.6 + i * 0.9) * k, y = p[1] + m.battlement[2] * k; A.drawBanner(ctx, x, y, k * 0.7, t + i * 1.3, { crown: PAL.gold, wild: PAL.sage, deep: PAL.peach, star: PAL.lavender }[set], 0.7); });
     // flags flutter faster with network traffic
-    // banners grow in number and colour with the kingdom's rank
     const rank = S.rank || 0;
     const cols = [PAL.sky, PAL.sky, PAL.coral, PAL.mustard, PAL.lavender, PAL.gold, PAL.teal, PAL.rose];
-    // the player's heraldry (colour and emblem) when chosen, else the rank's colour
     const bn = S.banner || {}, bcol = bn.c ? PAL[bn.c] : cols[rank], bs = k * (1 + rank * 0.08);
     m.flagTops.forEach(([fx, fy], i) => {
       const bx = p[0] + fx * k, by = p[1] + fy * k, sp = 0.6 + tele.s.net * 1.6;
@@ -1205,27 +1389,29 @@ function collect(t) {
     if (!onScreenX(hs.x)) continue;
     add(hs.x, hs.z, (ctx) => {
       const p = Pc(hs.x, hs.z, 0);
+      const sc = sceneryScale(hs.x, hs.z), k = cam.ks * sc;
       if (h.lvl <= 0) {
         const s = A.plotSprite();
-        A.blit(ctx, s, p[0], p[1]);
+        A.blit(ctx, s, p[0], p[1], sc);
         const sg = A.propSprite('sign');
-        A.blit(ctx, sg, p[0] - cam.ks * 0.6, p[1] + 1, 0.7);
+        A.blit(ctx, sg, p[0] - k * 0.6, p[1] + 1, 0.7 * sc);
         const aff = canAfford(COSTS.house[0]);
-        if (aff || isHover(h)) hoverRing(ctx, p[0], p[1], cam.ks * 1.3, aff ? PAL.gold : PAL.cream, t);
-        hit(p[0] - cam.ks * 1.4, p[1] - cam.ks * 1.4, p[0] + cam.ks * 1.4, p[1] + cam.ks * 0.4, 'house', h, tr('lbl.plot'));
+        if (aff || isHover(h)) hoverRing(ctx, p[0], p[1], k * 1.3, aff ? PAL.gold : PAL.cream, t);
+        hit(p[0] - k * 1.4, p[1] - k * 1.4, p[0] + k * 1.4, p[1] + k * 0.4, 'house', h, tr('lbl.plot'));
         return;
       }
       const s = A.houseSprite(h);
       const pop = h.flash > 0 ? 1 + Math.sin(h.flash * Math.PI) * 0.08 : 1;
-      A.blit(ctx, s, p[0], p[1], pop);
-      spriteHit(s, p[0], p[1], 'house', h, tr('lbl.cottage'));
-      if (isHover(h)) hoverRing(ctx, p[0], p[1], cam.ks * 2, PAL.cream, t);
+      castShadow(ctx, p[0], p[1], h.style === 'thatch' ? 3.8 : 3.0, h.style === 'tall' ? 4.4 : 3.2, sc * pop, night);
+      A.blit(ctx, s, p[0], p[1], sc * pop);
+      spriteHit(s, p[0], p[1], 'house', h, tr('lbl.cottage'), sc * pop);
+      if (isHover(h)) hoverRing(ctx, p[0], p[1], k * 2, PAL.cream, t);
       const winOn = night > 0.25 || S.weather.rain > 0.5;
       if (winOn) for (const [lx, ly] of s.meta.lights) {
-        const x = p[0] + lx * cam.ks, y = p[1] + ly * cam.ks;
+        const x = p[0] + lx * k, y = p[1] + ly * k;
         ctx.fillStyle = alpha(PAL.emberHot, 0.85 * Math.max(night, 0.4));
-        ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.17, cam.ks * 0.2, 0, 0, TAU); ctx.fill();
-        light(x, y, cam.ks * 1.1, PAL.emberHot, Math.max(night, 0.25) * 0.58, 0.85);
+        ctx.beginPath(); ctx.ellipse(x, y, k * 0.17, k * 0.2, 0, 0, TAU); ctx.fill();
+        light(x, y, k * 1.1, PAL.emberHot, Math.max(night, 0.25) * 0.58, 0.85);
       }
     }, 0, h.lvl > 0 ? solid(h, hs.x, hs.z, 4, 6.8) : null);
   }
@@ -1234,10 +1420,12 @@ function collect(t) {
     const g = siteAt('granary');
     add(g.x, g.z, (ctx) => {
       const p = Pc(g.x, g.z, 0);
+      const sc = sceneryScale(g.x, g.z), k = cam.ks * sc;
       const s = A.granarySprite();
-      A.blit(ctx, s, p[0], p[1]);
-      if (isHover('granary')) hoverRing(ctx, p[0], p[1], cam.ks * 1.8, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'farm', 'granary', tr('lbl.granary'));
+      castShadow(ctx, p[0], p[1], 3.7, 3.6, sc, night);
+      A.blit(ctx, s, p[0], p[1], sc);
+      if (isHover('granary')) hoverRing(ctx, p[0], p[1], k * 1.8, PAL.cream, t);
+      spriteHit(s, p[0], p[1], 'farm', 'granary', tr('lbl.granary'), sc);
       // memory is read from the four silos beside it (vitals.js)
     }, 0, solid('granary', g.x, g.z, 3.9, 4.8));
   }
@@ -1246,26 +1434,28 @@ function collect(t) {
     const m = siteAt('mill');
     add(m.x, m.z, (ctx) => {
       const p = Pc(m.x, m.z, 0);
+      const sc = sceneryScale(m.x, m.z), k = cam.ks * sc;
       const s = A.windmillSprite();
-      A.blit(ctx, s, p[0], p[1]);
-      if (isHover('mill')) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      const hx = p[0] + s.meta.hub[0] * cam.ks, hy = p[1] + s.meta.hub[1] * cam.ks;
-      hit(hx - cam.ks * 1.18, hy - cam.ks * 0.7, hx + cam.ks * 1.18, p[1], 'farm', 'mill', tr('lbl.mill'));
+      castShadow(ctx, p[0], p[1], 2.6, 5.2, sc, night);
+      A.blit(ctx, s, p[0], p[1], sc);
+      if (isHover('mill')) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
+      const hx = p[0] + s.meta.hub[0] * k, hy = p[1] + s.meta.hub[1] * k;
+      hit(hx - k * 1.18, hy - k * 0.7, hx + k * 1.18, p[1], 'farm', 'mill', tr('lbl.mill'));
       ctx.save(); ctx.translate(hx, hy);
       if (top) ctx.scale(1, 0.75);
       ctx.rotate(live.millAngle);
       for (let i = 0; i < 4; i++) {
         ctx.rotate(Math.PI / 2);
-        ctx.fillStyle = PAL.wood2; ctx.fillRect(-cam.ks * 0.05, 0, cam.ks * 0.1, cam.ks * 2.3);
-        ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.fillRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
-        ctx.strokeStyle = alpha(PAL.wood2, 0.55); ctx.lineWidth = 1; ctx.strokeRect(cam.ks * 0.07, cam.ks * 0.4, cam.ks * 0.42, cam.ks * 1.8);
+        ctx.fillStyle = PAL.wood2; ctx.fillRect(-k * 0.05, 0, k * 0.1, k * 2.3);
+        ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.fillRect(k * 0.07, k * 0.4, k * 0.42, k * 1.8);
+        ctx.strokeStyle = alpha(PAL.wood2, 0.55); ctx.lineWidth = 1; ctx.strokeRect(k * 0.07, k * 0.4, k * 0.42, k * 1.8);
         ctx.beginPath();
-        for (let r = 1; r <= 3; r++) { const ry = cam.ks * (0.4 + r * 0.45); ctx.moveTo(cam.ks * 0.07, ry); ctx.lineTo(cam.ks * 0.49, ry); }
+        for (let r = 1; r <= 3; r++) { const ry = k * (0.4 + r * 0.45); ctx.moveTo(k * 0.07, ry); ctx.lineTo(k * 0.49, ry); }
         ctx.stroke();
       }
-      ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, cam.ks * 0.16, 0, TAU); ctx.fill();
+      ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, k * 0.16, 0, TAU); ctx.fill();
       ctx.restore();
-      for (const [lx, ly] of s.meta.lights) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.05, PAL.emberHot, night * 0.5, 0.85);
+      for (const [lx, ly] of s.meta.lights) light(p[0] + lx * k, p[1] + ly * k, k * 1.05, PAL.emberHot, night * 0.5, 0.85);
     }, 0, solid('mill', m.x, m.z, 3.1, 7.7));
   }
   // forge (GPU)
@@ -1273,18 +1463,20 @@ function collect(t) {
     const f = siteAt('forge');
     add(f.x, f.z, (ctx) => {
       const p = Pc(f.x, f.z, 0);
+      const sc = sceneryScale(f.x, f.z), k = cam.ks * sc;
       const s = A.forgeSprite();
-      A.blit(ctx, s, p[0], p[1]);
-      if (isHover('forge')) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'));
+      castShadow(ctx, p[0], p[1], 3.2, 3.0, sc, night);
+      A.blit(ctx, s, p[0], p[1], sc);
+      if (isHover('forge')) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
+      spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'), sc);
       const g = tele.s.gpu;
-      const fx = p[0] + s.meta.fire[0] * cam.ks, fy = p[1] + s.meta.fire[1] * cam.ks;
+      const fx = p[0] + s.meta.fire[0] * k, fy = p[1] + s.meta.fire[1] * k;
       const fl = 0.6 + 0.4 * Math.sin(t * 11) * Math.sin(t * 7.3);
       ctx.fillStyle = mixHex(PAL.ember, PAL.emberHot, g);
-      ctx.beginPath(); ctx.ellipse(fx, fy, cam.ks * (0.35 + g * 0.2), cam.ks * (0.25 + g * 0.35 * fl), 0, 0, TAU); ctx.fill();
-      light(fx, fy, cam.ks * (1.1 + g * 1.5) * (0.9 + fl * 0.15), PAL.ember, 0.34 + g * 0.26);
-      const cx = p[0] + s.meta.chimney[0] * cam.ks, cy = p[1] + s.meta.chimney[1] * cam.ks;
-      light(cx, cy, cam.ks * (0.5 + g * 0.9), PAL.emberHot, 0.24 + g * 0.36);
+      ctx.beginPath(); ctx.ellipse(fx, fy, k * (0.35 + g * 0.2), k * (0.25 + g * 0.35 * fl), 0, 0, TAU); ctx.fill();
+      light(fx, fy, k * (1.1 + g * 1.5) * (0.9 + fl * 0.15), PAL.ember, 0.34 + g * 0.26);
+      const cx = p[0] + s.meta.chimney[0] * k, cy = p[1] + s.meta.chimney[1] * k;
+      light(cx, cy, k * (0.5 + g * 0.9), PAL.emberHot, 0.24 + g * 0.36);
     }, 0, solid('forge', f.x, f.z, 3.5, 4.8));
   }
   // mine (Disk)
@@ -1292,21 +1484,22 @@ function collect(t) {
     const m = siteAt('mine');
     add(m.x, m.z, (ctx) => {
       const p = Pc(m.x, m.z, 0);
+      const sc = sceneryScale(m.x, m.z) * (top ? 0.86 : 1), k = cam.ks * sc;
       const s = A.mineSprite();
-      A.blit(ctx, s, p[0], p[1], top ? 0.86 : 1);
-      if (isHover('mine')) hoverRing(ctx, p[0], p[1], cam.ks * 1.7, PAL.cream, t);
-      spriteHit(s, p[0], p[1], 'quarry', 'mine', tr('lbl.mine'), top ? 0.86 : 1);
-      const sc = top ? 0.86 : 1;
-      const lx = p[0] + s.meta.lantern[0] * cam.ks * sc, ly = p[1] + s.meta.lantern[1] * cam.ks * sc;
+      castShadow(ctx, p[0], p[1], 5.6, 2.8, sc, night);
+      A.blit(ctx, s, p[0], p[1], sc);
+      if (isHover('mine')) hoverRing(ctx, p[0], p[1], k * 1.7, PAL.cream, t);
+      spriteHit(s, p[0], p[1], 'quarry', 'mine', tr('lbl.mine'), sc);
+      const lx = p[0] + s.meta.lantern[0] * k, ly = p[1] + s.meta.lantern[1] * k;
       ctx.fillStyle = PAL.emberHot; ctx.fillRect(lx - 2, ly - 2, 4, 5);
-      lightSignal(lx, ly, cam.ks * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
+      lightSignal(lx, ly, k * (1.3 + tele.s.disk * 1.5) * (0.9 + Math.random() * 0.15 * tele.s.disk), PAL.emberHot, 0.4 + night * 0.5);
     }, -0.2, solid('mine', m.x, m.z, 5.1, 5.5, 'local', 'mine'));
   }
   // ore carts
   for (const c of live.carts) {
     add(c.x, c.z, (ctx) => {
       const p = Pc(c.x, c.z, 0);
-      const k = cam.ks;
+      const k = cam.ks * sceneryScale(c.x, c.z);
       ctx.fillStyle = PAL.ink; for (const dx of [-0.35, 0.35]) { ctx.beginPath(); ctx.arc(p[0] + dx * k, p[1] - k * 0.15, k * 0.15, 0, TAU); ctx.fill(); }
       ctx.fillStyle = PAL.wood; ctx.beginPath(); ctx.moveTo(p[0] - 0.6 * k, p[1] - 0.75 * k); ctx.lineTo(p[0] + 0.6 * k, p[1] - 0.75 * k); ctx.lineTo(p[0] + 0.5 * k, p[1] - 0.25 * k); ctx.lineTo(p[0] - 0.5 * k, p[1] - 0.25 * k); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = alpha(PAL.woodDark, 0.8); ctx.lineWidth = 1; ctx.stroke();
@@ -1322,11 +1515,13 @@ function collect(t) {
   // gate
   add(GATE_X, 0, (ctx) => {
     const p = Pc(GATE_X, 0, 0);
+    const sc = sceneryScale(GATE_X, 0), k = cam.ks * sc;
     const s = A.gateSprite(S.gate.lvl, S.loc !== 'vale');
     const broken = S.gate.hp <= 0;
-    A.blit(ctx, s, p[0], p[1], 1, top && cam.mirror);
+    if (!top) castShadow(ctx, p[0], p[1], 3.4, 4.4, sc, night);
+    A.blit(ctx, s, p[0], p[1], sc, top && cam.mirror);
     // the gate door: lowers when broken, shakes when hit
-    const dw = s.meta.doorW * cam.ks, dt = s.meta.doorTop * cam.ks;
+    const dw = s.meta.doorW * k, dt = s.meta.doorTop * k;
     const hpU = S.gate.hp / S.gate.max;
     const shake = live.enemies.some((e) => e.hp > 0 && e.atk > 0.85 && e.x < GATE_X + 3) ? (Math.random() - 0.5) * 2 : 0;
     if (!broken) {
@@ -1339,12 +1534,12 @@ function collect(t) {
       ctx.fillStyle = alpha('#3c3147', 0.5); ctx.fillRect(p[0] - dw / 2, p[1] + dt, dw, -dt);
       ctx.fillStyle = PAL.wood2; ctx.save(); ctx.translate(p[0] - dw / 2, p[1]); ctx.rotate(-0.3); ctx.fillRect(0, -3, dw * 0.6, 4); ctx.restore();
     }
-    spriteHit(s, p[0], p[1], 'gate', 'gate', tr('lbl.gate'));
-    if (isHover('gate')) hoverRing(ctx, p[0], p[1], cam.ks * 2.4, PAL.cream, t);
+    spriteHit(s, p[0], p[1], 'gate', 'gate', tr('lbl.gate'), sc);
+    if (isHover('gate')) hoverRing(ctx, p[0], p[1], k * 2.4, PAL.cream, t);
     for (const [tx, ty] of s.meta.torches) {
-      const x = p[0] + tx * cam.ks, y = p[1] + ty * cam.ks;
-      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.ellipse(x, y, cam.ks * 0.1, cam.ks * 0.18 * (1 + Math.sin(t * 12 + tx) * 0.2), 0, 0, TAU); ctx.fill();
-      light(x, y, cam.ks * 2.2, PAL.ember, 0.3 + night * 0.6);
+      const x = p[0] + tx * k, y = p[1] + ty * k;
+      ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.ellipse(x, y, k * 0.1, k * 0.18 * (1 + Math.sin(t * 12 + tx) * 0.2), 0, 0, TAU); ctx.fill();
+      light(x, y, k * 2.2, PAL.ember, 0.3 + night * 0.6);
     }
   }, top ? 0 : 0.5, {
     ...solid('gate', GATE_X, 0, top ? cam.W / cam.ks : 5.7, 7.9, 'local', 'gate'),
@@ -1356,33 +1551,34 @@ function collect(t) {
     if (!onScreenX(tp.x)) return;
     add(tp.x, tp.z, (ctx) => {
       const p = Pc(tp.x, tp.z, 0);
+      const sc = sceneryScale(tp.x, tp.z), k = cam.ks * sc;
       if (!tw.type) {
         const s = A.plotSprite();
-        A.blit(ctx, s, p[0], p[1]);
+        A.blit(ctx, s, p[0], p[1], sc);
         const aff = canAfford(COSTS.archer[0]);
-        hoverRing(ctx, p[0], p[1], cam.ks * 1.3, aff ? PAL.gold : PAL.cream, t);
-        if (aff) { const gy = p[1] - cam.ks * (1.1 + Math.sin(t * 3) * 0.15); ctx.fillStyle = alpha(PAL.gold, 0.9); ctx.font = `600 ${Math.round(cam.ks * 0.9)}px Georgia, serif`; ctx.textAlign = 'center'; ctx.fillText('+', p[0], gy); }
-        hit(p[0] - cam.ks * 1.3, p[1] - cam.ks * 1.6, p[0] + cam.ks * 1.3, p[1] + cam.ks * 0.5, 'tower', tw, tr('lbl.towerPlot'));
+        hoverRing(ctx, p[0], p[1], k * 1.3, aff ? PAL.gold : PAL.cream, t);
+        if (aff) { const gy = p[1] - k * (1.1 + Math.sin(t * 3) * 0.15); ctx.fillStyle = alpha(PAL.gold, 0.9); ctx.font = `600 ${Math.round(k * 0.9)}px Georgia, serif`; ctx.textAlign = 'center'; ctx.fillText('+', p[0], gy); }
+        hit(p[0] - k * 1.3, p[1] - k * 1.6, p[0] + k * 1.3, p[1] + k * 0.5, 'tower', tw, tr('lbl.towerPlot'));
         return;
       }
       const s = A.towerSprite(tw.type, tw.lvl);
       const pop = tw.flash > 0 ? 1 + Math.sin(tw.flash * Math.PI) * 0.1 : 1;
-      A.blit(ctx, s, p[0], p[1], pop);
-      spriteHit(s, p[0], p[1], 'tower', tw, tr('lbl.' + tw.type));
-      if (isHover(tw)) hoverRing(ctx, p[0], p[1], cam.ks * 1.6, PAL.cream, t);
-      for (const [lx, ly] of s.meta.lights || []) light(p[0] + lx * cam.ks, p[1] + ly * cam.ks, cam.ks * 1.05, PAL.emberHot, night * 0.5, 0.85);
+      castShadow(ctx, p[0], p[1], 2.1, 5.2 + Math.min(tw.lvl, 5) * 0.7, sc * pop, night);
+      A.blit(ctx, s, p[0], p[1], sc * pop);
+      spriteHit(s, p[0], p[1], 'tower', tw, tr('lbl.' + tw.type), sc * pop);
+      if (isHover(tw)) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
+      for (const [lx, ly] of s.meta.lights || []) light(p[0] + lx * k, p[1] + ly * k, k * 1.05, PAL.emberHot, night * 0.5, 0.85);
       if (tw.type === 'archer') {
-        // archer on the platform
-        const mx = p[0] + s.meta.muzzle[0] * cam.ks, my = p[1] + s.meta.muzzle[1] * cam.ks;
-        A.drawPerson(ctx, mx, my + cam.ks * 0.55, cam.ks * 0.8, archers[i] || (archers[i] = { cloth: 'sage', skin: PAL.skin, hair: '#6b4a3a', hat: 'hood', tool: 'bow', facing: 1, phase: 0, seed: i * 7 + 3, moving: false, h: 1 }), t);
-        if (tw.lvl >= 3) A.drawBanner(ctx, p[0] + s.meta.flag[0] * cam.ks, p[1] + s.meta.flag[1] * cam.ks, cam.ks * 0.8, t, PAL.coral, 0.8 + tele.s.net);
+        const mx = p[0] + s.meta.muzzle[0] * k, my = p[1] + s.meta.muzzle[1] * k;
+        A.drawPerson(ctx, mx, my + k * 0.55, k * 0.8, archers[i] || (archers[i] = { cloth: 'sage', skin: PAL.skin, hair: '#6b4a3a', hat: 'hood', tool: 'bow', facing: 1, phase: 0, seed: i * 7 + 3, moving: false, h: 1 }), t);
+        if (tw.lvl >= 3) A.drawBanner(ctx, p[0] + s.meta.flag[0] * k, p[1] + s.meta.flag[1] * k, k * 0.8, t, PAL.coral, 0.8 + tele.s.net);
       } else {
-        const ox = p[0] + s.meta.orb[0] * cam.ks, oy = p[1] + s.meta.orb[1] * cam.ks + Math.sin(t * 2 + i) * cam.ks * 0.12;
+        const ox = p[0] + s.meta.orb[0] * k, oy = p[1] + s.meta.orb[1] * k + Math.sin(t * 2 + i) * k * 0.12;
         const ch = 1 - Math.max(0, tw.cd) / 2.4;
         ctx.fillStyle = mixHex(PAL.lavender, PAL.cream, ch);
-        ctx.beginPath(); ctx.arc(ox, oy, cam.ks * (0.2 + ch * 0.08), 0, TAU); ctx.fill();
-        if (tw.lvl >= 3) { ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ox, oy, cam.ks * 0.55, cam.ks * 0.18, Math.sin(t) * 0.3, 0, TAU); ctx.stroke(); }
-        lightSignal(ox, oy, cam.ks * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
+        ctx.beginPath(); ctx.arc(ox, oy, k * (0.2 + ch * 0.08), 0, TAU); ctx.fill();
+        if (tw.lvl >= 3) { ctx.strokeStyle = alpha(PAL.cream, 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ox, oy, k * 0.55, k * 0.18, Math.sin(t) * 0.3, 0, TAU); ctx.stroke(); }
+        lightSignal(ox, oy, k * (1.2 + ch * 1.2), PAL.lavender, 0.45 + night * 0.4);
       }
     }, 0, tw.type ? solid(tw, tp.x, tp.z, 3, 11) : null);
   });
@@ -1390,32 +1586,33 @@ function collect(t) {
   const riftZ = top ? roadZ(RIFT_X) : 0;
   add(RIFT_X, riftZ, (ctx) => {
     const p = Pc(RIFT_X, riftZ, 0);
+    const sc = sceneryScale(RIFT_X, riftZ), k = cam.ks * sc;
     const fr = A.riftFrameSprite();
     const power = clamp(tele.s.cpu * 0.8 + live.riftPulse * 0.5);
     const rc = Rf.riftColors();
-    if (top) { A.drawRift(ctx, p[0], p[1], cam.ks, t, power, true, rc); A.blit(ctx, fr, p[0], p[1] + cam.ks * 0.6); }
-    else { A.blit(ctx, fr, p[0], p[1]); A.drawRift(ctx, p[0], p[1], cam.ks, t, power, false, rc); }
-    Rf.riftWeather(ctx, p[0], p[1], cam.ks, t, top);
-    lightSignal(p[0], p[1] - (top ? 0 : cam.ks * 2), cam.ks * (2.2 + power * 1.6), rc.a, 0.30 + power * 0.26, top ? 0.62 : 1.15);
-    hit(p[0] - cam.ks * 2.5, p[1] - cam.ks * (top ? 2 : 5), p[0] + cam.ks * 2.5, p[1] + cam.ks * 0.5, 'info', 'rift', tr('lbl.rift'));
+    if (top) { A.drawRift(ctx, p[0], p[1], k, t, power, true, rc); A.blit(ctx, fr, p[0], p[1] + k * 0.6, sc); }
+    else { castShadow(ctx, p[0], p[1], 4.2, 4.0, sc, night); A.blit(ctx, fr, p[0], p[1], sc); A.drawRift(ctx, p[0], p[1], k, t, power, false, rc); }
+    Rf.riftWeather(ctx, p[0], p[1], k, t, top);
+    lightSignal(p[0], p[1] - (top ? 0 : k * 2), k * (2.2 + power * 1.6), rc.a, 0.30 + power * 0.26, top ? 0.62 : 1.15);
+    hit(p[0] - k * 2.5, p[1] - k * (top ? 2 : 5), p[0] + k * 2.5, p[1] + k * 0.5, 'info', 'rift', tr('lbl.rift'));
   }, 0, solid('rift', RIFT_X, riftZ, 3.55, 6.2, 'local', 'rift', 2));
   // villagers
   for (const v of live.villagers) {
     if (v === visitor || !v.visible || !onScreenX(v.x, 2)) continue;
     add(v.x, v.z, (ctx) => {
       const p = Pc(v.x, v.z, 0);
-      const sc = v.emerge > 0 ? 1 - v.emerge : 1;
+      const pSc = sceneryScale(v.x, v.z), k = cam.ks * pSc;
+      const sc = (v.emerge > 0 ? 1 - v.emerge : 1) * pSc;
       const sp = spotlit();
       if (sp && sp.v === v) {
-        // the HR Center is pointing at this citizen
         const pu = 0.5 + 0.5 * Math.sin(t * 5);
         ctx.strokeStyle = alpha(PAL.gold, 0.55 + pu * 0.4); ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * (0.62 + pu * 0.1), cam.ks * (0.2 + pu * 0.04), 0, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(p[0], p[1], k * (0.62 + pu * 0.1), k * (0.2 + pu * 0.04), 0, 0, TAU); ctx.stroke();
       }
       A.drawPerson(ctx, p[0], p[1], cam.ks * sc, v, t);
-      if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * cam.ks * 0.3, p[1] - cam.ks * 0.6, cam.ks * 1.8, PAL.emberHot, 0.6);
-      if (v.lamp) light(p[0] + v.facing * cam.ks * 0.25, p[1] - cam.ks * 0.7, cam.ks * 1.6, PAL.emberHot, 0.45);   // a night shift keeps a lantern lit
-      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'villager', v, v.job ? crewLabel(v) : nameOf(v.ni));
+      if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * k * 0.3, p[1] - k * 0.6, k * 1.8, PAL.emberHot, 0.6);
+      if (v.lamp) light(p[0] + v.facing * k * 0.25, p[1] - k * 0.7, k * 1.6, PAL.emberHot, 0.45);
+      hit(p[0] - k * 0.45, p[1] - k * 1.4, p[0] + k * 0.45, p[1], 'villager', v, v.job ? crewLabel(v) : nameOf(v.ni));
     }, 0, solid(v, v.x, v.z, 1.5, 2.4, 'whole', 'v' + v.id));
   }
   // guards
@@ -1423,12 +1620,13 @@ function collect(t) {
     if (!onScreenX(g.x, 2)) continue;
     add(g.x, g.z, (ctx) => {
       const p = Pc(g.x, g.z, 0);
+      const k = cam.ks * sceneryScale(g.x, g.z);
       const gg = g.action === 'thrust' ? { ...g, action: 'chop', actT: g.actT } : g;
       ctx.globalAlpha = g.state === 'ko' ? 0.75 : 1;
-      A.drawPerson(ctx, p[0], p[1], cam.ks, gg, t);
+      A.drawPerson(ctx, p[0], p[1], k, gg, t);
       ctx.globalAlpha = 1;
-      if (g.hp < g.max && g.hp > 0) hpBar(ctx, p[0], p[1] - cam.ks * 1.65, cam.ks * 0.9, g.hp / g.max, PAL.sky);
-      hit(p[0] - cam.ks * 0.45, p[1] - cam.ks * 1.4, p[0] + cam.ks * 0.45, p[1], 'guard', g, tr('lbl.guard'));
+      if (g.hp < g.max && g.hp > 0) hpBar(ctx, p[0], p[1] - k * 1.65, k * 0.9, g.hp / g.max, PAL.sky);
+      hit(p[0] - k * 0.45, p[1] - k * 1.4, p[0] + k * 0.45, p[1], 'guard', g, tr('lbl.guard'));
     }, 0, solid(g, g.x, g.z, 1.5, 2.4, 'whole', 'v' + g.id));
   }
   // enemies
@@ -1436,22 +1634,22 @@ function collect(t) {
     if (!onScreenX(e.x, 3)) continue;
     add(e.x, e.z, (ctx) => {
       const p = Pc(e.x, e.z, 0);
+      const pSc = sceneryScale(e.x, e.z), k = cam.ks * pSc;
       const appear = Math.min(1, e.spawnT * 2);
       let a = appear;
       if (e.hp <= 0) a = 1 - e.dieT * 2;
       ctx.globalAlpha = clamp(a);
-      const sc = e.hp <= 0 ? 1 + e.dieT * 0.6 : appear;
+      const sc = (e.hp <= 0 ? 1 + e.dieT * 0.6 : appear) * pSc;
       A.drawEnemy(ctx, p[0], p[1], cam.ks * sc, e, t);
       ctx.globalAlpha = 1;
       if (e.hp > 0) {
         if (e.rank) {
-          lightSignal(p[0], p[1] - e.alt * cam.ks - e.size * cam.ks * 0.5, cam.ks * e.size * 1.6, e.auraColor, 0.25 + night * 0.4);
-          // rank pips
-          for (let i = 0; i < e.rank; i++) { ctx.fillStyle = e.auraColor; ctx.beginPath(); ctx.arc(p[0] + (i - (e.rank - 1) / 2) * cam.ks * 0.35, p[1] - (e.alt + e.size * 1.45 + 0.35) * cam.ks, cam.ks * 0.12, 0, TAU); ctx.fill(); }
+          lightSignal(p[0], p[1] - e.alt * k - e.size * k * 0.5, k * e.size * 1.6, e.auraColor, 0.25 + night * 0.4);
+          for (let i = 0; i < e.rank; i++) { ctx.fillStyle = e.auraColor; ctx.beginPath(); ctx.arc(p[0] + (i - (e.rank - 1) / 2) * k * 0.35, p[1] - (e.alt + e.size * 1.45 + 0.35) * k, k * 0.12, 0, TAU); ctx.fill(); }
         }
-        if (e.hp < e.max) hpBar(ctx, p[0], p[1] - (e.alt + e.size * 1.42) * cam.ks, cam.ks * (0.7 + e.size * 0.35), e.hp / e.max, e.rank ? e.auraColor : PAL.rose);
-        const r = cam.ks * (0.5 + e.size * 0.3);
-        hit(p[0] - r, p[1] - (e.alt + e.size * 1.3) * cam.ks, p[0] + r, p[1] + 2, 'enemy', e, e.rank ? `${tr('foe.' + e.kind)} ${'I'.repeat(e.rank)}${e.culprit ? ' · ' + e.culprit : ''}` : tr('foe.' + e.kind));
+        if (e.hp < e.max) hpBar(ctx, p[0], p[1] - (e.alt + e.size * 1.42) * k, k * (0.7 + e.size * 0.35), e.hp / e.max, e.rank ? e.auraColor : PAL.rose);
+        const r = k * (0.5 + e.size * 0.3);
+        hit(p[0] - r, p[1] - (e.alt + e.size * 1.3) * k, p[0] + r, p[1] + 2, 'enemy', e, e.rank ? `${tr('foe.' + e.kind)} ${'I'.repeat(e.rank)}${e.culprit ? ' · ' + e.culprit : ''}` : tr('foe.' + e.kind));
         if (isHover(e)) hoverRing(ctx, p[0], p[1], r * 1.2, S.smiteCd <= 0 ? PAL.core : PAL.cream, t);
       }
     });
@@ -1598,9 +1796,26 @@ function drawHaze(ctx) {
   if (cam.view !== 'side') return;
   const hy = horizonY(), d = cam.groundY - hy;
   const bot = skyCols(S.day)[1];
-  const g = ctx.createLinearGradient(0, hy - d * 0.25, 0, hy + d * 0.55);
-  g.addColorStop(0, alpha(bot, 0)); g.addColorStop(0.32, alpha(bot, 0.15)); g.addColorStop(1, alpha(bot, 0));
-  ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.25, cam.W, d * 0.8);
+  const g = ctx.createLinearGradient(0, hy - d * 0.38, 0, hy + d * 0.62);
+  g.addColorStop(0, alpha(bot, 0));
+  g.addColorStop(0.36, alpha(bot, 0.22));
+  g.addColorStop(0.62, alpha(bot, 0.12));
+  g.addColorStop(1, alpha(bot, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, hy - d * 0.38, cam.W, d * 1.0);
+}
+// vertical dock aerial perspective: distant wilds, far towers and Rift sit behind a breath of valley air
+function drawTopDepthVeil(ctx) {
+  if (cam.view !== 'top') return;
+  const yGate = P(GATE_X, 0, 0)[1];
+  const head = cam.baseY - 101 * cam.k;
+  const air = mixHex(skyCols(S.day)[1], PAL.haze, 0.42);
+  const g = ctx.createLinearGradient(0, 0, 0, Math.max(head + 40, yGate));
+  g.addColorStop(0, alpha(air, 0.22));
+  g.addColorStop(clamp((head * 1.05) / Math.max(1, yGate)), alpha(air, 0.15));
+  g.addColorStop(0.75, alpha(air, 0.06));
+  g.addColorStop(1, alpha(air, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, cam.W, Math.max(head + 40, yGate));
 }
 function drawFireflies(ctx, _t, night) {
   const t = atm.t;
@@ -1939,6 +2154,7 @@ export function renderFrame(ctx, dt, t) {
   endOcclusion(hits);
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
+  drawTopDepthVeil(ctx);
   drawOverlook(ctx);
   drawParticles(ctx);
   drawWindStreaks(ctx);

@@ -42,8 +42,10 @@ pattern to copy:
 4. **A second mass with its own light** (the entry tunnel), overlapping the first, so depth reads from the overlap.
 5. **A recess that goes in**: the doorway darkens from its top edge inward and glows only from a real source at night.
 
-The oasis camel was rebuilt on this pattern: one body-and-hump silhouette, a diagonal wash, contour lines at shoulder,
-thigh and belly, and a neck as its own overlapping mass.
+The lighthouse uses the same approach on a taller form. Its tapered tower carries the painted bands, the dark gallery
+frames the lamp, and the curved cap sits over the glass as a separate mass. The sailboat follows this logic in cloth and
+wood: the sails billow along curved seams and the rail follows the sheer of the hull. The giant tortoise's shell uses
+bowed seams, following the igloo's block courses.
 
 ## 2. Shape and surface language
 
@@ -88,13 +90,13 @@ includes the view).
 View-aware today: every building, tower, wall and project; trees; the farm animals; every companion (walkers get
 shorter legs and a deeper back; the crane and the star owl open their wings toward and away from the camera; the
 lantern shows its open cap).
-Upright figures keep their side pose in both views: villagers, heroes, foes, visitors, Biscuit. A tall standing
-figure still reads at 8 px from the high camera, so this pass did not re-pose them. That was a judgement call for this
-pass, not a rule; it is the next model task.
+Upright world figures preserve their profiles in high view. Villagers show a deeper footprint and the back foot sits
+slightly behind the front foot. Heroes and their companions in the expedition pane follow the pane's own perspective.
+The high view also exposes more of the gazebo roof, dock deck, table and sculpture plinths.
 
 ## 4. Real-world references
 
-These are the anatomical landmarks each model is built from, drawn from common knowledge of the real animal or object.
+These are the anatomical landmarks each model is built from.
 
 | Model | Real landmarks it must keep | In-game translation |
 | --- | --- | --- |
@@ -114,6 +116,8 @@ These are the anatomical landmarks each model is built from, drawn from common k
 | Griffin | Eagle head, breast and forelegs with talons; lion hindquarters with a haunch | Star guardian |
 | Plate armour | Great helm; pauldrons; breastplate broad at the shoulders and narrow at the waist with a centre ridge; fauld; greaves with knee cops | Crown sentinel |
 | Walking machine | Hip, thigh, knee joint, shin, broad foot; ball shoulders; an elbowed arm | The mecha visitor |
+| Obelisk | A shaft that tapers to a pyramidal cap | Two shaded faces on the dune and plaza obelisks, with a warm cap in the dunes. [National Park Service](https://home.nps.gov/articles/the-washington-monument-tribute-in-stone-teaching-with-historic-places.htm) |
+| Stone lintel | A horizontal cap supported by two uprights | The dune ruin keeps the supports readable under a chipped, offset cap. [English Heritage](https://www.english-heritage.org.uk/visit/places/stonehenge/history-and-stories/history/stonehenge-glossary/) |
 | Dromedary | One hump; long legs with knee calluses and broad padded feet; an S-shaped neck dipping then rising; a level head with a drooping upper lip and small ears; a tufted tail | Oasis camel, built like the igloo |
 | Red fox | Black "stockings" on the legs; a white bib and tail tip; a bushy brush; a narrow muzzle; big ears with dark backs | Fox kit (it carries its own lantern) |
 | Macaw | Upright stance; a long graduated tail; a deep hooked beak; a bare white face patch; coloured wing coverts | Parrot |
@@ -147,7 +151,7 @@ Compare against these in the Lab, at game size and at 3× game size:
 | People | villagers (`drawPerson`) | `sheet=villagers&ks=40` |
 | Farm animals | all six (reworked in this pass) | `sheet=animals&ks=90` and `&view=top` |
 | Companions | all eleven and Biscuit (reworked in this pass) | `sheet=companions&ks=90` and `&view=top` |
-| Props and landmarks | **the igloo** (see *The igloo lesson*), ice spires, seal, cactus; the oasis camel | `sheet=props&ks=40`; `sheet=npcs&ks=90` |
+| Props and landmarks | **the lighthouse and igloo** (see *The igloo lesson*), ice spires, seal, cactus; the oasis camel | `sheet=props&ks=40`; `sheet=npcs&ks=90` |
 | Foes | raider, ice hare, crab, beetle | `sheet=mobs&ks=60` |
 | Visitors | astronaut, teapot, ice-cream van, mecha (lit with `material()`) | `sheet=guests&ks=44` |
 | Guardians | sentinel, sphinx, griffin, stag | `sheet=bosses&ks=40` |

@@ -11,13 +11,37 @@ app = dir
 If fso.FolderExists(dir & "\app\server") Then app = dir & "\app"
 sh.CurrentDirectory = app
 
+Function FindNode()
+  Dim entry, name, dirPath, cand, exists
+  FindNode = ""
+  For Each entry In Split(sh.ExpandEnvironmentStrings("%PATH%"), ";")
+    dirPath = Trim(Replace(sh.ExpandEnvironmentStrings(entry), """", ""))
+    If dirPath <> "" Then
+      For Each name In Array("node.exe", "node.cmd", "node.bat", "node.com")
+        cand = ""
+        exists = False
+        On Error Resume Next
+        Err.Clear
+        cand = fso.GetAbsolutePathName(fso.BuildPath(dirPath, name))
+        If Err.Number = 0 Then exists = fso.FileExists(cand)
+        If Err.Number <> 0 Then exists = False
+        On Error GoTo 0
+        If exists Then
+          FindNode = cand
+          Exit Function
+        End If
+      Next
+    End If
+  Next
+End Function
+
 node = dir & "\runtime\node.exe"
 If Not fso.FileExists(node) Then
-  If sh.Run("cmd /c where node >nul 2>nul", 0, True) <> 0 Then
+  node = FindNode()
+  If node = "" Then
     MsgBox "Core Defender needs Node.js (18 or newer)." & vbCrLf & "Install it from https://nodejs.org and try again.", vbExclamation, "Core Defender"
     WScript.Quit 1
   End If
-  node = "node"
 End If
 
 Set env = sh.Environment("Process")

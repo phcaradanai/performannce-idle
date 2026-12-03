@@ -183,9 +183,9 @@ export function watercolorizeSprite(c, key, seed = 17) {
 
 // ------------------------------------------------------------------ painterly brushwork helpers (unit space)
 export function wcInkStroke(g, col, px, w = 1.15) {
-  const inkCol = mixHex(shade(col, 0.58), '#4d3b4c', 0.45);
-  g.strokeStyle = alpha(inkCol, 0.78);
-  g.lineWidth = px * w;
+  const inkCol = mixHex(shade(col, 0.48), PAL.ink, 0.25);
+  g.strokeStyle = alpha(inkCol, 0.65);
+  g.lineWidth = px * w * 0.9;
   g.stroke();
 }
 

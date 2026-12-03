@@ -115,8 +115,8 @@ function drawTimidBoy(g, s, t, opts = {}) {
   }
   // Cornflower-blue shorts
   g.fillStyle = H('#628bc4');
-  g.strokeStyle = INK;
-  g.lineWidth = Math.max(1.1, s * 0.06);
+  g.strokeStyle = alpha(INK, 0.48);
+  g.lineWidth = Math.max(0.60, s * 0.036);
   g.beginPath();
   g.roundRect(-0.24 * s, -0.46 * s, 0.48 * s, 0.26 * s, 0.05 * s);
   g.fill();
@@ -146,8 +146,7 @@ function drawTimidBoy(g, s, t, opts = {}) {
   }
   // Head & expressive face
   const hy = -1.16 * s;
-  circ(g, 0, hy, 0.32 * s, H('#f7d6ba'));
-  strokeOval(g, 0, hy, 0.32 * s, 0.31 * s, INK, Math.max(1.1, s * 0.06));
+  circ(g, 0, hy, 0.32 * s, grad(g, -0.27 * s, hy - 0.26 * s, 0.26 * s, hy + 0.33 * s, H('#fae0c6'), H('#d3937e')));
   // Fluffy dark-brown hair
   g.fillStyle = H('#4e3c40');
   g.beginPath();
@@ -195,18 +194,18 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   g.scale(sc, sc);
   oval(g, 0, 0.04 * s, 0.72 * s, 0.14 * s, alpha(INK, 0.24));
   // Outer door frame
-  g.fillStyle = H('#e887a4');
-  g.strokeStyle = INK;
-  g.lineWidth = Math.max(1.2, s * 0.07);
+  g.fillStyle = grad(g, -0.53 * s, -1.94 * s, 0.54 * s, 0, H('#f2b4bd'), H('#b86082'));
+  g.strokeStyle = alpha(INK, 0.43);
+  g.lineWidth = Math.max(0.66, s * 0.040);
   g.beginPath();
   g.roundRect(-0.56 * s, -1.96 * s, 1.12 * s, 1.96 * s, [0.12 * s, 0.12 * s, 0.02 * s, 0.02 * s]);
   g.fill();
   g.stroke();
   // Shimmering otherworld portal interior when open
   const portal = g.createLinearGradient(0, -1.86 * s, 0, 0);
-  portal.addColorStop(0, H('#c6b4f0'));
-  portal.addColorStop(0.5, H('#f8d8ea'));
-  portal.addColorStop(1, H('#fff6dd'));
+  portal.addColorStop(0, H('#76658e'));
+  portal.addColorStop(0.66, H('#c5a8ca'));
+  portal.addColorStop(1, H('#f0d9c2'));
   g.fillStyle = portal;
   g.fillRect(-0.46 * s, -1.86 * s, 0.92 * s, 1.84 * s);
   for (let i = 0; i < 4; i++) {
@@ -216,7 +215,7 @@ function drawPinkDoor(g, s, openAmt, vanishAmt, t) {
   // Hinged pink door leaf swinging outward cleanly
   const leafW = Math.max(0.14, Math.cos(openAmt * Math.PI * 0.46)) * 0.92 * s;
   g.fillStyle = grad(g, -0.46 * s, -1.86 * s, -0.46 * s + leafW, 0, H('#f4a4bc'), H('#df7696'));
-  g.strokeStyle = INK;
+  g.strokeStyle = alpha(INK, 0.45);
   g.beginPath();
   g.rect(-0.46 * s, -1.86 * s, leafW, 1.84 * s);
   g.fill();
@@ -301,8 +300,8 @@ function drawBat(g, s, flap, opts = {}) {
     g.save();
     g.scale(side, 1);
     g.fillStyle = grad(g, 0, -0.3 * s, s, 0.2 * s, H('#5b446c'), H('#3b2c4a'));
-    g.strokeStyle = INK;
-    g.lineWidth = Math.max(1.1, s * 0.055);
+    g.strokeStyle = alpha(INK, 0.45);
+    g.lineWidth = Math.max(0.60, s * 0.032);
     g.beginPath();
     g.moveTo(0.1 * s, -0.05 * s);
     g.quadraticCurveTo(0.55 * s, -0.45 * s + wy, 0.95 * s, -0.15 * s + wy);
@@ -314,8 +313,7 @@ function drawBat(g, s, flap, opts = {}) {
     g.restore();
   }
   // Fluffy torso + tufted ears
-  oval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, H('#5d496e'));
-  strokeOval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, INK, Math.max(1.1, s * 0.055));
+  oval(g, 0, 0.02 * s, 0.24 * s, 0.28 * s, grad(g, -0.21 * s, -0.21 * s, 0.21 * s, 0.26 * s, H('#8e7599'), H('#483652')));
   for (const side of [-1, 1]) {
     g.fillStyle = H('#5d496e');
     g.beginPath();
@@ -355,13 +353,13 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   const sway = Math.sin(t * 2.5) * 0.03 * s;
   // Dramatic plum-and-crimson cloak + tall collar
   g.fillStyle = grad(g, 0, -1.65 * s, 0, 0, H('#49375a'), H('#2e223d'));
-  g.strokeStyle = INK;
-  g.lineWidth = Math.max(1.2, s * 0.06);
+  g.strokeStyle = alpha(INK, 0.47);
+  g.lineWidth = Math.max(0.62, s * 0.039);
   g.beginPath();
   g.moveTo(-0.34 * s, -1.06 * s);
-  g.lineTo(-0.56 * s + sway, -0.04 * s);
-  g.lineTo(0.56 * s + sway, -0.04 * s);
-  g.lineTo(0.34 * s, -1.06 * s);
+  g.quadraticCurveTo(-0.38 * s, -0.58 * s, -0.56 * s + sway, -0.04 * s);
+  g.quadraticCurveTo(sway, 0.10 * s, 0.56 * s + sway, -0.04 * s);
+  g.quadraticCurveTo(0.43 * s, -0.50 * s, 0.34 * s, -1.06 * s);
   g.closePath();
   g.fill();
   g.stroke();
@@ -390,8 +388,7 @@ function drawVampireNoble(g, s, t, bow = 0, lookDir = 0) {
   g.save();
   g.translate(0, -1.25 * s + bow * 0.09 * s);
   g.rotate(bow * 0.12);
-  circ(g, 0, 0, 0.25 * s, H('#ede1dc'));
-  strokeOval(g, 0, 0, 0.25 * s, 0.24 * s, INK, Math.max(1.1, s * 0.055));
+  circ(g, 0, 0, 0.25 * s, grad(g, -0.2 * s, -0.22 * s, 0.23 * s, 0.25 * s, H('#f7e4df'), H('#b4909f')));
   // Widow's peak hair
   g.fillStyle = H('#34293d');
   g.beginPath();
@@ -564,21 +561,21 @@ function drawFighter(g, s, t, opts = {}) {
   else if (spin) g.scale(Math.cos(spin * Math.PI * 6) >= 0 ? 1 : -1, 1);
 
   // Legs
-  g.strokeStyle = INK;
-  g.lineWidth = Math.max(1.1, s * 0.06);
+  g.strokeStyle = alpha(INK, 0.48);
+  g.lineWidth = Math.max(0.60, s * 0.036);
   const bob = pose === 'stance' ? Math.abs(Math.sin(t * 7)) * 0.05 * s : 0;
   g.fillStyle = giDark;
   if (pose === 'kick') {
-    g.fillRect(-0.22 * s, -0.45 * s, 0.16 * s, 0.44 * s);
+    g.beginPath(); g.roundRect(-0.22 * s, -0.45 * s, 0.17 * s, 0.44 * s, 0.052 * s); g.fill();
     g.save(); g.translate(0.1 * s, -0.52 * s); g.rotate(-0.3);
-    g.fillRect(0, -0.07 * s, 0.62 * s, 0.16 * s); g.restore();
+    g.beginPath(); g.roundRect(0, -0.07 * s, 0.62 * s, 0.16 * s, 0.05 * s); g.fill(); g.restore();
   } else {
-    g.fillRect(-0.26 * s, -0.46 * s, 0.17 * s, 0.46 * s);
-    g.fillRect(0.06 * s, -0.46 * s, 0.17 * s, 0.46 * s);
+    g.beginPath(); g.roundRect(-0.26 * s, -0.46 * s, 0.17 * s, 0.46 * s, 0.06 * s);
+    g.roundRect(0.06 * s, -0.46 * s, 0.17 * s, 0.46 * s, 0.06 * s); g.fill();
   }
 
   // Gi torso + black belt
-  g.fillStyle = gi;
+  g.fillStyle = grad(g, -0.24 * s, -0.98 * s, 0.25 * s, -0.42 * s, gi, giDark);
   g.beginPath();
   g.roundRect(-0.25 * s, -0.98 * s + bob, 0.5 * s, 0.54 * s, 0.08 * s);
   g.fill();
@@ -599,8 +596,7 @@ function drawFighter(g, s, t, opts = {}) {
 
   // Head + bandana or spiky golden hair
   const hy = -1.2 * s + bob;
-  circ(g, 0, hy, 0.25 * s, skin);
-  strokeOval(g, 0, hy, 0.25 * s, 0.24 * s, INK, Math.max(1.1, s * 0.055));
+  circ(g, 0, hy, 0.25 * s, grad(g, -0.22 * s, hy - 0.21 * s, 0.21 * s, hy + 0.25 * s, skin, H('#be8576')));
   if (red) {
     // Flame-gold spiky hair
     g.fillStyle = H('#d99e44');

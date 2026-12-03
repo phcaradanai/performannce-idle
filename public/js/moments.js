@@ -8,7 +8,7 @@ import { atm } from './atmos.js';
 import { S, live, toast, say, isNight, daylight, roadZ, SITES, ELDER, CORE_X, season, festActive, projLvl, PROJECTS, projSpot, earn, B, siteAt, coreZ } from './world.js';
 import * as A from './art.js';
 import { worldBox } from './focus-occlusion.js';
-import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry, themeGen } from './util.js';
+import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, mulberry, themeGen, theme } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
 import { suggestFocus, focusWorldTarget } from './focus.js';
@@ -293,17 +293,29 @@ export function drawSkyIsles(ctx, t, hy, light, haze) {
 }
 
 // ------------------------------------------------------------------ rare visitors
+function creatureWash(ctx, c, x, y, r) {
+  const wash = ctx.createRadialGradient(x - r * 0.34, y - r * 0.45, r * 0.06, x, y, r);
+  wash.addColorStop(0, tint(c, 0.38)); wash.addColorStop(0.56, c); wash.addColorStop(1, shade(c, 0.26));
+  return wash;
+}
 function drawFox(ctx, x, z, s, f, t, kit, hop) {
   const p = Pc(x, z, 0), fur = mixHex(PAL.coral, PAL.peach, 0.35);
   const b = hop ? Math.abs(Math.sin(t * 9 + x)) * s * 0.18 : 0;
-  ctx.fillStyle = 'rgba(70,55,79,0.15)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.55, s * 0.1, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = shade(fur, 0.3); ctx.lineWidth = Math.max(1, s * 0.08);
-  for (const lx of [-0.25, 0.25]) { ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.3 - b); ctx.lineTo(p[0] + f * lx * s + Math.sin(t * 9 + lx * 9) * s * 0.07, p[1]); ctx.stroke(); }
-  ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.38 - b, s * 0.38, s * 0.17, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(theme.shadeCol, 0.18 - 0.3 * b / s);
+  ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.55, s * (cam.view === 'top' ? 0.15 : 0.1), 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = shade(fur, 0.4); ctx.lineWidth = Math.max(0.7, s * 0.078);
+  for (const lx of [-0.25, 0.25]) {
+    const foot = p[0] + f * lx * s, step = Math.sin(t * 9 + lx * 9) * s * 0.12;
+    ctx.beginPath(); ctx.moveTo(foot, p[1] - s * 0.33 - b);
+    ctx.quadraticCurveTo(foot + step * 0.7, p[1] - s * 0.16 - b, foot + step, p[1] - b); ctx.stroke();
+  }
+  ctx.fillStyle = creatureWash(ctx, fur, p[0], p[1] - s * 0.41 - b, s * 0.55);
+  ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.38 - b, s * 0.38, s * 0.17, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = shade(fur, 0.14);
   // the big brush of a tail with a cream tip
   ctx.beginPath(); ctx.ellipse(p[0] - f * s * 0.55, p[1] - s * 0.42 - b, s * 0.3, s * 0.12, -f * 0.4, 0, TAU); ctx.fill();
   ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(p[0] - f * s * 0.8, p[1] - s * 0.52 - b, s * 0.08, 0, TAU); ctx.fill();
-  ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(p[0] + f * s * 0.4, p[1] - s * 0.55 - b, s * 0.15, 0, TAU); ctx.fill();
+  ctx.fillStyle = creatureWash(ctx, fur, p[0] + f * s * 0.4, p[1] - s * 0.57 - b, s * 0.30); ctx.beginPath(); ctx.arc(p[0] + f * s * 0.4, p[1] - s * 0.55 - b, s * 0.15, 0, TAU); ctx.fill();
   ctx.beginPath(); ctx.moveTo(p[0] + f * s * 0.5, p[1] - s * 0.55 - b); ctx.lineTo(p[0] + f * s * 0.72, p[1] - s * 0.5 - b); ctx.lineTo(p[0] + f * s * 0.5, p[1] - s * 0.46 - b); ctx.fill();
   for (const e of [0.3, 0.46]) { ctx.beginPath(); ctx.moveTo(p[0] + f * e * s - s * 0.05, p[1] - s * 0.65 - b); ctx.lineTo(p[0] + f * e * s, p[1] - s * 0.85 - b); ctx.lineTo(p[0] + f * e * s + s * 0.05, p[1] - s * 0.65 - b); ctx.fill(); }
   if (s > 6) { ctx.fillStyle = PAL.ink; ctx.fillRect(p[0] + f * s * 0.48, p[1] - s * 0.6 - b, Math.max(1, s * 0.05), Math.max(1, s * 0.05)); }
@@ -313,13 +325,32 @@ function drawTortoise(ctx, x, z, t) {
   const p = Pc(x, z, 0), s = cam.ks * (cam.view === 'side' ? 1.0 : 0.8);
   const shell = mixHex(PAL.moss, PAL.stone2, 0.35), skin = mixHex(PAL.stone2, PAL.sage, 0.4);
   const step = Math.sin(t * 0.9);
-  ctx.fillStyle = skin;
-  for (const [lx, ph] of [[-2.2, 0], [-0.8, 1], [0.9, 0], [2.2, 1]]) { const lift = (ph ? -step : step) * 0.2; rr2(ctx, p[0] + lx * s - s * 0.35, p[1] - s * (1.3 + Math.max(0, lift)), s * 0.7, s * 1.3, s * 0.25); }
-  ctx.beginPath(); ctx.ellipse(p[0] - s * 3.3, p[1] - s * 1.6 + step * s * 0.05, s * 0.7, s * 0.5, -0.2, 0, TAU); ctx.fill();
+  const [px, py] = p, leg = cam.view === 'top' ? 1.03 : 1.3;
+  ctx.fillStyle = alpha(theme.shadeCol, 0.22);
+  ctx.beginPath(); ctx.ellipse(px, py, 3.29 * s, 0.43 * s, 0, 0, TAU); ctx.fill();
+  for (const [lx, far] of [[-0.8, true], [2.17, true], [0.9, false], [-2.2, false]]) {
+    const lift = Math.max(0, (far ? -step : step) * 0.2) + (far ? 0.15 : 0);
+    ctx.fillStyle = far ? shade(skin, 0.31) : skin;
+    rr2(ctx, px + lx * s - s * 0.35, py - s * (leg + lift + 0.28), s * 0.7, s * (leg + 0.28), s * 0.25);
+  }
+  ctx.fillStyle = creatureWash(ctx, skin, px - s * 3.27, py - s * 1.63, 0.9 * s);
+  ctx.beginPath(); ctx.ellipse(px - s * 3.3, py - s * 1.6 + step * s * 0.05, s * 0.7, s * 0.5, -0.2, 0, TAU); ctx.fill();
   ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(p[0] - s * 3.55, p[1] - s * 1.75, s * 0.08, s * 0.04, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = shell; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 1.9, s * 3, s * 1.9, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = alpha(shade(shell, 0.3), 0.6); ctx.lineWidth = Math.max(1, s * 0.06);
-  for (const dx of [-1.6, 0, 1.6]) { ctx.beginPath(); ctx.ellipse(p[0] + dx * s, p[1] - s * 2.6, s * 0.65, s * 0.45, 0, 0, TAU); ctx.stroke(); }
+  ctx.fillStyle = creatureWash(ctx, shell, px - 0.2 * s, py - 2.43 * s, 3.1 * s);
+  ctx.beginPath(); ctx.moveTo(px - 2.93 * s, py - 1.64 * s);
+  ctx.bezierCurveTo(px - 2.73 * s, py - 3.08 * s, px - 1.42 * s, py - 3.86 * s, px + 0.10 * s, py - 3.81 * s);
+  ctx.bezierCurveTo(px + 1.47 * s, py - 3.82 * s, px + 2.60 * s, py - 3.05 * s, px + 2.96 * s, py - 1.63 * s);
+  ctx.quadraticCurveTo(px + 0.01 * s, py - 0.84 * s, px - 2.93 * s, py - 1.64 * s); ctx.fill();
+  ctx.save(); ctx.translate(px, py); ctx.scale(s, s);
+  ctx.strokeStyle = alpha(shade(shell, 0.36), 0.66); ctx.lineWidth = 0.08; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2.82, -1.97); ctx.quadraticCurveTo(-0.1, -1.18, 2.81, -1.97);
+  ctx.moveTo(-2.25, -2.93); ctx.quadraticCurveTo(-0.13, -2.12, 2.24, -2.96);
+  ctx.moveTo(-1.13, -3.67); ctx.quadraticCurveTo(-1.25, -3.15, -1.52, -2.69);
+  ctx.moveTo(0.76, -3.72); ctx.quadraticCurveTo(0.91, -3.2, 1.17, -2.67);
+  ctx.moveTo(-0.29, -2.52); ctx.quadraticCurveTo(-0.30, -2.12, -0.35, -1.60);
+  ctx.moveTo(1.79, -2.82); ctx.quadraticCurveTo(2.10, -2.37, 2.13, -1.77);
+  ctx.stroke(); ctx.restore();
   ctx.fillStyle = PAL.wood2; ctx.fillRect(p[0] + s * 0.3, p[1] - s * 4.4, s * 0.18, s * 0.8);
   for (const [dx, dy, r] of [[0.4, -4.7, 0.55], [0, -4.4, 0.4], [0.8, -4.4, 0.4]]) { ctx.fillStyle = PAL.treeBlossom; ctx.beginPath(); ctx.arc(p[0] + dx * s, p[1] + dy * s, r * s, 0, TAU); ctx.fill(); }
   ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.ellipse(p[0] - s * 1.3, p[1] - s * 3.6, s * 0.45, s * 0.25, 0, 0, TAU); ctx.fill();
@@ -327,8 +358,8 @@ function drawTortoise(ctx, x, z, t) {
 function rr2(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
 function drawOwl(ctx, x, y, s, t) {
   const turn = Math.sin(t * 0.4) > 0.6 ? 1 : 0, blink = (t % 5.3) < 0.18;
-  ctx.fillStyle = '#f6f3ef'; ctx.beginPath(); ctx.ellipse(x, y - s * 0.4, s * 0.3, s * 0.42, 0, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.26, 0, TAU); ctx.fill();
+  ctx.fillStyle = creatureWash(ctx, mixHex(PAL.cream, PAL.stone, 0.53), x, y - 0.69 * s, s * 0.62); ctx.beginPath(); ctx.ellipse(x, y - s * 0.4, s * 0.3, s * 0.42, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = tint(PAL.stone, 0.31); ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.26, 0, TAU); ctx.fill();
   ctx.fillStyle = alpha(PAL.stone2, 0.6); for (const [dx, dy] of [[-0.1, -0.3], [0.08, -0.45], [-0.05, -0.15]]) { ctx.fillRect(x + dx * s, y + dy * s, s * 0.06, s * 0.04); }
   ctx.fillStyle = blink ? PAL.stone2 : PAL.gold;
   for (const e of [-0.1, 0.1]) { ctx.beginPath(); ctx.arc(x + (e + turn * 0.06) * s, y - s * 0.92, s * (blink ? 0.03 : 0.06), 0, TAU); ctx.fill(); }
@@ -336,14 +367,14 @@ function drawOwl(ctx, x, y, s, t) {
 }
 function drawDragonling(ctx, x, y, s, t, awake) {
   const body = mixHex(PAL.lavender, PAL.teal, 0.25), br = 1 + Math.sin(t * 1.6) * 0.04;
-  ctx.fillStyle = body;
+  ctx.fillStyle = creatureWash(ctx, body, x, y - s * 0.39, s * 0.65);
   ctx.beginPath(); ctx.ellipse(x, y - s * 0.3, s * 0.55 * br, s * 0.3 * br, 0, 0, TAU); ctx.fill();
   ctx.strokeStyle = body; ctx.lineWidth = Math.max(1.5, s * 0.14); ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x - s * 0.5, y - s * 0.25); ctx.quadraticCurveTo(x - s * 0.9, y - s * 0.05, x - s * 0.7, y + s * 0.02); ctx.stroke();
   // folded wing and a little horned head tucked in (or raised when awake)
   ctx.fillStyle = tint(body, 0.25); ctx.beginPath(); ctx.moveTo(x - s * 0.15, y - s * 0.5); ctx.lineTo(x + s * 0.25, y - s * (awake ? 0.95 : 0.65)); ctx.lineTo(x + s * 0.35, y - s * 0.42); ctx.closePath(); ctx.fill();
   const hx = x + s * 0.55, hy = y - s * (awake ? 0.55 : 0.28);
-  ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(hx, hy, s * 0.22, s * 0.16, 0.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = creatureWash(ctx, body, hx, hy, 0.28 * s); ctx.beginPath(); ctx.ellipse(hx, hy, s * 0.22, s * 0.16, 0.2, 0, TAU); ctx.fill();
   ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1, s * 0.05); ctx.beginPath(); ctx.moveTo(hx - s * 0.05, hy - s * 0.12); ctx.lineTo(hx - s * 0.15, hy - s * 0.3); ctx.stroke();
   ctx.fillStyle = PAL.ink; if (awake) ctx.fillRect(hx + s * 0.05, hy - s * 0.04, Math.max(1, s * 0.05), Math.max(1, s * 0.05));
   else { ctx.fillRect(hx + s * 0.02, hy - s * 0.02, Math.max(1, s * 0.08), 1); const zu = (t * 0.3) % 1; ctx.fillStyle = alpha(PAL.ink, 0.45 * (1 - zu)); ctx.font = `600 ${Math.round(s * 0.35)}px Georgia, serif`; ctx.fillText('z', hx + s * 0.3 + zu * s * 0.3, hy - s * (0.3 + zu * 0.6)); }
