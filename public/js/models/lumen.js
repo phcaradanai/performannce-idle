@@ -39,7 +39,7 @@ export default {
     {"id":"heart","parent":"gown","kind":"lamp","r":0.11,"at":[0.02,0,0.46],"mat":"heartM","glow":3.2},
     {"id":"upper","parent":"rig","kind":"node","at":[0,-1.02,0]},
     {"id":"ribbon","parent":"upper","kind":"plate","at":[-0.1,-0.12,-0.22],"pts":[[0,0],[-0.45,0.1],[-0.7,0.5],[-0.95,0.62],[-0.85,0.5],[-0.6,0.35],[-0.35,0.12],[0.02,0.08]],"mat":"ribbonM","z":-3},
-    {"id":"bodice","parent":"upper","kind":"ball","r":[0.19,0.24,0.15],"at":[0,-0.18,0],"mat":"bodice"},
+    {"id":"bodice","parent":"upper","kind":"ball","r":[0.19,0.24,0.15],"at":[0,-0.18,0],"mat":"bodice","z":-3},
     {"id":"neck","parent":"upper","kind":"capsule","at":[0,-0.36,-0.04],"to":[0,-0.06,0],"r0":0.05,"r1":0.05,"mat":"skin2","z":-4},
     {"id":"head","parent":"upper","kind":"node","at":[0,-0.68,0]},
     {"id":"hairBack","parent":"head","kind":"ball","r":[0.34,0.33,0.3],"at":[0,0.02,-0.06],"mat":"hair","group":"hd"},

@@ -275,15 +275,18 @@ the light, shadow and palette pull before touching the design.
 
 ## Art-direction versions
 
-A new direction is tried as a **named version** beside the current art, never in place of it. Versions live in
-`public/js/artdir.js`; **Current** is the game's art and always the default, and a version is chosen only inside the
-Visual Lab (*Version* select, or `dir=` on a Lab frame). A version changes how things are painted, never where they
+A new direction is tried as a **named version** beside the earlier art, never in place of it. Versions live in
+`public/js/artdir.js`. **Living Ink** is the default (`DEFAULT_DIR`). A player can choose Living Ink, Inkwell or
+Original under **Settings > Drawing** (`PLAYER_DIRS`); the Lab can paint any version per frame (*Version* select, or
+`dir=` on a Lab frame). A version changes how things are painted, never where they
 are, what they do or how long they last, so the same scene and the same event can be compared frame for frame (the
 Lab's *Versions · docks · modes* preset, held and stepped together). Keep every version in the list once added.
 
 | Version | What distinguishes it |
 | --- | --- |
-| **Current** | The shipped look this page describes: soft painted volumes, one warm light, no contour lines. |
+| **Living Ink** (default) | Inkwell plus the model rebuild: a living forge fire, and every cameo and event character as a jointed 2.5D model that turns, bends and acts. See *Living Ink* at the end of this page. |
+| **Inkwell** | The first redesign: hand-inked contours, cel shadows, picture-book folk, a staged concert. See *Inkwell* below. |
+| **Current** (shown to players as *Original*) | The first shipped look described in the pillars above: soft painted volumes, one warm light, no contour lines. |
 | **Storybook Ink** | An illustrated-scene read, taking *principles* (not designs) from hand-drawn hidden-object picture books such as Bit Egg's *Lost and Found Co.*: every figure carries a thin contour in the palette's ink (a tint, partly transparent, wider up close, none below 5 px) and a slight value lift inside it, so people separate from busy ground at dock size; trade tools and heads are a little larger and eyes appear sooner; the far landscape is quietened with a cream wash so the town leads the eye; each home tells a small story from its own seed (washing on a line, split firewood with the axe left in, a letter in the post box with the flag up, a bee skep; a cat, potted herbs, a broom and swept pile, a watering can at the door); and visitors get a staged moment (the bard: a golden plume and a pennant-hemmed motley half-cape, a deep bow with a pop of paper confetti on arrival, then a glint running up the lute's neck while playing). |
 
 Storybook Ink departs on purpose from the outline rule under *Shared visual language* (figures there need no outline):
@@ -323,6 +326,8 @@ the browser at about 85 % and as JPEG.
 | Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
 | How a single model is built (anatomy, volume, materials, views) | [MODEL_BIBLE.md](MODEL_BIBLE.md) |
 | Art-direction versions, Storybook contour | `VERSIONS`, `SB` — `artdir.js`; `inked()`, `inkWidth()` — `ink.js` |
+| Living fire (forge, chimney, braziers) | `drawFire()`, `drawCoals()`, `fireCols()` — `fire.js`; the forge hearth is `forgeHearth()` in `render.js` |
+| Rigged 2.5D models (cameos, event characters) | `drawRig()`, `pose()` — `rig.js`; model data in `js/models/*.js`, shared assemblies in `js/models/kit.js` ([MODEL_BIBLE.md](MODEL_BIBLE.md), *Rigged models*) |
 | Seeing any asset or event on demand | the Visual Lab — `public/lab.html`, `js/lab.js`, `js/lab-guard.js` ([VISUAL_LAB.md](VISUAL_LAB.md)) |
 | What exists, what was inspected, what is still open | [INVENTORY.md](INVENTORY.md) |
 
@@ -331,9 +336,9 @@ the browser at about 85 % and as JPEG.
 When you add something distinctive that works, add its screenshot to `docs/art/` and one line to the table above. When a
 rule here is outgrown, change the rule and say why in the commit. Prefer examples from the game to more words.
 
-## Inkwell: the default look (redesign)
+## Inkwell (the first redesign)
 
-Inkwell (`public/js/artdir.js`, `DEFAULT_DIR = 'inkwell'`) is the default drawing. **Settings > Drawing** switches between Inkwell and **Original**, and Original keeps the first look unchanged. In the Lab, use `dir=inkwell|current` to compare them.
+Inkwell (`dir=inkwell`) was the default before Living Ink, which still draws everything below and adds to it. **Settings > Drawing** offers Living Ink, Inkwell and **Original**; Original keeps the first look unchanged. In the Lab, use `dir=living|inkwell|current` to compare them.
 
 **Shared language.** Every Inkwell asset follows the same rules:
 - one ink contour (`inkCol()`), with flat cel shadows instead of soft gradients;
@@ -358,5 +363,70 @@ The focus suggestion frames the wagon at 0.382 and pushes in after the curtain.
 
 **Captures.** `node tools/shoot.mjs tools/redesign-captures.json` and `tools/redesign-clips.json` write to `docs/art/redesign/`:
 - matched `before-*` (Original) and `after-*` (Inkwell) stills for the bottom and left docks: day, night, plum Watercolor and the concert;
-- `after-*-default` stills taken with no `dir`, which prove that Inkwell is the default;
+- `after-*-default` stills, taken with no `dir` while Inkwell was the default;
 - `concert-{bottom,left}.webm` (the event and its staging) and `ordinary-{bottom,left}.webm`.
+
+## Living Ink (the default: rebuilt fire and models)
+
+Living Ink (`dir=living`, `DEFAULT_DIR`) keeps all of Inkwell and rebuilds the two things that read as flat at dock
+size: **fire**, and every **cameo and event character**. The flat painters stay in the code as the comparison
+baseline (Inkwell and Original draw them; the Lab shows them beside the new models).
+
+### Fire
+
+The old forge fire was a stack of round glowing blobs. At dock size it read as a lamp, not a fire. `fire.js` replaces
+it everywhere a real flame is wanted (the forge hearth, the forge chimney at full tilt, model `flame` parts):
+
+- **Tongues, not blobs.** Two to four asymmetric tongues grow from one bed. The middle one leads. Each tongue swells,
+  leans with the draught, curls its tip and, at the top of its cycle, **pinches off a lick** that rises, shrinks and
+  vanishes. The silhouette changes; it does not just scale.
+- **Drawn on twos.** The shape updates 12 times a second, like hand-drawn animation, so each step is a new drawing.
+  It runs on `atm.t`, so it never races with game speed.
+- **Flat bands.** Deep red rim, orange, yellow, and a near-white core sitting low at the base. One ink outline goes
+  around the union of the tongues only. Heat (the forge follows GPU load) makes the fire taller, quicker and whiter.
+- **The fire lights its room.** `forgeHearth()` puts the fire in a dark firebox. Banded glow rises from a bed of
+  breathing coals, the inner face of the stone arch catches the light, embers drift up the soot stain over the lintel,
+  and three `light()`s throw warm light onto the forge front, the yard and the chimney. At night the whole forge corner
+  glows. Judge it at the normal bottom dock first (`docs/art/living/forge-bottom-*.png`), then up close.
+
+### Rigged models
+
+Every cameo (26) and every event character (12) is a **jointed 2.5D model** (`rig.js`, data in `js/models/`). Each one
+is a tree of simple solids hung on pivots, cel-shaded with named materials, inked as grouped silhouettes, and moved by
+named clips. The same model object is drawn in gameplay and edited in the Lab. How to build one is in
+[MODEL_BIBLE.md](MODEL_BIBLE.md), *Rigged models*. What the rebuild aims for:
+
+- **A silhouette you can name at 20 px.** Each design has one big shape idea: the kettle-nosed train, the serpent's
+  sine body, the witch's hat and broom, the whale's lamplit belly, the hedgehog postie's spikes.
+- **Faces that act.** Eyes look along the part's facing and blink. Mouths, blush and (where a face needs them) brows are
+  separate parts that clips can move. Event characters show intent through pose: Rowan peeks, waves and trembles; the Count bows with a
+  flourish; the rivals punch, clash and spin; the constable skids, aims and shrugs.
+- **Motion with weight.** Legs and wheels follow travel speed, bodies bob on `abs` channels, and secondary parts
+  (plumes, tails, scarves, ribbons) lag behind on phase-shifted sines. Event clips **blend** (`from`/`mix`) rather than
+  snap: the Count eases into his bow, the rose door opens by amount, and Lumen moves between song poses.
+- **One kingdom.** Models use palette materials (`PAL` keys or hex through `H()`), the same ink colour and width rules
+  as Inkwell, and their own lights (`lamp`, `flame`) feed the same light pass.
+
+**Original redesigns.** Two events drifted toward existing characters in the old art, and their models are new
+designs. *The pink door* is now **Rowan**, a shy kid in a pom-pom beanie with a satchel, at **the Rose Portal**, a garden door
+with a swirled frame, a round window and two panels. *The rival duel* is now **Sorrel** (quilted white jacket, topknot) and **Ember** (fox hood with ears and a
+brush tail). The rest keep their story and
+role but get new drawings: **Lumen** with her lantern skirt, **Clover** the troupe pony, **Fennel** and **Pip** in the
+band, **the Velvet Count** and his bat form, **Constable Juniper**, and the snack-hungry **Shambler**, whose hats and
+shirt colours are per-instance `tint`/`hide`.
+
+### Comparison captures
+
+`node tools/shoot.mjs tools/living-captures.json`, run from `core-defender/`, writes matched pairs to `docs/art/living/`:
+`*-inkwell.png` is the previous art, and `*-living.png` is the rebuild, with the same seed, camera, light and time.
+
+| Capture | Shows |
+| --- | --- |
+| `forge-bottom-*`, `forge-zoom-*`, `night-forge-*` | The forge under GPU load: the bottom dock at native size, a close crop, and night. |
+| `concert-bottom-*`, `concert-left-*`, `concert-zoom-*` | The Starlight Concert in both docks: Lumen, Clover and the band. |
+| `egg-pinkDoor-*`, `egg-batNoble-*`, `egg-rivalDuel-*`, `egg-lastPatrol-*` | The four staged Easter eggs at dock size (crops ×3, no smoothing). |
+| `cameo-{steamTrain,wyrm,broomWitch,catBus,fireflyWhale,biplane}-*` | Six cameos crossing the bottom dock. |
+
+For a live check, use the Lab's **Models** tab (`lab.html#preset=versions&model=lumen`, see
+[VISUAL_LAB.md](VISUAL_LAB.md)). It shows the previous painting and the model side by side at the same scale, time and
+light, a strip at true game size, and the event in every version.

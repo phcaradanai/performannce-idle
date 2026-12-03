@@ -13,7 +13,7 @@ export const VERSIONS = {
   },
   inkwell: {
     name: 'Inkwell',
-    note: 'The redesign (default): a hand-inked storybook kingdom. Confident warm-ink contours and hard cel shadows instead of ' +
+    note: 'The first redesign (the default before Living Ink): a hand-inked storybook kingdom. Confident warm-ink contours and hard cel shadows instead of ' +
       'soft gradients; redrawn crooked cottages, a chunky keep, striped towers and scalloped trees; big-headed villagers ' +
       'with readable trades and faces; props that tell who lives where; a richer palette; and a staged headliner for the ' +
       'Starlight Concert.',

@@ -222,7 +222,24 @@ together so the ordinary scene and the bard's visit are at the same moment in ev
 
 Not yet given a Storybook treatment: foes, animals and companions (no contour), and visitors other than the bard.
 
-## 9. Open issues
+## 9. Living Ink rebuild (2026-12-04)
+
+Living Ink (`dir=living`) is now the default look. Settings > Drawing offers Living Ink, Inkwell and Original. It
+rebuilds the forge fire and every cameo and event character as rigged 2.5D models (Art Bible, *Living Ink*; Model
+Bible §9). The previous flat painters remain for Inkwell and Original and for the Lab's side-by-side views.
+
+| Family | Living Ink | Verification |
+| --- | --- | --- |
+| Forge fire (`fire.js`, `forgeHearth()` in `render.js`) | Curling tongues drawn on twos, licks that pinch off, banded heat, a coal bed, a lit arch, embers and warm light on the yard; it grows with GPU load | Bottom dock day and night, plus a zoom crop, matched against Inkwell (`docs/art/living/forge-*`, `night-forge-*`) |
+| Cameos (26): biplane, boltRunner, broomWitch, catBus, clockworkOwl, comet, coupe, courier, fireflyWhale, fish, halo, kiteDragon, moonRabbit, noodleCart, owls, paperBoat, pennyFarthing, quill, redline, saucer, skiff, steamTrain, sundiver, tram, whirlybird, wyrm | One model each, with a travel clip (`fly`, `run`, `drive`, `swim`, `sail`…) | Lab model workspace: every model turned, every clip played, game-size strip checked. Six crossing the bottom dock matched against Inkwell (`cameo-*`) |
+| Concert: Lumen, Clover the pony, Fennel and Pip (band) | Lumen blends between six song poses; the pony walks and grazes; the band switches between stand and play | Bottom and left docks plus a zoom crop with the staged camera (`concert-*`); *In the scene* in every version frame |
+| Pink door: Rowan and the Rose Portal | New original designs; the door opens by amount; Rowan stands, trembles, looks, peeks and waves | `egg-pinkDoor-*` at dock size |
+| Bat noble: the Velvet Count and his bat form | The bow blends in; the bat flies, gets dizzy and goes splat | `egg-batNoble-*` |
+| Rival duel: Sorrel and Ember | New original designs: stance, punch, kick, clash, uppercut, KO and spin | `egg-rivalDuel-*` |
+| Last patrol: Constable Juniper and the Shamblers | The constable runs, skids, aims, radios and shrugs; each Shambler is tinted, has one hat and shambles, trips or is dazed | `egg-lastPatrol-*` |
+| Renderer cost (`rig.js`) | Exact ellipse and capsule outlines, size-based cylinder detail, tiny parts left unshaded | Mean about 0.19 ms per model at game scale, against 0.02–0.1 ms for the old painters (Model Bible §9) |
+
+## 10. Open issues
 
 Observed but not changed:
 
@@ -250,6 +267,13 @@ Observed but not changed:
   before judging.
 - **Pasture in the vertical dock.** The animals graze behind the barn there, so in the scene only their labels show.
   They were checked on contact sheets instead.
+
+- **Previous paintings cannot turn.** In the model workspace the flat painter stays at its one angle while the model
+  turns. Compare them at the *Game angle*.
+- **Brute gradient error.** `art.js:3187` occasionally logs a non-finite `createRadialGradient` for the brute foe.
+  It predates Living Ink and is unrelated to it.
+- **Model-file edits replace the file.** *Save to file* writes the whole model as JSON, so hand comments inside a
+  model file are not kept. Only the header line is written back.
 
 The original coverage matrix records the first inventory pass. The later checks above extend it. Individual keepsakes,
 every Atelier and Grand Work variation, and every frame of longer events still have partial visual coverage.

@@ -199,7 +199,28 @@ function hull(pts) {   // monotone chain on [x,y,...] points
   up.pop(); lo.pop();
   return lo.concat(up);
 }
-const N = 18, RING = Array.from({ length: N }, (_, i) => [Math.cos((i / N) * TAU), Math.sin((i / N) * TAU)]);
+const ringOf = (n) => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * TAU), Math.sin((i / n) * TAU)]);
+const RING = ringOf(18), RING12 = ringOf(12), RING8 = ringOf(8);
+// level of detail: a cylinder's rings need fewer points when the part is only a few pixels across
+const ringFor = (px) => (px < 5 ? RING8 : px < 14 ? RING12 : RING);
+// the exact outline of a projected ellipsoid (orthographic camera): the image of the unit sphere under the 2×3 map
+// [W · diag(r)] is an ellipse with shape matrix P·Pᵀ. Returns [semi-major, semi-minor, angle].
+function ellipseOf(W, r) {
+  const a0 = W[0] * r[0], a1 = W[1] * r[1], a2 = W[2] * r[2], b0 = W[3] * r[0], b1 = W[4] * r[1], b2 = W[5] * r[2];
+  const A = a0 * a0 + a1 * a1 + a2 * a2, C = b0 * b0 + b1 * b1 + b2 * b2, B = a0 * b0 + a1 * b1 + a2 * b2;
+  const m = (A + C) / 2, d = Math.sqrt(((A - C) / 2) ** 2 + B * B);
+  return [Math.sqrt(m + d), Math.sqrt(Math.max(0, m - d)), 0.5 * Math.atan2(2 * B, A - C)];
+}
+// the outline of a tapered capsule: two end circles joined by their outer tangents
+function capsulePath(a, b, r0, r1) {
+  const P = new Path2D(), dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+  if (d <= Math.abs(r0 - r1) + 1e-6) { const [c, r] = r0 >= r1 ? [a, r0] : [b, r1]; P.arc(c[0], c[1], r, 0, TAU); return P; }
+  const th = Math.atan2(dy, dx), ph = Math.acos(clamp((r0 - r1) / d, -1, 1));
+  P.arc(a[0], a[1], r0, th + ph, th + TAU - ph);
+  P.arc(b[0], b[1], r1, th - ph, th + ph);
+  P.closePath();
+  return P;
+}
 function polyPath(pts, smooth = true) {
   const P = new Path2D();
   if (!smooth || pts.length < 4) { pts.forEach((p, i) => (i ? P.lineTo(p[0], p[1]) : P.moveTo(p[0], p[1]))); P.closePath(); return P; }
@@ -212,7 +233,7 @@ function polyPath(pts, smooth = true) {
 const scaleOf = (M) => (Math.hypot(M[0], M[3], M[6]) + Math.hypot(M[1], M[4], M[7]) + Math.hypot(M[2], M[5], M[8])) / 3;
 
 // Build the projected drawables of one part: [{ depth, draw(g) }]
-function build(part, M, V, ctx) {
+function build(part, M, V, ppu) {
   const k = part.kind, W = mul(V, M), o = part.off || [0, 0, 0];
   if (k === 'node') return [];
   const c = ap(W, o[0], o[1], o[2]);
@@ -220,29 +241,24 @@ function build(part, M, V, ctx) {
   const push = (depth, fn) => items.push({ depth: depth + (part.z || 0) * 0.05, fn, grp: part.group });
   if (k === 'ball' || k === 'lamp' || k === 'eye') {
     const r = Array.isArray(part.r) ? part.r : [part.r || 0.2, part.r || 0.2, part.r || 0.2];
-    const pts = [];
-    for (const [a, b] of RING) {
-      pts.push(ap(W, o[0] + a * r[0], o[1] + b * r[1], o[2]));
-      pts.push(ap(W, o[0] + a * r[0], o[1], o[2] + b * r[2]));
-      pts.push(ap(W, o[0], o[1] + a * r[1], o[2] + b * r[2]));
-    }
-    const hl = hull(pts), rad = Math.max(...hl.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1])));
+    const [ea, eb, et] = ellipseOf(W, r), rad = ea;
+    const outline = () => { const P = new Path2D(); P.ellipse(c[0], c[1], Math.max(ea, 1e-6), Math.max(eb, 1e-6), et, 0, TAU); return P; };
     if (k === 'eye') {
       const fwd = dirOf(W, 1, 0, 0), facing = fwd[2];
-      push(c[2], (g, S, md) => md !== 'ink' && eye(g, S, hl, c, rad, fwd, facing, part));
-    } else push(c[2], (g, S, md) => solid(g, S, polyPath(hl), c, rad, part, k === 'lamp', md));
+      push(c[2], (g, S, md) => md !== 'ink' && eye(g, S, outline, c, rad, fwd, facing, part));
+    } else push(c[2], (g, S, md) => solid(g, S, outline(), c, rad, part, k === 'lamp', md));
   } else if (k === 'capsule') {
     const to = part.to || [0, 0.5, 0], a = ap(W, o[0], o[1], o[2]), b = ap(W, o[0] + to[0], o[1] + to[1], o[2] + to[2]);
-    const sc = scaleOf(W), r0 = (part.r0 ?? 0.08) * sc, r1 = (part.r1 ?? part.r0 ?? 0.08) * sc, pts = [];
-    for (const [x, y] of RING) { pts.push([a[0] + x * r0, a[1] + y * r0]); pts.push([b[0] + x * r1, b[1] + y * r1]); }
-    const hl = hull(pts), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-    push(mid[2], (g, S, md) => solid(g, S, polyPath(hl, false), mid, Math.max(r0, r1) * 1.3, part, false, md));
+    const sc = scaleOf(W), r0 = (part.r0 ?? 0.08) * sc, r1 = (part.r1 ?? part.r0 ?? 0.08) * sc;
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    push(mid[2], (g, S, md) => solid(g, S, capsulePath(a, b, r0, r1), mid, Math.max(r0, r1) * 1.3, part, false, md));
   } else if (k === 'cyl' || k === 'cone') {
     const r = part.r || 0.2, L = part.len || 0.2, ax = part.axis || 'y';
     const at = (u, v, h) => ax === 'x' ? [o[0] + h, o[1] + u, o[2] + v] : ax === 'z' ? [o[0] + u, o[1] + v, o[2] + h] : [o[0] + u, o[1] + h, o[2] + v];
     const h0 = k === 'cone' ? 0 : -L / 2, h1 = k === 'cone' ? -L : L / 2, rTop = k === 'cone' ? 0 : (part.r1 ?? r);
-    const ring0 = RING.map(([u, v]) => ap(W, ...at(u * r, v * r, h0)));
-    const ring1 = rTop > 0 ? RING.map(([u, v]) => ap(W, ...at(u * rTop, v * rTop, h1))) : [ap(W, ...at(0, 0, h1))];
+    const RG = ringFor(scaleOf(W) * Math.max(r, rTop, L / 2) * ppu);
+    const ring0 = RG.map(([u, v]) => ap(W, ...at(u * r, v * r, h0)));
+    const ring1 = rTop > 0 ? RG.map(([u, v]) => ap(W, ...at(u * rTop, v * rTop, h1))) : [ap(W, ...at(0, 0, h1))];
     const hl = hull([...ring0, ...ring1].map((p) => [p[0], p[1], p[2]]));
     const axisV = dirOf(W, ...(ax === 'x' ? [1, 0, 0] : ax === 'z' ? [0, 0, 1] : [0, 1, 0]));
     const rad = Math.max(...hl.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1])));
@@ -297,6 +313,8 @@ function solid(g, S, path, c, rad, part, lamp = false, md = 'both') {
     return;
   }
   if (S.flat) { g.fillStyle = S.flat; g.fill(path); return; }
+  // level of detail: a part under ~3 px across shows no readable shadow crescent, so skip the clipped shading pass
+  if (rad * S.ppu < 1.6 && m.alpha >= 1) { g.fillStyle = m.base; g.fill(path); if (m.ink && md === 'both') { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(path); } return; }
   g.save(); g.globalAlpha *= m.alpha; g.clip(path);
   g.fillStyle = m.shade; g.fill(path);
   const d = rad * 0.34;
@@ -351,13 +369,13 @@ function mark(g, S, pts, part, sc) {
   g.stroke();
 }
 // an eye: white, pupil looking along the head's facing, a catch-light; blinks shut every few seconds
-function eye(g, S, hl, c, rad, fwd, facing, part) {
+function eye(g, S, outline, c, rad, fwd, facing, part) {
   if (facing < -0.55 && !part.always) return;
-  if (S.flat) { g.fillStyle = S.flat; g.fill(polyPath(hl)); return; }
+  if (S.flat) { g.fillStyle = S.flat; g.fill(outline()); return; }
   const blink = part.blink !== false && ((S.t + (part.seed || 0)) % 4.3) > 4.15;
   const m = S.mats[part.mat];
   if (blink) { g.strokeStyle = S.ink; g.lineWidth = Math.max(inkW(S), rad * 0.4); g.beginPath(); g.moveTo(c[0] - rad, c[1]); g.quadraticCurveTo(c[0], c[1] + rad * 0.5, c[0] + rad, c[1]); g.stroke(); return; }
-  const P = polyPath(hl);
+  const P = outline();
   if (!part.dot) { g.fillStyle = m ? m.base : '#fffaf0'; g.fill(P); }
   const look = part.dot ? 0 : 0.35, px = c[0] + fwd[0] * rad * look, py = c[1] + fwd[1] * rad * look, pr = part.dot ? rad : rad * 0.58;
   g.fillStyle = part.pupil ? (S.mats[part.pupil]?.base || S.ink) : S.ink; g.beginPath(); g.ellipse(px, py, pr * 0.85, pr, 0, 0, TAU); g.fill();
@@ -365,24 +383,27 @@ function eye(g, S, hl, c, rad, fwd, facing, part) {
   if (!part.dot) { g.strokeStyle = S.ink; g.lineWidth = inkW(S, 0.8); g.stroke(P); }
 }
 function puffs(g, S, c, sc, part) {
-  const m = S.mats[part.mat] || S.mats._, n = part.n || 4, rise = (part.rise || 1) * sc, drift = (part.drift ?? -1) * sc, r = (part.r || 0.14) * sc;
+  const a0 = g.globalAlpha, m = S.mats[part.mat] || S.mats._, n = part.n || 4, rise = (part.rise || 1) * sc, drift = (part.drift ?? -1) * sc, r = (part.r || 0.14) * sc;
   for (let i = 0; i < n; i++) {
     const u = ((S.t * (part.rate || 0.8) + i / n) % 1 + 1) % 1, a = Math.sin(u * Math.PI) * (part.alpha ?? 0.7);
     const x = c[0] + drift * u + Math.sin(u * 7 + i) * r * 0.3, y = c[1] - rise * u, rr = r * (0.6 + u * 1.3);
-    if (S.flat) continue;
-    g.fillStyle = alpha(m.shade, a); g.beginPath(); g.arc(x + rr * 0.15, y + rr * 0.15, rr, 0, TAU); g.fill();
-    g.fillStyle = alpha(m.base, a); g.beginPath(); g.arc(x, y, rr * 0.9, 0, TAU); g.fill();
+    if (S.flat || a <= 0.01) continue;
+    g.globalAlpha = a0 * a;
+    g.fillStyle = m.shade; g.beginPath(); g.arc(x + rr * 0.15, y + rr * 0.15, rr, 0, TAU); g.fill();
+    g.fillStyle = m.base; g.beginPath(); g.arc(x, y, rr * 0.9, 0, TAU); g.fill();
   }
+  g.globalAlpha = a0;
 }
 function sparkle(g, S, c, sc, part) {
   if (S.flat) return;
-  const m = S.mats[part.mat] || S.mats._, n = part.n || 4, sp = (part.spread || 0.6) * sc, r0 = (part.r || 0.12) * sc;
+  const a0 = g.globalAlpha, m = S.mats[part.mat] || S.mats._, n = part.n || 4, sp = (part.spread || 0.6) * sc, r0 = (part.r || 0.12) * sc;
   for (let i = 0; i < n; i++) {
     const u = ((S.t * (part.rate || 0.7) + i * 0.37) % 1 + 1) % 1, a = Math.sin(u * Math.PI);
     const x = c[0] - u * sp * (part.trail ?? 1.6) + Math.cos(i * 2.4) * sp * 0.4, y = c[1] + Math.sin(i * 3.1 + u * 4) * sp * 0.5, r = r0 * (0.5 + a * 0.6);
-    g.fillStyle = alpha(m.base, a); g.beginPath();
+    g.globalAlpha = a0 * a; g.fillStyle = m.base; g.beginPath();
     g.moveTo(x, y - r); g.quadraticCurveTo(x, y, x + r, y); g.quadraticCurveTo(x, y, x, y + r); g.quadraticCurveTo(x, y, x - r, y); g.quadraticCurveTo(x, y, x, y - r); g.fill();
   }
+  g.globalAlpha = a0;
 }
 
 // ---------------------------------------------------------------- the entry point
@@ -402,7 +423,7 @@ export function drawRig(g, model, o = {}) {
   for (const { M, vis, p } of P.values()) {
     if (hidden && (o.hide.includes(p.id) || hidden.has(p.parent))) { hidden.add(p.id); continue; }
     if (vis <= 0 || p.hide) continue;
-    for (const it of build(p, M, V, g)) { it.id = p.id; items.push(it); }
+    for (const it of build(p, M, V, ppu)) { it.id = p.id; items.push(it); }
   }
   items.sort((a, b) => a.depth - b.depth);
   g.save(); g.lineJoin = 'round'; g.lineCap = 'round';

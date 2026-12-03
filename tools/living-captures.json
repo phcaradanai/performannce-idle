@@ -1,0 +1,409 @@
+{
+ "base": "http://localhost:7789",
+ "shots": [
+  {
+   "out": "docs/art/living/forge-bottom-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('telemetry','gaming');",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/forge-bottom-inkwell.png"
+    },
+    {
+     "out": "docs/art/living/forge-zoom-inkwell.png",
+     "x": 330,
+     "y": 70,
+     "w": 150,
+     "h": 110,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/night-forge-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.93&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('telemetry','gaming');",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/night-forge-inkwell.png",
+     "x": 330,
+     "y": 70,
+     "w": 150,
+     "h": 110,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/concert-bottom-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/concert-bottom-inkwell.png"
+    },
+    {
+     "out": "docs/art/living/concert-zoom-inkwell.png",
+     "x": 420,
+     "y": 20,
+     "w": 560,
+     "h": 200,
+     "scale": 2
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/concert-left-inkwell.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=left&dir=inkwell",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/egg-pinkDoor-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('eggs','pinkDoor')",
+   "steps": 9,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-pinkDoor-inkwell.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-batNoble-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('eggs','batNoble')",
+   "steps": 7,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-batNoble-inkwell.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-rivalDuel-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('eggs','rivalDuel')",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-rivalDuel-inkwell.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-lastPatrol-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('eggs','lastPatrol')",
+   "steps": 5,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-lastPatrol-inkwell.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/cameo-steamTrain-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','steamTrain')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-wyrm-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','wyrm')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-broomWitch-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','broomWitch')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-catBus-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','catBus')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-fireflyWhale-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','fireflyWhale')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-biplane-inkwell.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=inkwell",
+   "setup": "LAB.run('cameos','biplane')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/forge-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('telemetry','gaming');",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/forge-bottom-living.png"
+    },
+    {
+     "out": "docs/art/living/forge-zoom-living.png",
+     "x": 330,
+     "y": 70,
+     "w": 150,
+     "h": 110,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/night-forge-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.93&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('telemetry','gaming');",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/night-forge-living.png",
+     "x": 330,
+     "y": 70,
+     "w": 150,
+     "h": 110,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/concert-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/concert-bottom-living.png"
+    },
+    {
+     "out": "docs/art/living/concert-zoom-living.png",
+     "x": 420,
+     "y": 20,
+     "w": 560,
+     "h": 200,
+     "scale": 2
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/concert-left-living.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=left&dir=living",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/egg-pinkDoor-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('eggs','pinkDoor')",
+   "steps": 9,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-pinkDoor-living.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-batNoble-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('eggs','batNoble')",
+   "steps": 7,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-batNoble-living.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-rivalDuel-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('eggs','rivalDuel')",
+   "steps": 6,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-rivalDuel-living.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/egg-lastPatrol-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('eggs','lastPatrol')",
+   "steps": 5,
+   "after": 4500,
+   "crops": [
+    {
+     "out": "docs/art/living/egg-lastPatrol-living.png",
+     "x": 560,
+     "y": 110,
+     "w": 480,
+     "h": 120,
+     "scale": 3
+    }
+   ]
+  },
+  {
+   "out": "docs/art/living/cameo-steamTrain-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','steamTrain')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-wyrm-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','wyrm')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-broomWitch-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','broomWitch')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-catBus-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','catBus')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-fireflyWhale-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','fireflyWhale')",
+   "steps": 7,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/living/cameo-biplane-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&day=0.45&art=classic&edge=bottom&dir=living",
+   "setup": "LAB.run('cameos','biplane')",
+   "steps": 7,
+   "after": 4500
+  }
+ ]
+}

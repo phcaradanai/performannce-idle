@@ -181,3 +181,101 @@ Compare against these in the Lab, at game size and at 3× game size:
 4. Run `LAB.measure()`. It must fit the scale order, and the Art Bible table must be updated if a number moved.
 5. Look at it in the scene: Normal and Watercolor, day and night, two palettes, a narrow dock.
 6. Run `LAB.sweep()`. Then update [INVENTORY.md](INVENTORY.md).
+
+## 9. Rigged models (Living Ink)
+
+Cameos and event characters are **rigged 2.5D models**, not painters. A model is a data file
+(`public/js/models/<id>.js`, listed in `models/index.js`) that `rig.js` poses, projects through a yaw/pitch camera,
+depth-sorts and draws as cel-shaded, ink-outlined solids every frame. The game draws the file's object, and the Lab
+edits that same object live, so what an artist adjusts is what plays. The model file is the source of truth: change it
+in the Lab and save, or edit the JSON by hand.
+
+### Space and scale
+
+- Model units, **x forward** (direction of travel), **y down**, **z toward the viewer**. Mirrored travel is a
+  negative x-scale applied by the caller. The key light stays where the world has it.
+- **Cameos** follow the cameo contract: the ground line is at `y = 0.6`, and the body sits about within x −2..2.
+  `wonders.js` scales by the cameo's size and calls `drawRig(g, model, { t, pitch })`; the vertical dock passes a
+  higher pitch (`rigPitchTop`).
+- **Event characters** stand on `y = 0` (`"ground": 0`). The event's painter places the feet and scales one unit to
+  its own figure unit. `gameScale` (px per unit = `cam.ks × gameScale`) tells the Lab what that is,
+  `viewScale` sizes the Lab viewport, `event` names the catalog event, and `sceneAt` is how many seconds into the event
+  the Lab's scene preview starts.
+- `cam` `{ yaw, pitch }` is the model's game angle. Most face three-quarters (`yaw ≈ 0.3`), so the far side shows.
+
+### Parts
+
+A part is one primitive on a pivot: `id`, `parent`, `at` (pivot in the parent's space), `rot`, `s`, `off`, `mat`.
+Kinds: `ball`, `capsule` (a tapered limb from the pivot to `to`), `cyl` (with `spokes` for wheels), `cone`, `box`,
+`plate` (a smooth closed shape in the local xy plane: sails, wings, manes, capes), `mark` (an open stroke: mouths,
+trim, ribs), `eye` (pupil, catch-light, blink, looks along its facing), `lamp`, `flame` (the `fire.js` flame), `puffs`
+(steam and smoke), `sparkle`, and `node` (a bare pivot for animation).
+
+- **Pivot where the joint is.** A leg's pivot is the hip, and an arm's is the shoulder. An empty `node` above a
+  group of parts lets one channel swing them all: a neck and head, a whole tail, a door leaf.
+- **Group the body.** Parts that share `"group"` are outlined together, then filled, so a body built of several solids
+  reads as one silhouette with no seams. A group draws at the depth of its **back-most** part. If another part
+  (a face, a chin) must stay in front of it, give the group's parts a negative `z` bias, as on Lumen's bodice (`z: -3`)
+  and neck (`z: -4`).
+- **Depth.** Parts sort by projected centre, plus `z × 0.05`. Use `z` only to settle real ties: an arm that should
+  cross the chest (`z: 2`), blush on the cheek (`z: 1`).
+- **Thin shapes face the viewer.** A `cyl` seen end-on is a disc; draw ribs and seams as `mark`s on the surface
+  instead. Plates are flat, so put them where the camera sees their face.
+
+### Kits
+
+`models/kit.js` holds reusable assemblies. `folk` is the picture-book person: big head, bean body, tube limbs, ~1.34
+units tall, pivot at the hips, with the clips stand, walk, run, sit, ride, pedal, wave, cheer and sing. A model
+instances it with `{ "id": "k", "kit": "folk", "at": [0, -0.46 * k, 0], "s": k, "mats": { "coat": "jumper", … },
+"clip": "walk" }`, where `at` y of `−0.46 × s` puts the feet on y = 0. `"clips": { modelClip: kitClip }` maps the
+model's clips onto the kit's, and `"over": { "head": { … } }` changes one kit part for this model only. Kit parts are
+addressed as `k.head`, `k.armF` (as parents, in clips and in the Lab). Hats, hair, props and faces hang off them.
+
+### Materials
+
+`"mats": { id: { base, shade?, gloss?, ink?, back?, alpha?, glow? } }`. `base` is a `PAL` key (follows the palette) or
+a hex that goes through `H()`. Shade and lite come from it unless they are given. `glow: true` makes a material
+self-lit, with no shadow (lanterns, windows, the whale's belly). `ink: false` drops the outline for soft additions
+(blush, steam). Keep to the palette. A model should read in ember, plum and night as well as in the default.
+
+### Clips
+
+`"clips": { name: { ch: { partId: { channel: value } } } }`. Channels move the pivot (`x y z`), rotate (`rx ry rz`),
+scale (`s sx sy sz`) or show and hide (`vis`). A value is a constant or one of:
+
+- `["sin", amp, hz, phase, bias]` for swings, sways and bobs. Offset the phase down a chain (tail, scarf, plume),
+  so the tip lags behind the root;
+- `["abs", amp, hz, phase, bias]` for the bounce of a step (one bump per footfall);
+- `["spin", radPerSec]` for wheels, propellers and rotors;
+- `["keys", period, [[u, v], …]]` for a timed beat: a graze, a bow, a door swing.
+
+`drawRig(g, model, { t, clip, from, mix, yaw, pitch, tint, hide, glow, flat })`:
+
+- `from` with `mix` 0..1 eases from one clip's pose to another. Events use it for bows, openings and pose
+  changes, so nothing snaps.
+- `tint` `{ matId: '#hex' }` recolours materials for one draw (cached per model). The Shambler's shirts use it.
+- `hide` `[partId]` leaves out parts and their children. The Shambler picks one hat this way.
+- `flat` fills every part with one colour, for the squint test.
+
+### Building and checking a rigged model
+
+1. Start from the old painter's story and the real anatomy (§4). Pick one silhouette idea that names it at 20 px.
+2. Write the model file: parts from the ground up, pivots at joints, grouped body, palette materials, one or more
+   clips. Register it in `models/index.js`.
+3. In the painter's module, draw the model under `RIG` and keep the old painter for the other versions:
+   `if (RIG && MODELS.id) drawRig(…) else oldPainter(…)`. Export the old painter in the module's `*Painters` map, so
+   the Lab can draw it beside the model.
+4. Open it in the Lab's **Models** tab (`lab.html#preset=versions&model=<id>`). Turn it, check the game angle, side
+   and top. Watch every clip, check *Silhouette*, then the game-size strip (it must read at the strip's 1×), then
+   *▶ In the scene* in every version frame.
+5. Check it in gameplay: the bottom and left docks, day and night, Normal and Watercolor. Recapture its pair with
+   `tools/living-captures.json`. Update [INVENTORY.md](INVENTORY.md).
+
+**Cost.** A posed model is redrawn every frame, so geometry is kept analytic. A ball's outline is the exact projected
+ellipse (`ellipseOf`), and a capsule's is two arcs and their tangents (`capsulePath`). Cylinders use 8, 12 or 18 ring
+points depending on their size on screen, and a part under ~3 px skips the clipped shadow pass. Measured at game
+scale (one model per draw, best of five): a mean of about 0.19 ms per model, 0.1 ms for a folk-kit character, and
+0.3–0.6 ms for the busiest cameos (trains, carts and others with steam puffs). The old flat painters cost 0.02–0.1 ms.
+Cameos are brief crossings, and event characters appear only during their event. Keep a cameo under about 50
+parts. Hide what the camera never sees rather than adding detail there, and measure a new model with the snippet in
+[VISUAL_LAB.md](VISUAL_LAB.md).

@@ -6,6 +6,7 @@ for a random encounter and without touching anyone's save. Use it before and aft
 ```
 PORT=7788 node server/server.js        # the core-defender-dev launch entry
 http://localhost:7788/lab.html
+CD_LAB_WRITE=1 PORT=7788 node server/server.js   # also lets the model workspace save model files
 ```
 
 Because the sandbox is sealed (see *Safety*), it is designed to run beside a live kingdom on 7777 too. So far it has only
@@ -24,11 +25,12 @@ it still follow `lang`.
 | **Storyboard** | Runs a whole catalog group in turn and keeps stills at chosen times (e.g. `1,3.5,7` s) in one table. |
 | **Contact sheets** | Production painters on one ground line at **true relative size** beside a 1-unit reference villager: guests, mobs, villagers, companions (with Biscuit), farm animals, heroes, guardians, expedition NPCs, buildings, province props (coast, dune, tundra: the igloo lives here), trees. Each cell is cropped to what the model paints. **View** switches Side and Top (vertical docks); **Game size** sets the scale to the first frame's real pixels per unit; *Silhouette* fills them with ink for the squint test. See [MODEL_BIBLE.md](MODEL_BIBLE.md). |
 | **Gallery** | Every item of a catalog group pulled out of the scene **one by one**, for judging model and art direction up close: visitors, cameos, Easter eggs, wonders, glass moments, sky events, creatures, celebrations, spectacles, foes, companions, cosmetics, anything in the catalog. A dedicated showcase frame renders at **Detail** 1×, 2× (default) or 3× resolution with the look settings above; for each item it resets, watches the quiet scene for a second (whatever moves then is not the item), triggers it, and keeps the largest changed region over the chosen times (cameos cross the screen, so one moment is not enough). Each tile shows a **cut-out** (unchanged pixels removed, on checker paper) beside the in-context crop at native size (*with its surroundings*, on by default, shows that crop). While it captures, the kingdom and the sky's clock are held (`W.live.labHold`, runtime only, never saved) so villagers, road traffic and drifting clouds are not mistaken for the item; the item's own system keeps running. Celebrations, spectacles and Easter eggs are staged with villagers, so those groups run with the kingdom live. Nearby pieces are joined (three owl wagons come out as one procession); slow arrivals get later looks (12 s, 20 s) only when nothing has appeared by the last chosen time. If the changed region covers over half the frame the item is retried once; an item with no visible change comes back as the whole frame, sharp, labelled *whole frame*. One capture runs at a time (the buttons are disabled meanwhile). *Capture every group* runs them all. It keeps rendering while another tab is open. |
-| **Version** (art direction) | Picks a named look from `js/artdir.js` for every frame: **Current** (the shipped art, always the default) or **Storybook Ink**, and any later direction. Versions change only how things are painted, never where they are, what they do or how long they last. Only a Lab frame can paint a non-current version (`dir=` is ignored without `lab=1` and the sealed guard), and it is never saved. Every version stays in the list, so later directions can be compared with earlier ones. |
+| **Version** (art direction) | Picks a named look from `js/artdir.js` for every frame: **Living Ink** (the game's default), **Inkwell**, **Current** (the first look, *Original* in the game's Settings), **Storybook Ink**, and any later direction. Versions change only how things are painted, never where they are, what they do or how long they last. A Lab frame can paint any version (`dir=`); a normal page accepts only the three player versions. The choice is never written to the kingdom save. Every version stays in the list, so later directions can be compared with earlier ones. |
+| **Models** (model workspace) | Every rigged cameo and event character (`js/models/`, drawn by `js/rig.js`). Choosing one, here or by clicking its cameo or event in the Catalog, opens it at once. **Previous painting** (the flat painter Inkwell and Original still use) sits beside the **Living Ink model**, at the same scale, clock and light. Drag the model to turn it and use the wheel to zoom; *Turn*, *Tilt* and *Zoom* sliders and *Game angle / Side / ¾ / Front / Top* set the camera. **Clip**, play/pause, a **Time** scrubber and **Speed** drive both views together. **Parts**: click a pivot dot or a list entry to select a part, then edit its position, rotation, scale, size fields, material, depth bias and visibility, or its animation channels (add, edit or remove `sin`/`abs`/`spin`/`keys`). *Move pivot* drags a pivot in the view. **Materials**: colour, shade, gloss, alpha and glow per material. Every edit goes into the model object inside every game frame, so the viewport, the **game-size strip** (previous and new at the first frame's real pixels per unit, 1×–3×) and the kingdom frames all change on the next frame. *Silhouette* is the squint test. **▶ In the scene** runs the asset in every frame from the current time (a cameo crosses; an event starts `sceneAt` seconds in, with its staged camera). **Versions side by side** loads a held frame per version for that comparison. **Save to file** writes `js/models/<id>.js` when the dev server runs with `CD_LAB_WRITE=1`, **Copy JSON** works everywhere, and **Revert** restores the opened state. The flat painters cannot turn, so the previous view keeps its one angle. |
 | **Version presets** | *Versions side by side*: a 960×540 showcase per version. *Versions · docks · modes*: every version × Normal and Watercolor, in the 1600×230 bottom dock and the 330×800 vertical dock. Both start **held** (see below) so their frames stay matched. |
 | **Hold all / Run all, +5 s** | A held frame pauses the whole kingdom (villagers, guests, events, weather, telemetry and the sky's clock). **+5 s** steps every frame together in fixed 0.1 s ticks, interleaved across frames, so the same visitor or event is at the same age, pose and place in each version. Trigger an event in every frame (catalog click), then step to the moment you want to compare. |
 | **Inventory** | The live registry listing, as Markdown, for `docs/INVENTORY.md`. |
-| **Copy link** | The URL hash reproduces the view: `lab.html#preset=palettes&day=0.8&season=3&weather=storm`. `&sheet=mobs&ks=40&view=top` opens a contact sheet; `&bare=1` hides the controls for screenshots; `&gallery=cameos` opens the Gallery and captures that group. |
+| **Copy link** | The URL hash reproduces the view: `lab.html#preset=palettes&day=0.8&season=3&weather=storm`. `&sheet=mobs&ks=40&view=top` opens a contact sheet; `&bare=1` hides the controls for screenshots; `&gallery=cameos` opens the Gallery and captures that group; `#preset=versions&model=lumen` opens the model workspace on Lumen over one frame per version. |
 
 ## Console API (inside any frame)
 
@@ -43,6 +45,19 @@ LAB.catalog();   LAB.sheet('mobs', canvas, { ks: 40, view: 'top', silhouette: tr
 await LAB.sweep({ wait: 700 });        // smoke test: triggers every item, returns anything that threw
 LAB.snap(360);   LAB.inventory();      LAB.state();
 await LAB.gallery('celebrations', { only: ['fireworks'], times: [1, 2.5, 4.5, 7] })   // → items: { name, box, url (crop), cut (cut-out PNG), ks }
+```
+
+Rigged models (Living Ink frames):
+
+```js
+LAB.rig.list();                         // [{ id, name, kind, event, old }] every model; LAB.rig.modelFor('concert') → 'lumen'
+LAB.rig.draw(ctx, 'lumen', { t: 1.3, clip: 'heart', yaw: 0.6 });   // the model, into any canvas (model units)
+LAB.rig.drawOld(ctx, 'lumen', 1.3, 'heart');                        // the previous flat painter, same units
+LAB.rig.models.lumen;  LAB.rig.touch('lumen');                      // the live object the game draws; touch after editing
+// cost at game scale: time a draw in a loop
+const g = document.createElement('canvas').getContext('2d'), t0 = performance.now();
+for (let i = 0; i < 300; i++) { g.setTransform(14, 0, 0, 14, 150, 150); LAB.rig.draw(g, 'wyrm', { t: i / 60 }); }
+(performance.now() - t0) / 300;         // ms per draw
 ```
 
 `LAB.measure(family)` returns `[name, height, width, lift]` in reference-villager heights (opaque pixels only). Use it to
