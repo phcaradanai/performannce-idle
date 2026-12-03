@@ -9,7 +9,7 @@ import * as A from './art.js';
 import { GUESTS, GUEST_KEYS, KEEPS, guestDebug, guestFigure } from './guests.js';
 import { cameos } from './cameos.js';
 import { wonderDebug, cameoPainter, cameoSizeFor } from './wonders.js';
-import { drawRig, pivots as rigPivots, touch as rigTouch } from './rig.js';
+import { drawRig, pivots as rigPivots, touch as rigTouch, flatParts } from './rig.js';
 import { MODELS } from './models/index.js';
 import { CELEB_KEYS, celebrationDebug } from './celebrations.js';
 import { SPECTACLE_KEYS, SKY_CHARMS, spectacleDebug } from './spectacles.js';
@@ -505,6 +505,8 @@ const RIG_API = {
   // the previous painter (the flat illustration) in the same unit space, for side-by-side comparison
   drawOld(ctx, id, t) { const fn = cameoPainter(id); if (!fn) return false; fn(ctx, t); return true; },
   pivots: (id, o) => (MODELS[id] ? rigPivots(MODELS[id], o) : []),
+  // every part as drawn (kit instances expanded to '<instance>.<part>')
+  parts: (id) => (MODELS[id] ? flatParts(MODELS[id]) : []),
   touch: (id) => MODELS[id] && rigTouch(MODELS[id]),
   // pixels per model unit when this frame shows the cameo (its real size at this dock)
   gameSize: (id) => (cameos[id] ? cameoSizeFor(id) : cam.ks * 1.4),
@@ -512,6 +514,20 @@ const RIG_API = {
   scene(id, age = 0, play = false) { if (cameos[id]) { wonderDebug.start(id, age); hold(!play); return true; } return false; },
   replace(id, data) { if (!MODELS[id]) return; for (const k of Object.keys(MODELS[id])) delete MODELS[id][k]; Object.assign(MODELS[id], JSON.parse(JSON.stringify(data))); rigTouch(MODELS[id]); },
   palette: () => ({ pal: themeId, PAL: { ...PAL } }),
+  // an inspection sheet: three camera angles, a motion strip and the squint silhouette at game size, the old painting
+  turntable(cv, id, t = 1) {
+    const g = cv.getContext('2d'), W = cv.width, Hh = cv.height, gs = Math.round(RIG_API.gameSize(id));
+    g.fillStyle = '#dde9e6'; g.fillRect(0, 0, W, Hh);
+    const at = (x, y, s, fn) => { g.save(); g.translate(x, y); g.scale(s, s); fn(); g.restore(); };
+    at(W * 0.5, Hh * 0.32, W * 0.14, () => drawRig(g, MODELS[id], { t }));
+    at(W * 0.2, Hh * 0.72, W * 0.07, () => drawRig(g, MODELS[id], { t: t + 0.4, yaw: 1.25 }));
+    at(W * 0.78, Hh * 0.72, W * 0.07, () => drawRig(g, MODELS[id], { t: t + 0.8, yaw: -0.6, pitch: 0.5 }));
+    for (let i = 0; i < 4; i++) at(W * (0.08 + i * 0.13), Hh * 0.94, gs, () => drawRig(g, MODELS[id], { t: t + i * 0.37 }));
+    at(W * 0.68, Hh * 0.94, gs, () => cameoPainter(id)?.(g, t));
+    at(W * 0.88, Hh * 0.94, gs, () => drawRig(g, MODELS[id], { t, flat: '#46374f' }));
+    g.fillStyle = '#46374f'; g.font = '12px Segoe UI'; g.fillText(`${id} · game size ${gs} px/unit · motion strip | previous | silhouette`, 8, 16);
+    return gs;
+  },
 };
 export function install(ctx) {
   hook.fitKingdom = ctx.fitKingdom; hook.advance = ctx.advance;

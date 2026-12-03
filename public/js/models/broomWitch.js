@@ -1,0 +1,68 @@
+// Rigged model (Living Ink) · data only: the Visual Lab model workspace edits and saves this file. See js/rig.js.
+export default {
+  "id": "broomWitch",
+  "name": "Hazel, the Hedge-Witch",
+  "ink": 0.045,
+  "cam": {"yaw":0.28,"pitch":0.14},
+  "mats": {
+    "robe": {"base":"#7a5ea6"},
+    "robeDark": {"base":"#4f3f75"},
+    "gold": {"base":"#e8b752","gloss":0.7},
+    "skin": {"base":"#f1c7a0"},
+    "hair": {"base":"#d9763f"},
+    "stock": {"base":"#3f8f86"},
+    "boots": {"base":"#4a3646"},
+    "blush": {"base":"#f08f86"},
+    "wood": {"base":"#9a6a48"},
+    "straw": {"base":"#e2b969"},
+    "scarf": {"base":"#46b0a0","back":"#2f7f76"},
+    "star": {"base":"#fff0b0","glow":true},
+    "cat": {"base":"#3c3446"},
+    "catEye": {"base":"#ffd95e"}
+  },
+  "parts": [
+    {"id":"rig","kind":"node","at":[0,0,0]},
+    {"id":"broom","parent":"rig","kind":"capsule","at":[-1.7,0.22,0],"to":[3.2,-0.3,0],"r0":0.05,"r1":0.04,"mat":"wood"},
+    {"id":"bristles","parent":"broom","kind":"cone","at":[0.02,0,0],"rot":[0,0,1.64],"r":0.24,"len":0.7,"mat":"straw"},
+    {"id":"tie","parent":"broom","kind":"cyl","axis":"x","r":0.075,"len":0.08,"at":[0.08,-0.005,0],"mat":"scarf"},
+    {"id":"trail","parent":"broom","kind":"sparkle","at":[-0.4,0,0],"n":5,"r":0.13,"spread":0.5,"rate":0.8,"mat":"star","z":-2},
+    {"id":"cape","parent":"rig","kind":"plate","at":[-0.02,-0.62,-0.06],"pts":[[0.05,0],[-0.32,0.06],[-0.78,0.3],[-0.62,0.42],[-0.3,0.38],[0.06,0.3]],"mat":"robeDark","z":-1},
+    {"id":"witch","parent":"rig","kit":"folk","at":[0.12,-0.12,0],"s":0.92,"clip":"ride","mats":{"coat":"robe","trim":"gold","skin":"skin","hair":"hair","legs":"stock","boots":"boots","blush":"blush"},
+     "over":{"head":{"r":[0.25,0.23,0.23]},"hair":{"r":[0.27,0.2,0.25],"at":[-0.06,-0.05,0]}}},
+    {"id":"braid","parent":"witch.head","kind":"capsule","at":[-0.18,0.02,0],"to":[-0.22,0.28,0],"r0":0.07,"r1":0.05,"mat":"hair"},
+    {"id":"hatBrim","parent":"witch.head","kind":"cyl","axis":"y","r":0.4,"r1":0.36,"len":0.035,"at":[-0.03,-0.19,0],"rot":[0,0,0.12],"mat":"robeDark"},
+    {"id":"hatBand","parent":"hat","kind":"cyl","axis":"y","r":0.205,"len":0.06,"at":[0,-0.04,0],"mat":"gold"},
+    {"id":"hat","parent":"hatBrim","kind":"cone","r":0.22,"len":0.56,"at":[0,-0.01,0],"rot":[0,0,0.26],"mat":"robeDark"},
+    {"id":"hatTip","parent":"hat","kind":"cone","r":0.09,"len":0.3,"at":[-0.02,-0.5,0],"rot":[0,0,1.15],"mat":"robeDark"},
+    {"id":"hatStar","parent":"hatTip","kind":"lamp","r":0.05,"at":[0,-0.31,0],"mat":"star","glow":2.2},
+    {"id":"scarf1","parent":"witch.torso","kind":"plate","at":[0.02,-0.45,0.05],"pts":[[0,0],[-0.3,-0.04],[-0.7,0.05],[-0.66,0.13],[-0.3,0.09],[0,0.07]],"mat":"scarf","z":3},
+    {"id":"scarf2","parent":"scarf1","kind":"plate","at":[-0.66,0.08,0],"pts":[[0,-0.05],[-0.28,-0.02],[-0.36,0.06],[-0.1,0.07]],"mat":"scarf","z":3},
+    {"id":"lanternPole","parent":"broom","kind":"mark","at":[3.0,-0.27,0.02],"pts":[[0,0],[0.05,0.14],[0.05,0.3]],"w":0.02,"always":true},
+    {"id":"lantern","parent":"broom","kind":"node","at":[3.05,0.03,0.02]},
+    {"id":"lanternCage","parent":"lantern","kind":"cyl","axis":"y","r":0.09,"len":0.16,"at":[0,0.08,0],"mat":"robeDark"},
+    {"id":"lanternLight","parent":"lantern","kind":"lamp","r":0.075,"at":[0,0.08,0.02],"mat":"star","glow":3},
+    {"id":"cat","parent":"broom","kind":"node","at":[1.05,-0.2,0.02]},
+    {"id":"catBody","parent":"cat","kind":"ball","r":[0.15,0.13,0.11],"at":[0,0,0],"mat":"cat"},
+    {"id":"catHead","parent":"cat","kind":"ball","r":[0.12,0.11,0.1],"at":[0.06,-0.17,0],"mat":"cat"},
+    {"id":"catEarF","parent":"catHead","kind":"cone","r":0.045,"len":0.09,"at":[0.03,-0.08,0.05],"rot":[0,0,0.2],"mat":"cat"},
+    {"id":"catEarB","parent":"catHead","kind":"cone","r":0.045,"len":0.09,"at":[0.0,-0.08,-0.05],"rot":[0,0,-0.1],"mat":"cat"},
+    {"id":"catEye","parent":"catHead","kind":"eye","r":0.03,"at":[0.09,-0.01,0.05],"mat":"catEye"},
+    {"id":"catTail","parent":"cat","kind":"mark","at":[-0.12,0.02,0],"pts":[[0,0],[-0.22,-0.08],[-0.18,-0.3]],"w":0.05,"mat":"cat","always":true}
+  ],
+  "clip": "fly",
+  "clips": {
+    "fly": { "ch": {
+      "rig": {"y":["sin",0.07,0.65,0,0],"rz":["sin",0.05,0.65,0.25,-0.04]},
+      "witch.legF": {"rz":["sin",0.12,0.65,0,-0.45]},
+      "witch.legB": {"rz":["sin",0.12,0.65,0.3,-0.35]},
+      "witch.head": {"rz":["sin",0.08,0.33,0,0.05]},
+      "cape": {"rz":["sin",0.12,1.7,0,0],"sx":["sin",0.08,1.7,0.25,0]},
+      "scarf1": {"rz":["sin",0.16,1.9,0,0.05]},
+      "scarf2": {"rz":["sin",0.3,1.9,0.2,0]},
+      "lantern": {"rz":["sin",0.22,0.65,0.6,0.1]},
+      "hatTip": {"rz":["sin",0.15,0.65,0.4,1.05]},
+      "catHead": {"ry":["sin",0.4,0.18,0,0.3]},
+      "catTail": {"rz":["sin",0.35,0.9,0,0]}
+    } }
+  }
+};

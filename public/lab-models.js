@@ -26,7 +26,18 @@ function edit(fn) {
   for (const L of frames()) { const m = L.rig.models[st.id]; if (m) { fn(m); L.rig.touch(st.id); } }
   st.dirty = true; $('mdDirty').hidden = false;
 }
-const partOf = (m, id) => m.parts.find((p) => p.id === id);
+// parts as drawn (kits expanded); a kit part's edits go to its instance's "over" (this model only, the kit stays)
+const flat = () => host()?.rig.parts(st.id) || [];
+const partOf = (_m, id) => flat().find((p) => p.id === id);
+function setField(pid, fn) {
+  const cur = { ...partOf(null, pid) };
+  edit((m) => {
+    const real = m.parts.find((p) => p.id === pid);
+    if (real) return fn(real, cur);
+    const [inst, inner] = pid.split('.'), ip = m.parts.find((p) => p.id === inst);
+    if (ip) fn(((ip.over ||= {})[inner] ||= {}), cur);
+  });
+}
 
 // ------------------------------------------------------------------ open
 export async function openModel(id) {
@@ -134,11 +145,15 @@ function bindViewport(cv) {
 }
 // moving a pivot: find how a unit change of `at` x/y/z moves it on screen, then solve for the drag (least squares)
 function movePivot(dx, dy) {
-  const m = model(), p = partOf(m, st.sel); if (!p) return;
-  const L = host(), at = p.at || (p.at = [0, 0, 0]);
+  const L = host(), p = partOf(null, st.sel); if (!p) return;
   const where = () => L.rig.pivots(st.id, viewOpts()).find((q) => q.id === st.sel);
-  const base = where(), J = [];
-  for (let i = 0; i < 3; i++) { at[i] += 0.01; L.rig.touch(st.id); const q = where(); J.push([(q.x - base.x) / 0.01, (q.y - base.y) / 0.01]); at[i] -= 0.01; }
+  // a pivot moves with its parent's frame: measure how a unit change of each `at` axis moves it on screen
+  const base = where(), J = [], at0 = (p.at || [0, 0, 0]).slice();
+  const probe = (v) => { const m = L.rig.models[st.id], real = m.parts.find((q) => q.id === st.sel);
+    if (real) real.at = v; else { const [inst, inner] = st.sel.split('.'); const ip = m.parts.find((q) => q.id === inst); ((ip.over ||= {})[inner] ||= {}).at = v; }
+    L.rig.touch(st.id); };
+  for (let i = 0; i < 3; i++) { const v = at0.slice(); v[i] += 0.01; probe(v); const q = where(); J.push([(q.x - base.x) / 0.01, (q.y - base.y) / 0.01]); }
+  probe(at0);
   const sx = dx / vpNew.ppu, sy = dy / vpNew.ppu;
   // minimal-norm solution of J^T d = s (2 equations, 3 unknowns)
   const A = [[0, 0], [0, 0]];
@@ -147,8 +162,7 @@ function movePivot(dx, dy) {
   const det = A[0][0] * A[1][1] - A[0][1] * A[1][0]; if (Math.abs(det) < 1e-9) return;
   const l0 = (A[1][1] * sx - A[0][1] * sy) / det, l1 = (A[0][0] * sy - A[1][0] * sx) / det;
   const d = J.map((j) => j[0] * l0 + j[1] * l1);
-  const idx = m.parts.indexOf(p);
-  edit((mm) => { const pp = mm.parts[idx]; pp.at = (pp.at || [0, 0, 0]).map((v, i) => +(v + d[i]).toFixed(4)); });
+  setField(st.sel, (h) => { h.at = at0.map((v, i) => +(v + d[i]).toFixed(4)); });
   panel(true);
 }
 
@@ -167,11 +181,10 @@ function numRow(label, get, set, range, step = 0.01) {
   return row;
 }
 function vecRows(box, label, p, key, n, range, def) {
-  const idx = model().parts.indexOf(p);
   for (let i = 0; i < n; i++) {
     const ax = 'xyz'[i];
     box.append(numRow(`${label} ${ax}`, () => (Array.isArray(p[key]) ? p[key][i] : (p[key] ?? def[i])),
-      (x) => edit((m) => { const pp = m.parts[idx]; let v = pp[key]; v = Array.isArray(v) ? v.slice() : n === 3 && typeof v === 'number' ? [v, v, v] : def.slice(); v[i] = x; pp[key] = v; }), range));
+      (x) => setField(p.id, (h, cur) => { let v = h[key] ?? cur[key]; v = Array.isArray(v) ? v.slice() : typeof v === 'number' ? [v, v, v] : def.slice(); v[i] = x; h[key] = v; }), range));
   }
 }
 function panel(valuesOnly = false) {
@@ -179,9 +192,9 @@ function panel(valuesOnly = false) {
   if (!valuesOnly) {
     const list = $('mdParts'); list.textContent = '';
     const depth = (p) => (p.parent ? 1 + depth(partOf(m, p.parent) || {}) : 0);
-    for (const p of m.parts) {
+    for (const p of flat()) {
       const b = document.createElement('button'); b.className = 'mdPart' + (p.id === st.sel ? ' on' : '') + (p.hide ? ' off' : '');
-      b.style.paddingLeft = 6 + depth(p) * 12 + 'px'; b.innerHTML = `${p.id} <i>${p.kind}${p.mat ? ' · ' + p.mat : ''}</i>`;
+      b.style.paddingLeft = 6 + depth(p) * 12 + 'px'; b.innerHTML = `${p._inner ? p._inner : p.id} <i>${p.kit ? 'kit ' + p.kit : p.kind}${p.mat ? ' · ' + p.mat : ''}${p.over || (p._kit && m.parts.find((q) => q.id === p._kit)?.over?.[p._inner]) ? ' · edited' : ''}</i>`;
       b.onclick = () => select(p.id);
       list.append(b);
     }
@@ -189,21 +202,20 @@ function panel(valuesOnly = false) {
   const box = $('mdFields'); box.textContent = '';
   const p = st.sel && partOf(m, st.sel);
   if (p) {
-    const idx = m.parts.indexOf(p);
-    const h = document.createElement('h4'); h.textContent = p.id + ' · ' + p.kind; box.append(h);
+    const h = document.createElement('h4'); h.textContent = p.id + ' · ' + (p.kit ? 'kit ' + p.kit : p.kind) + (p._kit ? ' (kit part: edits apply to this model only)' : ''); box.append(h);
     const vis = document.createElement('label'); vis.innerHTML = '<input type="checkbox"> hidden'; vis.querySelector('input').checked = !!p.hide;
-    vis.querySelector('input').onchange = (e) => { edit((mm) => { mm.parts[idx].hide = e.target.checked; }); panel(); };
+    vis.querySelector('input').onchange = (e) => { setField(p.id, (hh) => { hh.hide = e.target.checked; }); panel(); };
     const ms = document.createElement('select'); for (const k of Object.keys(m.mats)) ms.append(new Option(k, k)); ms.value = p.mat || '';
-    ms.onchange = () => { edit((mm) => { mm.parts[idx].mat = ms.value; }); panel(); };
+    ms.onchange = () => { setField(p.id, (hh) => { hh.mat = ms.value; }); panel(); };
     const ml = document.createElement('label'); ml.append('material ', ms); box.append(ml, vis);
     vecRows(box, 'at', p, 'at', 3, RANGES.at, [0, 0, 0]);
     vecRows(box, 'rot', p, 'rot', 3, RANGES.rot, [0, 0, 0]);
-    box.append(numRow('s', () => (Array.isArray(p.s) ? p.s[0] : p.s ?? 1), (x) => edit((mm) => { mm.parts[idx].s = x; }), RANGES.s));
+    box.append(numRow('s', () => (Array.isArray(p.s) ? p.s[0] : p.s ?? 1), (x) => setField(p.id, (hh) => { hh.s = x; }), RANGES.s));
     for (const f of KIND_FIELDS[p.kind] || []) {
       if (f === 'to' || f === 'size' || (f === 'r' && Array.isArray(p.r))) vecRows(box, f, p, f, 3, RANGES[f], f === 'to' ? [0, 0.5, 0] : f === 'size' ? [0.4, 0.4, 0.4] : [0.2, 0.2, 0.2]);
-      else box.append(numRow(f, () => p[f] ?? 0, (x) => edit((mm) => { mm.parts[idx][f] = x; }), RANGES[f] || 2, ['n', 'spokes'].includes(f) ? 1 : 0.01));
+      else box.append(numRow(f, () => p[f] ?? 0, (x) => setField(p.id, (hh) => { hh[f] = x; }), RANGES[f] || 2, ['n', 'spokes'].includes(f) ? 1 : 0.01));
     }
-    box.append(numRow('z (draw order)', () => p.z || 0, (x) => edit((mm) => { mm.parts[idx].z = x; }), RANGES.z, 1));
+    box.append(numRow('z (draw order)', () => p.z || 0, (x) => setField(p.id, (hh) => { hh.z = x; }), RANGES.z, 1));
     channels(box, m, p);
   } else {
     box.innerHTML = '<p class="hint">Click a part in the list or a pivot dot in the viewport. Drag the viewport to turn the model, wheel to zoom, Shift-drag to pan, Alt-drag (or tick Move) to carry the selected pivot.</p>';
@@ -246,7 +258,7 @@ function mats(m) {
     const gl = document.createElement('input'); gl.type = 'range'; gl.min = 0; gl.max = 1; gl.step = 0.05; gl.value = d.gloss || 0; gl.title = 'gloss';
     gl.oninput = () => edit((mm) => { mm.mats[id].gloss = +gl.value; });
     const nm = document.createElement('span'); nm.textContent = id + (d.glow ? ' ✦' : '');
-    nm.onclick = () => { st.sel = null; for (const p of m.parts) if (p.mat === id) { st.sel = p.id; break; } panel(); };
+    nm.onclick = () => { st.sel = null; for (const p of flat()) if (p.mat === id) { st.sel = p.id; break; } panel(); };
     row.append(c, nm, gl); box.append(row);
   }
 }

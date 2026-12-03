@@ -21,6 +21,10 @@
 //   mark   pts [[x,y],...] open stroke, w       lamp     r, glow (halo radius in r)
 //   flame  w, h, heat                           puffs    n, r, rise, drift, rate     sparkle  n, r, spread, rate
 //   eye    r (an eye with a pupil and catch-light that looks along the part's facing and blinks)
+// Kits (js/models/kit.js): a part with "kit": "folk" instances a reusable assembly. "mats" maps the kit's $slots to this
+//   model's materials, "clip" (or "clips": { modelClip: kitClip }) picks the kit's motion, "phase" offsets its clock,
+//   and "over": { kitPartId: { ...fields } } adjusts single kit parts for this instance only. Kit parts are addressed
+//   as "<instance>.<part>" (as parents, in clips, in the Lab).
 // Material fields: base (#hex or PAL key), shade (optional), gloss 0..1, ink (false to skip), back (plate back face),
 //   glow (true: self-lit, no shadow)
 // Clips: { name: { ch: { partId: { rz: ['sin', amp, hz, phase, bias] | ['spin', radPerSec] | ['keys', period, [[u,v],...]] } } } }
@@ -28,6 +32,7 @@
 import { PAL, theme, themeGen, mixHex, alpha, H, clamp } from './util.js';
 import { inkCol } from './inkwell.js';
 import { drawFire, fireCols } from './fire.js';
+import KITS from './models/kit.js';
 
 const TAU = Math.PI * 2;
 
@@ -92,16 +97,49 @@ function chan(spec, t) {
   }
   return 0;
 }
+// kits expanded into plain parts (cached until the model is edited: rig.touch)
+const flatCache = new WeakMap();
+export function flatParts(model) {
+  let c = flatCache.get(model);
+  if (c && c.rev === model._rev && c.n === model.parts.length) return c.parts;
+  const parts = [];
+  for (const p of model.parts) {
+    if (!p.kit) { parts.push(p); continue; }
+    parts.push({ ...p, kind: 'node' });
+    const kit = KITS[p.kit];
+    if (!kit) continue;
+    for (const kp of kit.parts) {
+      const q = { ...kp, ...(p.over?.[kp.id] || {}), id: p.id + '.' + kp.id, parent: kp.parent ? p.id + '.' + kp.parent : p.id, _kit: p.id, _inner: kp.id };
+      if (typeof q.mat === 'string' && q.mat[0] === '$') q.mat = p.mats?.[q.mat.slice(1)] ?? q.mat.slice(1);
+      if (q.group) q.group = p.id + '.' + q.group;   // a kit's groups belong to its instance
+      if (p.hideParts?.includes(kp.id)) q.hide = true;
+      parts.push(q);
+    }
+  }
+  flatCache.set(model, { rev: model._rev, n: model.parts.length, parts });
+  return parts;
+}
+function kitChannels(model, clip) {
+  const out = {};
+  for (const p of model.parts) {
+    if (!p.kit || !KITS[p.kit]) continue;
+    const name = p.clips?.[clip] ?? p.clip ?? clip, kc = KITS[p.kit].clips?.[name]?.ch;
+    if (kc) for (const [id, ch] of Object.entries(kc)) out[p.id + '.' + id] = { ch, phase: p.phase || 0 };
+  }
+  return out;
+}
 // the pose: every part's matrix in model space for clip `clip` at time t
 export function pose(model, t, clip) {
-  const C = model.clips?.[clip || model.clip]?.ch || {}, out = new Map();
-  for (const p of model.parts) {
-    const ch = C[p.id], at = p.at || [0, 0, 0], r = p.rot || [0, 0, 0];
-    let x = at[0], y = at[1], z = at[2], rx = r[0], ry = r[1], rz = r[2], s = p.s ?? 1, vis = 1;
+  const name = clip || model.clip, C = model.clips?.[name]?.ch || {}, K = kitChannels(model, name), out = new Map();
+  for (const p of flatParts(model)) {
+    const kc = K[p.id], mc = C[p.id];
+    const ch = kc ? (mc ? { ...kc.ch, ...mc } : kc.ch) : mc, tt = kc && !mc ? t + kc.phase : t;
+    const at = p.at || [0, 0, 0], r = p.rot || [0, 0, 0];
+    let x = at[0], y = at[1], z = at[2], rx = r[0], ry = r[1], rz = r[2], s = p.s ?? 1, vis = 1; void tt;
     let sx = Array.isArray(s) ? s[0] : s, sy = Array.isArray(s) ? s[1] : s, sz = Array.isArray(s) ? s[2] : s;
     if (ch) {
       for (const k in ch) {
-        const v = chan(ch[k], t);
+        const v = chan(ch[k], kc && !(mc && k in mc) ? t + kc.phase : t);
         if (k === 'x') x += v; else if (k === 'y') y += v; else if (k === 'z') z += v;
         else if (k === 'rx') rx += v; else if (k === 'ry') ry += v; else if (k === 'rz') rz += v;
         else if (k === 's') { sx *= 1 + v; sy *= 1 + v; sz *= 1 + v; }
@@ -144,9 +182,10 @@ const scaleOf = (M) => (Math.hypot(M[0], M[3], M[6]) + Math.hypot(M[1], M[4], M[
 // Build the projected drawables of one part: [{ depth, draw(g) }]
 function build(part, M, V, ctx) {
   const k = part.kind, W = mul(V, M), o = part.off || [0, 0, 0];
+  if (k === 'node') return [];
   const c = ap(W, o[0], o[1], o[2]);
   const items = [];
-  const push = (depth, fn) => items.push({ depth: depth + (part.z || 0) * 0.05, fn });
+  const push = (depth, fn) => items.push({ depth: depth + (part.z || 0) * 0.05, fn, grp: part.group });
   if (k === 'ball' || k === 'lamp' || k === 'eye') {
     const r = Array.isArray(part.r) ? part.r : [part.r || 0.2, part.r || 0.2, part.r || 0.2];
     const pts = [];
@@ -158,14 +197,14 @@ function build(part, M, V, ctx) {
     const hl = hull(pts), rad = Math.max(...hl.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1])));
     if (k === 'eye') {
       const fwd = dirOf(W, 1, 0, 0), facing = fwd[2];
-      push(c[2], (g, S) => eye(g, S, hl, c, rad, fwd, facing, part));
-    } else push(c[2], (g, S) => solid(g, S, polyPath(hl), c, rad, part, k === 'lamp'));
+      push(c[2], (g, S, md) => md !== 'ink' && eye(g, S, hl, c, rad, fwd, facing, part));
+    } else push(c[2], (g, S, md) => solid(g, S, polyPath(hl), c, rad, part, k === 'lamp', md));
   } else if (k === 'capsule') {
     const to = part.to || [0, 0.5, 0], a = ap(W, o[0], o[1], o[2]), b = ap(W, o[0] + to[0], o[1] + to[1], o[2] + to[2]);
     const sc = scaleOf(W), r0 = (part.r0 ?? 0.08) * sc, r1 = (part.r1 ?? part.r0 ?? 0.08) * sc, pts = [];
     for (const [x, y] of RING) { pts.push([a[0] + x * r0, a[1] + y * r0]); pts.push([b[0] + x * r1, b[1] + y * r1]); }
     const hl = hull(pts), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-    push(mid[2], (g, S) => solid(g, S, polyPath(hl, false), mid, Math.max(r0, r1) * 1.3, part));
+    push(mid[2], (g, S, md) => solid(g, S, polyPath(hl, false), mid, Math.max(r0, r1) * 1.3, part, false, md));
   } else if (k === 'cyl' || k === 'cone') {
     const r = part.r || 0.2, L = part.len || 0.2, ax = part.axis || 'y';
     const at = (u, v, h) => ax === 'x' ? [o[0] + h, o[1] + u, o[2] + v] : ax === 'z' ? [o[0] + u, o[1] + v, o[2] + h] : [o[0] + u, o[1] + h, o[2] + v];
@@ -178,8 +217,9 @@ function build(part, M, V, ctx) {
     // the end cap that faces the viewer (a wheel's face, a boiler's front, a chimney's mouth)
     const capRing = k === 'cone' ? ring0 : axisV[2] >= 0 ? ring1 : ring0, capC = ap(W, ...at(0, 0, k === 'cone' ? h0 : axisV[2] >= 0 ? h1 : h0));
     const showCap = k !== 'cone' || axisV[2] < 0;
-    push(c[2], (g, S) => {
-      solid(g, S, polyPath(hl, false), c, rad, part);
+    push(c[2], (g, S, md) => {
+      solid(g, S, polyPath(hl, false), c, rad, part, false, md);
+      if (md === 'ink') return;
       if (showCap && Math.abs(axisV[2]) > 0.18) cap(g, S, capRing, capC, part, W, at, axisV[2] >= 0 ? h1 : h0, r);
     });
   } else if (k === 'box') {
@@ -188,22 +228,23 @@ function build(part, M, V, ctx) {
     const F = [[4, 5, 6, 7, [0, 0, 1]], [1, 0, 3, 2, [0, 0, -1]], [5, 1, 2, 6, [1, 0, 0]], [0, 4, 7, 3, [-1, 0, 0]], [0, 1, 5, 4, [0, -1, 0]], [7, 6, 2, 3, [0, 1, 0]]];
     const faces = [];
     for (const [a, b, cc, d2, n] of F) { const nn = dirOf(W, ...n); if (nn[2] > 0.02) faces.push({ pts: [V8[a], V8[b], V8[cc], V8[d2]], n: nn }); }
-    push(c[2], (g, S) => boxFaces(g, S, faces, part, hull(V8.map((p) => [p[0], p[1]]))));
+    push(c[2], (g, S, md) => md !== 'ink' && boxFaces(g, S, faces, part, hull(V8.map((p) => [p[0], p[1]]))));
   } else if (k === 'plate' || k === 'mark') {
     const pts = (part.pts || []).map(([x, y]) => ap(W, o[0] + x, o[1] + y, o[2]));
     const n = dirOf(W, 0, 0, 1), cz = pts.reduce((s, p) => s + p[2], 0) / Math.max(1, pts.length);
-    if (k === 'plate') push(cz, (g, S) => plate(g, S, pts, n[2] >= 0, part));
-    else if (n[2] > -0.25 || part.always) push(cz + 0.01, (g, S) => mark(g, S, pts, part, scaleOf(W)));
+    if (k === 'plate') push(cz, (g, S, md) => plate(g, S, pts, n[2] >= 0, part, md));
+    else if (n[2] > -0.25 || part.always) push(cz + 0.01, (g, S, md) => md !== 'ink' && mark(g, S, pts, part, scaleOf(W)));
   } else if (k === 'flame') {
     const sc = scaleOf(W);
-    push(c[2], (g, S) => {
+    push(c[2], (g, S, md) => {
+      if (md === 'ink') return;
       g.save(); g.translate(c[0], c[1]); const px = S.ppu; g.scale(1 / px, 1 / px);
       drawFire(g, 0, 0, (part.w || 0.2) * sc * px, (part.h || 0.5) * sc * px, { t: S.t, heat: part.heat ?? 0.7, seed: part.seed || 0, wind: S.wind ?? 0.4, ink: Math.max(0.7, Math.min(1.4, sc * px * 0.03)), cols: S.fc });
       g.restore();
     });
   } else if (k === 'puffs' || k === 'sparkle') {
     const sc = scaleOf(W);
-    push(c[2] + (part.z || 0), (g, S) => (k === 'puffs' ? puffs : sparkle)(g, S, c, sc, part));
+    push(c[2] + (part.z || 0), (g, S, md) => md !== 'ink' && (k === 'puffs' ? puffs : sparkle)(g, S, c, sc, part));
   }
   return items;
 }
@@ -211,8 +252,10 @@ function build(part, M, V, ctx) {
 // ---------------------------------------------------------------- painters (all in model units; S carries style)
 function inkW(S, k = 1) { return clamp(S.ppu * S.inkU * k, 0.7, 2.4) / S.ppu; }
 // a cel-shaded convex solid: lit body, a hard shadow crescent away from the key light, an optional gloss chip
-function solid(g, S, path, c, rad, part, lamp = false) {
+function solid(g, S, path, c, rad, part, lamp = false, md = 'both') {
   const m = S.mats[part.mat] || S.mats._;
+  // a group's outline pass: a doubled ink stroke under all its fills, so the group reads as one silhouette
+  if (md === 'ink') { if (m.ink && !lamp && !m.glow && !S.flat) { g.strokeStyle = S.ink; g.lineWidth = inkW(S) * 2; g.stroke(path); } return; }
   if (lamp || m.glow) {
     const gr = (part.glow ?? 2.4) * rad;
     if (gr > 0) { const wash = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], gr); wash.addColorStop(0, alpha(m.base, 0.55 * S.glow)); wash.addColorStop(0.45, alpha(m.base, 0.18 * S.glow)); wash.addColorStop(1, alpha(m.base, 0)); g.fillStyle = wash; g.beginPath(); g.arc(c[0], c[1], gr, 0, TAU); g.fill(); }
@@ -228,7 +271,7 @@ function solid(g, S, path, c, rad, part, lamp = false) {
   g.translate(S.lx * d, S.ly * d); g.fillStyle = m.base; g.fill(path); g.translate(-S.lx * d, -S.ly * d);
   if (m.gloss > 0) { g.fillStyle = alpha(m.lite, 0.55 + m.gloss * 0.45); g.beginPath(); g.ellipse(c[0] + S.lx * rad * 0.42, c[1] + S.ly * rad * 0.42, rad * 0.26 * (0.6 + m.gloss), rad * 0.15 * (0.6 + m.gloss), -0.5, 0, TAU); g.fill(); }
   g.restore();
-  if (m.ink) { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(path); }
+  if (m.ink && md === 'both') { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(path); }
 }
 function cap(g, S, ring, cc, part, W, at, h, r) {
   const m = S.mats[part.capMat || part.mat] || S.mats._;
@@ -254,15 +297,16 @@ function boxFaces(g, S, faces, part, sil) {
   }
   if (m.ink && !S.flat) { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(polyPath(sil, false)); }
 }
-function plate(g, S, pts, front, part) {
+function plate(g, S, pts, front, part, md = 'both') {
   const m = S.mats[part.mat] || S.mats._, P = polyPath(pts, part.smooth !== false);
+  if (md === 'ink') { if (m.ink && !S.flat) { g.strokeStyle = S.ink; g.lineWidth = inkW(S) * 2; g.stroke(P); } return; }
   g.fillStyle = S.flat || (front ? m.base : m.back); g.fill(P);
   if (!S.flat && part.vein) {
     g.save(); g.clip(P); g.strokeStyle = alpha(front ? m.shade : m.base, 0.7); g.lineWidth = inkW(S, 0.7);
     const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
     g.beginPath(); for (const p of pts.filter((_, i) => i % 2 === 0)) { g.moveTo(c[0], c[1]); g.lineTo(p[0], p[1]); } g.stroke(); g.restore();
   }
-  if (m.ink && !S.flat) { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(P); }
+  if (m.ink && !S.flat && md === 'both') { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(P); }
 }
 function mark(g, S, pts, part, sc) {
   if (S.flat || pts.length < 2) return;
@@ -328,11 +372,21 @@ export function drawRig(g, model, o = {}) {
   }
   items.sort((a, b) => a.depth - b.depth);
   g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
-  for (const it of items) it.fn(g, S);
+  // parts sharing a "group" are drawn together where the group's back-most part sorts: all outlines first, then all
+  // fills, so a body built of several solids reads as one inked silhouette (no seams where they overlap)
+  const groups = new Set();
+  for (const it of items) {
+    if (!it.grp) { it.fn(g, S, 'both'); continue; }
+    if (groups.has(it.grp)) continue;
+    groups.add(it.grp);
+    const gi = items.filter((x) => x.grp === it.grp);
+    for (const x of gi) x.fn(g, S, 'ink');
+    for (const x of gi) x.fn(g, S, 'fill');
+  }
   if (o.select) {
     // the Lab's selection: redraw the chosen part's pieces as a highlight on top
     const S2 = { ...S, flat: alpha('#4fd6c4', 0.45) };
-    for (const it of items) if (it.id === o.select) it.fn(g, S2);
+    for (const it of items) if (it.id === o.select) it.fn(g, S2, 'both');
   }
   g.restore();
 }
@@ -340,5 +394,5 @@ export function drawRig(g, model, o = {}) {
 // pivots projected to the picture, for the Lab's handles: [{ id, x, y, depth }]
 export function pivots(model, o = {}) {
   const V = viewM(o.yaw ?? model.cam?.yaw ?? 0.3, o.pitch ?? model.cam?.pitch ?? 0.16);
-  return [...pose(model, o.t || 0, o.clip).values()].map(({ M, p }) => { const q = ap(mul(V, M), 0, 0, 0); return { id: p.id, x: q[0], y: q[1], depth: q[2] }; });
+  return [...pose(model, o.t || 0, o.clip).values()].filter(({ p }) => !p.hide).map(({ M, p }) => { const q = ap(mul(V, M), 0, 0, 0); return { id: p.id, x: q[0], y: q[1], depth: q[2] }; });
 }
