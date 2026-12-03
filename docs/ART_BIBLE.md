@@ -330,3 +330,33 @@ the browser at about 85 % and as JPEG.
 
 When you add something distinctive that works, add its screenshot to `docs/art/` and one line to the table above. When a
 rule here is outgrown, change the rule and say why in the commit. Prefer examples from the game to more words.
+
+## Inkwell: the default look (redesign)
+
+Inkwell (`public/js/artdir.js`, `DEFAULT_DIR = 'inkwell'`) is the default drawing. **Settings > Drawing** switches between Inkwell and **Original**, and Original keeps the first look unchanged. In the Lab, use `dir=inkwell|current` to compare them.
+
+**Shared language.** Every Inkwell asset follows the same rules:
+- one ink contour (`inkCol()`), with flat cel shadows instead of soft gradients;
+- slightly crooked, hand-drawn forms (`scallop`, `wpoly`, `wellipse`);
+- flat-disc cumulus clouds;
+- picture-book folk (`iw-people.js`): big heads (radius 0.25H), dot eyes that blink, blush, brows on close-ups, and a double-stroked limb for every tool;
+- props that tell a story, such as the laundry lines from `iwLaundry`, which swing in the `atm` wind.
+
+**Camera.** The camera is part of the art direction:
+- The side vanishing point sits on the golden division (`cam.vx = 0.382`) for a deeper perspective.
+- Framing pieces (`iw-land.js`) hold the foreground, and the valley mist recedes along each crest.
+- A focus target may pass `frameX`, so the camera places its subject at 38/62 instead of the centre (`focus.js`).
+- The camera only moves when the player accepts a suggestion.
+
+**Event staging: the Starlight Concert** (`iw-concert.js`). The concert's headliner is Lumen, the Lantern Songstress. The performance runs in beats:
+1. A showman's wagon is drawn in by a pony across the front green (side view z −5.7).
+2. The side wall hinges down into a stage.
+3. The curtains part, and Lumen steps out with a glint.
+4. Lanterns light in a wave on either side of her, and she sings through a cycle of poses, with shimmer on the high notes.
+
+The focus suggestion frames the wagon at 0.382 and pushes in after the curtain.
+
+**Captures.** `node tools/shoot.mjs tools/redesign-captures.json` and `tools/redesign-clips.json` write to `docs/art/redesign/`:
+- matched `before-*` (Original) and `after-*` (Inkwell) stills for the bottom and left docks: day, night, plum Watercolor and the concert;
+- `after-*-default` stills taken with no `dir`, which prove that Inkwell is the default;
+- `concert-{bottom,left}.webm` (the event and its staging) and `ordinary-{bottom,left}.webm`.
