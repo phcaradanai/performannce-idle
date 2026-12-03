@@ -1,0 +1,65 @@
+// Rigged model (Living Ink) · data only: the Visual Lab model workspace edits and saves this file. See js/rig.js.
+export default {
+  "id": "biplane",
+  "name": "The Peach Biplane",
+  "ink": 0.045,
+  "cam": {"yaw":0.32,"pitch":0.2},
+  "mats": {
+    "peach": {"base":"#e9a58a","gloss":0.4},
+    "red": {"base":"#c8574e"},
+    "cream": {"base":"#f4e6c8"},
+    "brass": {"base":"#e0a94a","gloss":0.8},
+    "tyre": {"base":"#3c3442"},
+    "rim": {"base":"#f4e6c8"},
+    "iron": {"base":"#4b4453"},
+    "blur": {"base":"#f4efe4","alpha":0.22,"ink":false},
+    "goggle": {"base":"#9fd6e8","gloss":0.9},
+    "leather": {"base":"#7a4a3a"},
+    "scarf": {"base":"#f3f0e6","back":"#d8d2c6"},
+    "banner": {"base":"#fbf3df","back":"#e6dcc4"},
+    "heart": {"base":"#e8715d","back":"#e8715d"},
+    "skin": {"base":"#f1c7a0"},
+    "skin2": {"base":"#c98d64"},
+    "skin3": {"base":"#8f5f45"},
+    "blush": {"base":"#f08f86"},
+    "boots": {"base":"#4a3646"}
+  },
+  "parts": [
+    {"id":"rig","kind":"node","at":[0,0,0]},
+    {"id":"wingLo","parent":"rig","kind":"box","size":[0.66,0.06,2.1],"at":[0.25,0.2,0],"mat":"cream"},
+    {"id":"body","parent":"rig","kind":"ball","r":[1.08,0.25,0.25],"at":[0,0,0],"mat":"peach","group":"pl"},
+    {"id":"tailCone","parent":"rig","kind":"capsule","at":[-0.6,-0.02,0],"to":[-0.6,-0.05,0],"r0":0.2,"r1":0.06,"mat":"peach","group":"pl"},
+    {"id":"stripe","parent":"body","kind":"mark","at":[0,0,0.25],"pts":[[-0.9,0.02],[0.8,0.02]],"w":0.05,"mat":"red"},
+    {"id":"nose","parent":"rig","kind":"cyl","axis":"x","r":0.23,"len":0.2,"at":[1.02,0,0],"mat":"red","capMat":"brass"},
+    {"id":"fin","parent":"rig","kind":"plate","at":[-1.12,-0.06,0],"pts":[[0.12,0],[-0.12,-0.42],[-0.28,-0.4],[-0.22,0.02]],"mat":"red"},
+    {"id":"stab","parent":"rig","kind":"box","size":[0.34,0.04,0.8],"at":[-1.1,-0.02,0],"mat":"cream"},
+    {"id":"strutF","parent":"rig","kind":"capsule","at":[0.25,-0.42,0.85],"to":[0,0.62,0],"r0":0.02,"r1":0.02,"mat":"iron"},
+    {"id":"strutB","parent":"rig","kind":"capsule","at":[0.25,-0.42,-0.85],"to":[0,0.62,0],"r0":0.02,"r1":0.02,"mat":"iron"},
+    {"id":"gearL","parent":"rig","kind":"capsule","at":[0.3,0.15,0.2],"to":[0,0.25,0.12],"r0":0.02,"r1":0.02,"mat":"iron"},
+    {"id":"wheel","parent":"rig","kind":"cyl","axis":"z","r":0.1,"len":0.042,"at":[0.3,0.42,0.33],"mat":"tyre","capMat":"rim","spokes":2,"spokeMat":"tyre","hub":"brass"},
+    {"id":"pilot","parent":"rig","kind":"ball","r":0.17,"at":[-0.42,-0.3,0],"mat":"skin","group":"pt"},
+    {"id":"cap","parent":"pilot","kind":"ball","r":[0.18,0.12,0.18],"at":[-0.02,-0.06,0],"mat":"leather","group":"pt"},
+    {"id":"goggles","parent":"pilot","kind":"ball","r":[0.07,0.055,0.15],"at":[0.1,-0.08,0],"mat":"goggle"},
+    {"id":"pEye","parent":"pilot","kind":"eye","r":0.03,"at":[0.12,0,0.1],"dot":true},
+    {"id":"smile","parent":"pilot","kind":"mark","at":[0,0,0.12],"pts":[[0.08,0.07],[0.12,0.1],[0.16,0.06]],"w":0.02},
+    {"id":"scarf","parent":"pilot","kind":"plate","at":[-0.05,0.14,0.02],"pts":[[0,0],[-0.4,-0.04],[-0.8,0.04],[-0.75,0.12],[-0.4,0.08],[0,0.08]],"mat":"scarf"},
+    {"id":"wingUp","parent":"rig","kind":"box","size":[0.72,0.06,2.3],"at":[0.22,-0.46,0],"mat":"cream"},
+    {"id":"wingMark","parent":"wingUp","kind":"mark","at":[0,-0.035,0],"rot":[1.57,0,0],"pts":[[-0.2,0.9],[0.2,0.9]],"w":0.06,"mat":"red"},
+    {"id":"prop","parent":"rig","kind":"plate","at":[1.15,0,0],"rot":[0,1.57,0],"pts":[[0,-0.04],[0.42,-0.05],[0.44,0.04],[0,0.04],[-0.42,0.05],[-0.44,-0.04]],"mat":"iron","z":3},
+    {"id":"propBlur","parent":"rig","kind":"cyl","axis":"x","r":0.44,"len":0.01,"at":[1.16,0,0],"mat":"blur","capMat":"blur","z":3},
+    {"id":"tow","parent":"rig","kind":"mark","at":[-1.3,-0.05,0],"pts":[[0,0],[-0.4,0.06],[-0.75,0.04]],"w":0.015,"always":true},
+    {"id":"flag","parent":"rig","kind":"node","at":[-2.05,-0.05,0]},
+    {"id":"banner","parent":"flag","kind":"plate","at":[0,0,0],"pts":[[0,-0.2],[-0.5,-0.17],[-1,-0.21],[-1.02,0.19],[-0.5,0.22],[0,0.2]],"mat":"banner"},
+    {"id":"heart","parent":"banner","kind":"plate","at":[-0.5,0,0.01],"pts":[[0,0.12],[-0.13,-0.01],[-0.08,-0.11],[0,-0.06],[0.08,-0.11],[0.13,-0.01]],"mat":"heart","smooth":false}
+  ],
+  "clip": "fly",
+  "clips": {
+    "fly": { "ch": {
+      "rig": {"y":["sin",0.06,0.4,0,0],"rz":["sin",0.05,0.4,0.25,0]},
+      "prop": {"rz":["spin",37]},
+      "scarf": {"rz":["sin",0.12,2.4,0,0]},
+      "flag": {"rz":["sin",0.06,0.8,0,0],"y":["sin",0.03,1.6,0,0]},
+      "banner": {"sy":["sin",0.1,1.6,0,0],"rz":["sin",0.03,1.6,0.3,0]}
+    } }
+  }
+};

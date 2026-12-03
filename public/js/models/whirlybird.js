@@ -1,0 +1,65 @@
+// Rigged model (Living Ink) · data only: the Visual Lab model workspace edits and saves this file. See js/rig.js.
+export default {
+  "id": "whirlybird",
+  "name": "The Garden Copter",
+  "ink": 0.045,
+  "cam": {"yaw":0.32,"pitch":0.22},
+  "mats": {
+    "body": {"base":"#d6c27c","gloss":0.35},
+    "bodyDark": {"base":"#a8924e"},
+    "glass": {"base":"#cfeee8","gloss":0.8,"alpha":0.75},
+    "iron": {"base":"#4b4453"},
+    "brass": {"base":"#e0a94a","gloss":0.8},
+    "blur": {"base":"#f4efe4","alpha":0.22,"ink":false},
+    "red": {"base":"#c8574e"},
+    "cream": {"base":"#f4e6c8"},
+    "pot": {"base":"#c97a52"},
+    "leaf": {"base":"#7fb07a"},
+    "leaf2": {"base":"#5f9468"},
+    "rope": {"base":"#d9c9a2"},
+    "skin": {"base":"#f1c7a0"},
+    "skin2": {"base":"#c98d64"},
+    "skin3": {"base":"#8f5f45"},
+    "blush": {"base":"#f08f86"},
+    "boots": {"base":"#4a3646"},
+    "hair": {"base":"#5a3c30"},
+    "hat": {"base":"#6f8fc4"}
+  },
+  "parts": [
+    {"id":"rig","kind":"node","at":[0,0,0]},
+    {"id":"boom","parent":"rig","kind":"capsule","at":[-0.35,-0.12,0],"to":[-1.45,-0.18,0],"r0":0.16,"r1":0.06,"mat":"body","group":"h"},
+    {"id":"body","parent":"rig","kind":"ball","r":[0.62,0.42,0.42],"at":[0.15,0,0],"mat":"body","group":"h"},
+    {"id":"pilot","parent":"rig","kind":"ball","r":0.15,"at":[0.42,-0.08,0.05],"mat":"skin2"},
+    {"id":"pHat","parent":"pilot","kind":"ball","r":[0.16,0.08,0.16],"at":[-0.01,-0.1,0],"mat":"hat"},
+    {"id":"pEye","parent":"pilot","kind":"eye","r":0.03,"at":[0.1,0,0.09],"dot":true},
+    {"id":"bubble","parent":"rig","kind":"ball","r":[0.42,0.33,0.36],"at":[0.5,-0.08,0],"mat":"glass"},
+    {"id":"stripe","parent":"body","kind":"mark","at":[0,0,0.4],"pts":[[-0.55,0.12],[0.2,0.18]],"w":0.05,"mat":"red"},
+    {"id":"fin","parent":"rig","kind":"plate","at":[-1.42,-0.18,0],"pts":[[0.1,0],[-0.05,-0.35],[-0.18,-0.32],[-0.12,0.1]],"mat":"bodyDark"},
+    {"id":"tailRotor","parent":"rig","kind":"plate","at":[-1.45,-0.18,0.06],"pts":[[0,-0.03],[0.24,-0.03],[0.24,0.03],[0,0.03],[-0.24,0.03],[-0.24,-0.03]],"mat":"iron","smooth":false,"z":2},
+    {"id":"mast","parent":"rig","kind":"cyl","axis":"y","r":0.05,"len":0.2,"at":[0.15,-0.5,0],"mat":"iron"},
+    {"id":"rotor","parent":"rig","kind":"node","at":[0.15,-0.6,0]},
+    {"id":"bladeA","parent":"rotor","kind":"plate","at":[0,0,0],"rot":[1.57,0,0],"pts":[[0,-0.05],[1.35,-0.06],[1.38,0.05],[0,0.05],[-1.35,0.06],[-1.38,-0.05]],"mat":"iron","smooth":false},
+    {"id":"rotorBlur","parent":"rotor","kind":"cyl","axis":"y","r":1.38,"len":0.01,"at":[0,0,0],"mat":"blur","capMat":"blur"},
+    {"id":"skidF","parent":"rig","kind":"capsule","at":[-0.4,0.5,0.28],"to":[1.05,0,0],"r0":0.03,"r1":0.03,"mat":"iron"},
+    {"id":"skidB","parent":"rig","kind":"capsule","at":[-0.4,0.5,-0.28],"to":[1.05,0,0],"r0":0.03,"r1":0.03,"mat":"iron"},
+    {"id":"legF","parent":"rig","kind":"capsule","at":[0,0.3,0.25],"to":[0,0.2,0.03],"r0":0.025,"r1":0.025,"mat":"iron"},
+    {"id":"legB","parent":"rig","kind":"capsule","at":[0.45,0.3,0.25],"to":[0,0.2,0.03],"r0":0.025,"r1":0.025,"mat":"iron"},
+    {"id":"load","parent":"rig","kind":"node","at":[0.1,0.42,0]},
+    {"id":"rope","parent":"load","kind":"mark","at":[0,0,0],"pts":[[0,0],[0,0.55]],"w":0.015,"mat":"rope","always":true},
+    {"id":"pot","parent":"load","kind":"cyl","axis":"y","r":0.14,"r1":0.17,"len":0.22,"at":[0,0.68,0],"mat":"pot","capMat":"leaf2"},
+    {"id":"trunk","parent":"load","kind":"capsule","at":[0,0.6,0],"to":[0.02,-0.25,0],"r0":0.025,"r1":0.02,"mat":"bodyDark"},
+    {"id":"crown","parent":"load","kind":"ball","r":[0.22,0.18,0.2],"at":[0.02,0.28,0],"mat":"leaf","group":"tree"},
+    {"id":"crown2","parent":"load","kind":"ball","r":[0.15,0.13,0.15],"at":[-0.12,0.38,0.05],"mat":"leaf","group":"tree"},
+    {"id":"fruit","parent":"crown","kind":"ball","r":0.035,"at":[0.1,0.05,0.18],"mat":"red"}
+  ],
+  "clip": "fly",
+  "clips": {
+    "fly": { "ch": {
+      "rig": {"y":["sin",0.06,0.45,0,0],"rz":["sin",0.04,0.45,0.2,-0.06]},
+      "rotor": {"ry":["spin",23]},
+      "tailRotor": {"rz":["spin",31]},
+      "load": {"rz":["sin",0.12,0.45,0.35,0]},
+      "crown": {"rz":["sin",0.06,1.2,0,0]}
+    } }
+  }
+};

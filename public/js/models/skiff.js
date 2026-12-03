@@ -1,0 +1,67 @@
+// Rigged model (Living Ink) · data only: the Visual Lab model workspace edits and saves this file. See js/rig.js.
+export default {
+  "id": "skiff",
+  "name": "The Striped Skyskiff",
+  "ink": 0.042,
+  "cam": {"yaw":0.28,"pitch":0.18},
+  "mats": {
+    "env": {"base":"#f0d39c","gloss":0.3},
+    "stripe": {"base":"#c97b78"},
+    "gond": {"base":"#8fae98"},
+    "wood": {"base":"#9a6a48"},
+    "iron": {"base":"#4b4453"},
+    "brass": {"base":"#e0a94a","gloss":0.8},
+    "cream": {"base":"#f4e6c8"},
+    "blur": {"base":"#f4efe4","alpha":0.22,"ink":false},
+    "lamp": {"base":"#ffe6a0","glow":true},
+    "rope": {"base":"#d9c9a2"},
+    "flag": {"base":"#6f8fc4","back":"#54729f"},
+    "coat": {"base":"#3f5e86"},
+    "skin": {"base":"#f1c7a0"},
+    "skin2": {"base":"#c98d64"},
+    "skin3": {"base":"#8f5f45"},
+    "blush": {"base":"#f08f86"},
+    "boots": {"base":"#4a3646"},
+    "hair": {"base":"#d9d2c6"},
+    "hat": {"base":"#2f3e58"},
+    "scope": {"base":"#c9a050","gloss":0.8}
+  },
+  "parts": [
+    {"id":"rig","kind":"node","at":[0,0,0]},
+    {"id":"env","parent":"rig","kind":"ball","r":[1.75,0.62,0.62],"at":[0,-0.55,0],"mat":"env"},
+    {"id":"st0","parent":"env","kind":"mark","at":[0,0,0.42],"pts":[[-1.03,-0.38],[-1.02,0],[-1.03,0.38]],"w":0.11,"mat":"stripe"},
+    {"id":"st1","parent":"env","kind":"mark","at":[0,0,0.5369999999999999],"pts":[[-0.39299999999999996,-0.458],[-0.357,0],[-0.39299999999999996,0.458]],"w":0.11,"mat":"stripe"},
+    {"id":"st2","parent":"env","kind":"mark","at":[0,0,0.5369999999999999],"pts":[[0.293,-0.458],[0.357,0],[0.293,0.458]],"w":0.11,"mat":"stripe"},
+    {"id":"st3","parent":"env","kind":"mark","at":[0,0,0.42],"pts":[[0.9299999999999999,-0.38],[1.02,0],[0.9299999999999999,0.38]],"w":0.11,"mat":"stripe"},
+    {"id":"finTop","parent":"env","kind":"plate","at":[-1.45,-0.35,0],"pts":[[0.25,0.05],[-0.25,-0.45],[-0.45,-0.4],[-0.3,0.1]],"mat":"stripe"},
+    {"id":"finSide","parent":"env","kind":"plate","at":[-1.45,0,0.3],"rot":[1.3,0,0],"pts":[[0.25,0.05],[-0.2,-0.35],[-0.4,-0.3],[-0.3,0.1]],"mat":"stripe"},
+    {"id":"ropeA","parent":"rig","kind":"mark","at":[0,0,0.2],"pts":[[-0.6,-0.05],[-0.45,0.25]],"w":0.015,"mat":"rope","always":true},
+    {"id":"ropeB","parent":"rig","kind":"mark","at":[0,0,0.2],"pts":[[0.6,-0.05],[0.45,0.25]],"w":0.015,"mat":"rope","always":true},
+    {"id":"gond","parent":"rig","kind":"box","size":[1.1,0.3,0.5],"at":[0,0.4,0],"mat":"gond"},
+    {"id":"keel","parent":"gond","kind":"ball","r":[0.58,0.1,0.26],"at":[0,0.16,0],"mat":"wood"},
+    {"id":"rail","parent":"gond","kind":"mark","at":[0,0,0.26],"pts":[[-0.55,-0.15],[0.55,-0.15]],"w":0.03,"mat":"wood"},
+    {"id":"port0","parent":"gond","kind":"ball","r":[0.06,0.06,0.02],"at":[-0.3,0.02,0.255],"mat":"lamp"},
+    {"id":"port1","parent":"gond","kind":"ball","r":[0.06,0.06,0.02],"at":[0.1,0.02,0.255],"mat":"lamp"},
+    {"id":"captain","parent":"gond","kit":"folk","at":[0.32,-0.05,0.08],"s":0.55,"clip":"stand","mats":{"coat":"coat","trim":"brass","skin":"skin","hair":"hair","legs":"coat","boots":"boots","blush":"blush"},"hideParts":["legF","legB","footF","footB"]},
+    {"id":"capHat","parent":"captain.head","kind":"cyl","axis":"y","r":0.24,"r1":0.2,"len":0.12,"at":[-0.01,-0.17,0],"mat":"hat"},
+    {"id":"scope","parent":"captain.handF","kind":"cyl","axis":"x","r":0.05,"r1":0.07,"len":0.42,"at":[0.12,-0.02,0],"rot":[0,0,0.35],"mat":"scope"},
+    {"id":"beard","parent":"captain.head","kind":"ball","r":[0.15,0.13,0.16],"at":[0.08,0.13,0],"mat":"hair"},
+    {"id":"mate","parent":"gond","kind":"ball","r":0.1,"at":[-0.3,-0.18,0.1],"mat":"skin2"},
+    {"id":"mateHat","parent":"mate","kind":"ball","r":[0.11,0.06,0.11],"at":[0,-0.07,0],"mat":"stripe"},
+    {"id":"mateEye","parent":"mate","kind":"eye","r":0.022,"at":[0.06,0,0.07],"dot":true},
+    {"id":"prop","parent":"gond","kind":"plate","at":[-0.62,0,0],"rot":[0,1.57,0],"pts":[[0,-0.03],[0.26,-0.04],[0.27,0.03],[0,0.03],[-0.26,0.04],[-0.27,-0.03]],"mat":"iron","z":2},
+    {"id":"pole","parent":"gond","kind":"mark","at":[0.5,-0.15,0],"pts":[[0,0],[0.05,-0.35]],"w":0.02,"mat":"wood","always":true},
+    {"id":"flag","parent":"pole","kind":"plate","at":[0.05,-0.35,0],"pts":[[0,0],[-0.28,0.04],[-0.24,0.1],[0,0.12]],"mat":"flag"},
+    {"id":"lantern","parent":"gond","kind":"lamp","r":0.05,"at":[0.6,0,0.1],"mat":"lamp","glow":2.4}
+  ],
+  "clip": "sail",
+  "clips": {
+    "sail": { "ch": {
+      "rig": {"y":["sin",0.07,0.22,0,0],"rz":["sin",0.03,0.22,0.25,0]},
+      "gond": {"rz":["sin",0.03,0.44,0.1,0]},
+      "prop": {"rz":["spin",18]},
+      "flag": {"rz":["sin",0.15,1.5,0,0],"sx":["sin",0.12,1.5,0.25,0]},
+      "captain.torso": {"rz":["sin",0.04,0.3,0,0]}
+    } }
+  }
+};

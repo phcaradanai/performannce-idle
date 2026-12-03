@@ -25,7 +25,7 @@
 //   model's materials, "clip" (or "clips": { modelClip: kitClip }) picks the kit's motion, "phase" offsets its clock,
 //   and "over": { kitPartId: { ...fields } } adjusts single kit parts for this instance only. Kit parts are addressed
 //   as "<instance>.<part>" (as parents, in clips, in the Lab).
-// Material fields: base (#hex or PAL key), shade (optional), gloss 0..1, ink (false to skip), back (plate back face),
+// Material fields: base (#hex or PAL key), shade (optional), gloss 0..1, ink (false to skip), back (plate back face), alpha (caps),
 //   glow (true: self-lit, no shadow)
 // Clips: { name: { ch: { partId: { rz: ['sin', amp, hz, phase, bias] | ['spin', radPerSec] | ['keys', period, [[u,v],...]] } } } }
 //   channel targets: x y z (pivot offset), rx ry rz, s (uniform scale), sx sy sz, vis (shown while > 0)
@@ -73,7 +73,7 @@ function resolveMats(model) {
     const raw = d.base || '#cccccc', base = raw[0] === '#' ? H(raw, d.glow ? 0.03 : 0.08) : (PAL[raw] || '#cccccc');
     const shade = d.shade ? (d.shade[0] === '#' ? H(d.shade, 0.1) : PAL[d.shade]) : mixHex(base, mixHex(theme.shadeCol, '#2a2340', 0.35), 0.34);
     m[id] = { base, shade, lite: mixHex(base, '#fffdf4', 0.45), back: d.back ? (d.back[0] === '#' ? H(d.back, 0.08) : PAL[d.back]) : shade,
-      gloss: d.gloss || 0, ink: d.ink !== false, glow: !!d.glow };
+      gloss: d.gloss || 0, ink: d.ink !== false, glow: !!d.glow, alpha: d.alpha ?? 1 };
   }
   matCache.set(model, { gen: themeGen, rev: model._rev, m });
   return m;
@@ -265,18 +265,19 @@ function solid(g, S, path, c, rad, part, lamp = false, md = 'both') {
     return;
   }
   if (S.flat) { g.fillStyle = S.flat; g.fill(path); return; }
-  g.save(); g.clip(path);
+  g.save(); g.globalAlpha *= m.alpha; g.clip(path);
   g.fillStyle = m.shade; g.fill(path);
   const d = rad * 0.34;
   g.translate(S.lx * d, S.ly * d); g.fillStyle = m.base; g.fill(path); g.translate(-S.lx * d, -S.ly * d);
   if (m.gloss > 0) { g.fillStyle = alpha(m.lite, 0.55 + m.gloss * 0.45); g.beginPath(); g.ellipse(c[0] + S.lx * rad * 0.42, c[1] + S.ly * rad * 0.42, rad * 0.26 * (0.6 + m.gloss), rad * 0.15 * (0.6 + m.gloss), -0.5, 0, TAU); g.fill(); }
   g.restore();
-  if (m.ink && md === 'both') { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(path); }
+  if (m.ink && md === 'both' && m.alpha > 0.6) { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(path); }
 }
 function cap(g, S, ring, cc, part, W, at, h, r) {
   const m = S.mats[part.capMat || part.mat] || S.mats._;
   const P = polyPath(ring, false);
-  g.fillStyle = S.flat || (part.capMat ? m.base : m.lite); g.fill(P);
+  // a cap material with alpha < 1 is see-through (a penny-farthing's spoked wheel, a lantern's glass)
+  g.globalAlpha = S.flat ? 1 : m.alpha; g.fillStyle = S.flat || (part.capMat ? m.base : m.lite); g.fill(P); g.globalAlpha = 1;
   if (S.flat) return;
   if (part.spokes) {
     g.strokeStyle = S.mats[part.spokeMat || part.mat]?.shade || S.ink; g.lineWidth = inkW(S, 0.9);
@@ -300,13 +301,13 @@ function boxFaces(g, S, faces, part, sil) {
 function plate(g, S, pts, front, part, md = 'both') {
   const m = S.mats[part.mat] || S.mats._, P = polyPath(pts, part.smooth !== false);
   if (md === 'ink') { if (m.ink && !S.flat) { g.strokeStyle = S.ink; g.lineWidth = inkW(S) * 2; g.stroke(P); } return; }
-  g.fillStyle = S.flat || (front ? m.base : m.back); g.fill(P);
+  g.globalAlpha = S.flat ? 1 : m.alpha; g.fillStyle = S.flat || (front ? m.base : m.back); g.fill(P); g.globalAlpha = 1;
   if (!S.flat && part.vein) {
     g.save(); g.clip(P); g.strokeStyle = alpha(front ? m.shade : m.base, 0.7); g.lineWidth = inkW(S, 0.7);
     const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
     g.beginPath(); for (const p of pts.filter((_, i) => i % 2 === 0)) { g.moveTo(c[0], c[1]); g.lineTo(p[0], p[1]); } g.stroke(); g.restore();
   }
-  if (m.ink && !S.flat && md === 'both') { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(P); }
+  if (m.ink && !S.flat && md === 'both' && m.alpha > 0.6) { g.strokeStyle = S.ink; g.lineWidth = inkW(S); g.stroke(P); }
 }
 function mark(g, S, pts, part, sc) {
   if (S.flat || pts.length < 2) return;
