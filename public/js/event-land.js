@@ -54,34 +54,43 @@ export function paintBank(ctx) {
 // coastal and other provinces the existing shoreline takes the far flank.
 export function paintValleySides(ctx, location) {
   const { W, H, mirror } = cam;
-  const far = mixHex(PAL.hill1, PAL.haze, 0.4);
-  const near = mixHex(PAL.grass3, PAL.pineDark, 0.34);
+  // The slopes are grass in shade, not haze: palette greens (no grey haze or pine-black mixed in, which turned the
+  // vertical dock's sides into a murky grey-violet fog), a lighter touch, and a sunlit crest so they read as terrain.
+  const far = mixHex(PAL.grass2, PAL.grassLight, 0.3);   // the outer slope faces the sky: lighter, not darker
+  const near = mixHex(PAL.grass2, PAL.grass3, 0.3);
+  const crest = alpha(tint(PAL.grassLight, 0.12), 0.3);
+  const blur = 'blur(' + Math.max(4, W * 0.026) + 'px)';
   for (const side of [-1, 1]) {
     if (side === 1 && location !== 'vale') continue;
     const direction = side * (mirror ? -1 : 1);
     const edge = direction < 0 ? 0 : W;
     for (let layer = 0; layer < 2; layer++) {
       const span = (side < 0 ? 0.31 : 0.24) - layer * 0.08;
-      ctx.beginPath();
-      ctx.moveTo(edge, 0);
+      const pts = [];
       for (let i = 0; i <= 36; i++) {
         const t = i / 36;
         const shoulder = (1 - t) ** 1.48 * (0.72 + 0.31 * noise1(t * 4.6, side + layer * 4));
         const spur = Math.sin(t * Math.PI) ** 2 * (0.45 + 0.36 * Math.cos(t * 8.8 + side));
-        const offset = W * (span * shoulder + 0.12 * spur);
-        ctx.lineTo(edge - direction * offset, H * t);
+        pts.push([edge - direction * W * (span * shoulder + 0.12 * spur), H * t]);
       }
+      ctx.beginPath();
+      ctx.moveTo(edge, 0);
+      for (const [x, y] of pts) ctx.lineTo(x, y);
       ctx.lineTo(edge, H);
       ctx.closePath();
       const wash = ctx.createLinearGradient(edge, 0, edge - direction * W * span, 0);
       const pigment = layer ? near : far;
-      wash.addColorStop(0, alpha(pigment, 0.66));
-      wash.addColorStop(0.55, alpha(pigment, 0.22));
+      wash.addColorStop(0, alpha(pigment, layer ? 0.18 : 0.34));
+      wash.addColorStop(0.55, alpha(pigment, 0.1));
       wash.addColorStop(1, alpha(pigment, 0));
       ctx.fillStyle = wash;
       ctx.save();
-      ctx.filter = 'blur(' + Math.max(4, W * 0.026) + 'px)';
+      ctx.filter = blur;
       ctx.fill();
+      if (!layer) {   // the crest of the slope catches the light
+        ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.strokeStyle = crest; ctx.lineWidth = Math.max(2, W * 0.014); ctx.stroke();
+      }
       ctx.restore();
     }
   }

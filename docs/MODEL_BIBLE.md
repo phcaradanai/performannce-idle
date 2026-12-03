@@ -1,0 +1,179 @@
+# CORE DEFENDER — Model Bible
+
+How every model in the game is built: characters, foes, guardians, animals, pets, visitors, vehicles, buildings, props and
+plants. [ART_BIBLE.md](ART_BIBLE.md) sets the world's look (palette, light, depth, scale, placement); this page sets the
+craft of a single model. [INVENTORY.md](INVENTORY.md) records which models have been checked against it.
+
+Check every model in the [Visual Lab](VISUAL_LAB.md) under *Contact sheets*. Use **View** to see Side and Top, and
+**Game size** to see it at the pixels per unit players actually get. The strip and showcase run at about 12 px per unit,
+the 330 px vertical dock at about 8.4, and focus close-ups go higher.
+
+## 1. The recipe
+
+Build every model in this order. Each step is checked before the next.
+
+1. **Real anatomy first.** Find the landmarks that make the real thing recognisable (table in §4). A sheep has legs and a
+   long face; a crab is wider than tall and holds its claws up; a sphinx lies down. Get those right before any styling.
+2. **Silhouette at game size.** At 8–16 px per unit, only the silhouette and two or three value groups survive. Turn on
+   *Silhouette* in the Lab. The ink shape alone must say "cow", "beetle" or "knight". Legs, horns, ears, claws, tails and
+   tools are silhouette features. Spots, rivets and feathers are not.
+3. **Volume.** One warm key light from above and in front. Each main mass is filled with a gradient: a tint
+   highlight toward the light, the base colour, then its own shade at the far edge (radial for round masses, a diagonal
+   wash for a large drawn silhouette, as on the igloo). Undersides (belly, chin, the inside of a leg) fall into shade.
+   Pieces on the far side of the body (far legs, far wing, far arm) are drawn first, a step darker. Where a surface
+   needs texture (blocks, folds, muscle), draw **contour lines that curve with the form**, so they describe the volume
+   instead of sitting flat on it.
+4. **Joints and contact.** Limbs taper from the body, bend where real joints bend (a hind hock bends back, a knee forward,
+   an insect leg goes up then down), and end in a foot, hoof, paw or talon. Every standing model sits on a soft, tinted
+   contact shadow.
+5. **Personality last.** Eyes, a prop, a colour accent, an expression, a gesture. This is where CORE DEFENDER's cosy
+   storybook identity lives: friendly dot eyes, rounded masses, a slightly big head, chunky bodies. It is added to correct
+   anatomy, never used in place of it.
+
+### The igloo lesson
+
+The tundra igloo (`rifts.js`, `case 'igloo'`) is the clearest single example of a dimensional model in the game, and the
+pattern to copy:
+
+1. **One drawn silhouette** (`Path2D`) with a slightly uneven outline, not a stack of circles.
+2. **A diagonal wash** from a tinted upper front to a cool, shaded lower back, so the whole form turns away from the light.
+3. **Seam lines that curve with the dome**, clipped to it: block courses bow like latitude lines and the joints between
+   them lean with the curve. The texture *is* the shading.
+4. **A second mass with its own light** (the entry tunnel), overlapping the first, so depth reads from the overlap.
+5. **A recess that goes in**: the doorway darkens from its top edge inward and glows only from a real source at night.
+
+The oasis camel was rebuilt on this pattern: one body-and-hump silhouette, a diagonal wash, contour lines at shoulder,
+thigh and belly, and a neck as its own overlapping mass.
+
+## 2. Shape and surface language
+
+| Rule | Do | Don't |
+| --- | --- | --- |
+| Masses | Rounded volumes that overlap (barrel body plus withers plus haunch). Tapered limbs. | Flat ovals on stick legs. Rectangles standing in for bodies. |
+| Edges | A soft edge in a shade of the model's own colour, or no line at all. | A grey ink ring around everything (it flattens the form). |
+| Light | Highlight on the upper front, shade on the lower back. It flips with `face`, and that is fine. | Uniform flat fills. Gradients lit from below. |
+| Detail | Detail that stays readable at game size: the crab's eye stalks, the cow's spots, the goat's beard. | Detail smaller than one pixel at game size (it only adds noise and cost). |
+| Proportion | Storybook: heads 1.2–1.5× real, bodies chunky. Landmarks stay in their real places. | Changing what an animal *is* (a crab with a pig's body, a sphinx with no lion). |
+| Colour | Through `PAL` and `H()`, so palettes and seasons apply. In foes every colour goes through `C()` (the hit flash). | Raw hex strings. |
+
+### Materials
+
+| Material | How to paint it | Approved example |
+| --- | --- | --- |
+| Fur and hide | Radial volume, the belly in shade, markings clipped to the body | cow, fox kit, cat |
+| Wool and fleece | Several overlapping curls in *one* path under one gradient, a few shade arcs for texture | sheep, alpaca |
+| Feathers | Teardrop body, a folded wing in a darker value with one feather line, a raised tail | hen, griffin breast |
+| Shell and chitin | A dome with a seam, a sharp sheen highlight and a darker rim where it turns under | beetle, crab, turtle |
+| Plate metal and tin | Cylinder gradients (light band left, dark edge right), domes for helms and pauldrons, rivets as dark dots | sentinel, keybug, mecha |
+| Stone | Blocks with seams, a moss accent, cool shade | buildings, sentinel's mossy seams, mossling |
+| Snow and ice | A diagonal wash from bright upper front to cool blue lower back; block seams that curve with the surface | **igloo**, ice spires |
+| Folded paper | Each plane one flat value (lit, mid, shaded) with a crisp fold line; no gradients | paper crane |
+| Cloth | Folds as one or two shade strokes; the torso lit like a cylinder | villagers (`drawPerson`) |
+| Crystal | Flat facets in three values (light, base, dark) and a sparkle | golem, mage tower gem |
+| Glow | Only from a real source (lantern, core, eye); never a halo on the whole body | fox kit lantern, mecha core |
+
+## 3. Supported views
+
+| View | Where | What changes |
+| --- | --- | --- |
+| **Side** | Horizontal docks (top, bottom, showcase); the expedition pane; Lab sheets by default | The designed pose: a three-quarter elevation, camera a little above eye level, facing ±x |
+| **Top** | Vertical docks (left, right) | The camera is high. Show *more top and less side*: shorter walls and taller roofs on buildings, shorter trunks on trees. Animals and the cat get shorter legs (×0.55), a deeper back (×1.22) and a rounder contact shadow. |
+| Screen | Glass moments, the HUD | Drawn on the glass, not in the world |
+
+**Re-pose, never squash.** A top-view model changes its parts (leg length, back depth, roof height, wings opened out).
+It is never the side-view model scaled or stretched as a whole. Painters receive the view:
+`drawAnimal(g, a, u, t, { top })`, `drawCompanion(g, kind, u, t, { top })`, and sprites read `cam.view` (the cache key
+includes the view).
+
+View-aware today: every building, tower, wall and project; trees; the farm animals; every companion (walkers get
+shorter legs and a deeper back; the crane and the star owl open their wings toward and away from the camera; the
+lantern shows its open cap).
+Upright figures keep their side pose in both views: villagers, heroes, foes, visitors, Biscuit. A tall standing
+figure still reads at 8 px from the high camera, so this pass did not re-pose them. That was a judgement call for this
+pass, not a rule; it is the next model task.
+
+## 4. Real-world references
+
+These are the anatomical landmarks each model is built from, drawn from common knowledge of the real animal or object.
+
+| Model | Real landmarks it must keep | In-game translation |
+| --- | --- | --- |
+| Villager | Head about 1/5 of height in storybook proportion; shoulders wider than hips; elbows and knees | `drawPerson`: big head, cylinder-lit torso, tools in hand |
+| Cow | Deep barrel body; withers bump at the shoulder, hip bones at the rump; straight forelegs, hind hock bending back; long head with a broad muzzle; ears out to the side; tail with a tuft | Three overlapping body masses, spots clipped to the body, a tapered head |
+| Sheep | Wool barrel on slim dark legs; long dark face; ears sideways | A curl-edged fleece and a woolly cap over the face |
+| Goat | Lean, narrow body on long legs; upright short tail; wedge head with a beard; horns swept back | A narrow body, a head angled down, horns curving back |
+| Alpaca | Upright neck about as long as the body; banana ears; a pom-pom topknot; fluffy upper legs | A neck column, a fleece body, two curved ears |
+| Hen | Teardrop body, raised tail; comb on top and wattle below the beak; scaly legs with three toes | A breast-forward teardrop and a red comb |
+| Piglet | Round barrel; flat disc snout; floppy ears forward; curly tail; short trotters | A barrel and a disc snout with nostrils |
+| House cat | Supple body; deep chest; thin legs with neat paws; tail up; round skull; tall triangular ears | Calico patches, a tail curling at the tip |
+| Shore crab | Carapace wider than tall; two raised claws (one finger moves); eye stalks; legs splayed to both sides, jointed | Face-on, so the silhouette says "crab" |
+| Ground beetle | Domed wing cases with a centre seam; a thorax shield; small head; six jointed legs | A sheen highlight; the far legs in shade |
+| Locust | Long tapering abdomen; folded wings; huge jumping hind leg (thick thigh, thin shin); short feelers | A segmented body; the hind leg reads first |
+| Red deer | Slender legs; knees forward, hocks back; small hooves; deep chest | Stag guardian |
+| Sphinx (Giza) | A lion lying down: haunches tucked, forelegs stretched forward; human face; striped nemes headcloth with lappets over the chest | Desert guardian (its wings are its own fantasy touch) |
+| Griffin | Eagle head, breast and forelegs with talons; lion hindquarters with a haunch | Star guardian |
+| Plate armour | Great helm; pauldrons; breastplate broad at the shoulders and narrow at the waist with a centre ridge; fauld; greaves with knee cops | Crown sentinel |
+| Walking machine | Hip, thigh, knee joint, shin, broad foot; ball shoulders; an elbowed arm | The mecha visitor |
+| Dromedary | One hump; long legs with knee calluses and broad padded feet; an S-shaped neck dipping then rising; a level head with a drooping upper lip and small ears; a tufted tail | Oasis camel, built like the igloo |
+| Red fox | Black "stockings" on the legs; a white bib and tail tip; a bushy brush; a narrow muzzle; big ears with dark backs | Fox kit (it carries its own lantern) |
+| Macaw | Upright stance; a long graduated tail; a deep hooked beak; a bare white face patch; coloured wing coverts | Parrot |
+| Raven | A heavy arched bill; shaggy throat feathers; a wedge-shaped tail; blue gloss on black | Raven with its letter |
+| Box turtle | A high domed shell of plates over a rim of marginal plates; a wrinkled neck; stout legs | Turtle |
+| Duck | A teardrop body with a raised tail; a broad flat bill; a folded wing; webbed feet | Ducklings and their mother |
+| Owl | A round body; a flat facial disc; broad rounded wings with darker flight feathers; ear tufts | Star owl (its brow star is the only glow) |
+| Lamb | Slim dark legs below a fleece barrel; a soft face; ears out to the side | Cloud lamb |
+
+## 5. Scale
+
+Model heights follow the *World scale* table in the Art Bible (1 V = one grown villager), measured with
+`LAB.measure(family, 40, 'side' | 'top')`. After this pass:
+
+- **Farm animals:** piglet 0.31, hen 0.39, sheep 0.53, goat 0.61, cow 0.69, alpaca 0.98.
+- **Companions** (side): ducklings 0.24, paper crane 0.27, turtle 0.31, star owl 0.33, raven 0.35, cloud lamb 0.35,
+  Biscuit 0.37, cat 0.39, fox kit 0.45, parrot 0.49, lantern sprite 0.49, mossling 0.51. All stay below the sheep.
+- **Reworked foes:** crab 0.55, beetle 0.53, locust 0.51, keybug 0.51. These compact bodies are drawn 1.15–1.35×
+  larger so they stay readable at game size, inside the foe range of 0.45–0.75.
+
+The order must match the real world: cat < sheep < cow < person. A foe is smaller than a person, and an elite is bigger
+by staging.
+
+## 6. Approved examples (the benchmark)
+
+Compare against these in the Lab, at game size and at 3× game size:
+
+| Family | Benchmark | Lab link (inside `lab.html#…`) |
+| --- | --- | --- |
+| Buildings | castle, cottages, towers: each has its own top-view variant | `sheet=buildings&view=top&ks=16` |
+| People | villagers (`drawPerson`) | `sheet=villagers&ks=40` |
+| Farm animals | all six (reworked in this pass) | `sheet=animals&ks=90` and `&view=top` |
+| Companions | all eleven and Biscuit (reworked in this pass) | `sheet=companions&ks=90` and `&view=top` |
+| Props and landmarks | **the igloo** (see *The igloo lesson*), ice spires, seal, cactus; the oasis camel | `sheet=props&ks=40`; `sheet=npcs&ks=90` |
+| Foes | raider, ice hare, crab, beetle | `sheet=mobs&ks=60` |
+| Visitors | astronaut, teapot, ice-cream van, mecha (lit with `material()`) | `sheet=guests&ks=44` |
+| Guardians | sentinel, sphinx, griffin, stag | `sheet=bosses&ks=40` |
+
+## 7. Code rules
+
+- **Draw in model units.** Call `g.scale(u, u)` (or `sz`) once, then use small numbers. Keep helpers free of pixel floors.
+  A `Math.max(0.1, r)` floor written for pixels turns a radius of 0.04 into 0.1 of the whole model. That bug gave
+  six foes giant blob eyes until this pass. Line widths in model units are `1 / u` per pixel. The old helpers
+  `EL`/`CI` (`adv-art.js`) and `ell`/`circ` (`living.js`) still carry such floors and are meant for
+  pixel space only; in model units use floor-free ones (`E`, `pe`, or a local helper, as `drawCamel` does). A floor
+  is fine when it is stated in pixels and converted: `Math.max(r, 0.8 / u)` keeps an eye at least 0.8 px.
+- **One path, one gradient.** Several shapes that share a material go into one path; add each ellipse as its own
+  sub-path (`moveTo` first) so no joining line cuts a hole in it.
+- **Budget.** Animals and foes are painted every frame. Keep to about three gradients per figure and no shadows or
+  filters. Measured cost per figure: farm animals 30–58 µs, reworked foes 22–36 µs, against 33 µs for a villager. Most
+  scenery (buildings, trees) is cached with `sprite()`.
+- **Keep the contract.** A rework keeps every state (walk, hop, sleep, graze, alert, hit flash, defeated) and every
+  accessory anchor (`drawAccessory(g, a, u, hx, hy)` at the new head). It also keeps hitboxes, coats and palette hooks.
+
+## 8. Checklist for a new or reworked model
+
+1. List the real landmarks (§4) and sketch the silhouette.
+2. Build it with the recipe (§1). Draw the far pieces first. Use model units and no pixel floors.
+3. In the Lab, compare it with its family and the reference villager at game size, at 3×, with Silhouette, and in both
+   views.
+4. Run `LAB.measure()`. It must fit the scale order, and the Art Bible table must be updated if a number moved.
+5. Look at it in the scene: Normal and Watercolor, day and night, two palettes, a narrow dock.
+6. Run `LAB.sweep()`. Then update [INVENTORY.md](INVENTORY.md).

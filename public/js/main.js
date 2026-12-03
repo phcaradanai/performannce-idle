@@ -33,7 +33,7 @@ import { updateSocial } from './social.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, saveLedger, setHeraldHook, setNoteHook, peekLens, lens, setLens } from './insight.js';
 import { clamp, applyTheme, themeId } from './util.js';
-import { tickAtmos } from './atmos.js';
+import { tickAtmos, holdAtmos } from './atmos.js';
 import { t as tr, applyStatic, setLang } from './i18n.js';
 applyStatic();
 try { applyTheme(localStorage.getItem('coreDefender.theme') || 'meadow'); } catch (_) {}
@@ -525,8 +525,10 @@ function step(dt) {
   const n = UI.settings.speed;
   W.live.atmK = 1 / n;   // smoke, leaves and other air keep real-time pace however fast the kingdom is hurried
   for (let i = 0; i < n; i++) {
-    W.update(dt); updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt);
-    updateCelebrations(dt); updatePasture(dt);
+    // the Lab's gallery holds the kingdom still (villagers, foes, animals) so only the item it triggered moves
+    if (!W.live.labHold) W.update(dt);
+    updateLife(dt); updateSkyEvents(dt); updateGuests(dt); updateRifts(dt);
+    updateCelebrations(dt); if (!W.live.labHold) updatePasture(dt);
   }
   updateWorks(dt);
   updateSpectacles(dt, !!(currentGuest() || currentWonder() || glassBusy()));
@@ -549,7 +551,7 @@ function tick() {
   const t0 = performance.now();
   updateTelemetry(dt);
   if (rate) {
-    tickAtmos(now);   // the sky's own clock: real elapsed time, independent of frame rate, game speed and focus
+    if (W.live.labSky) holdAtmos(now); else tickAtmos(now);   // the sky's own clock: real elapsed time, independent of frame rate, game speed and focus
     // Keep simulation steps stable at low render rates.
     const slices = Math.ceil(dt / 0.1);
     for (let i = 0; i < slices; i++) step(dt / slices);

@@ -26,7 +26,7 @@ import { equipped } from './cosmetics.js';
 import { drawAurora } from './aurora.js';
 import { paintBank, paintOverlook, paintValleySides, traceOverlook } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
-import { companionPose, drawCompanion, drawAmbience, COMPANION_U } from './living.js';
+import { companionPose, drawCompanion, drawAmbience, COMPANION_U, REPOSED } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
 import { scenic } from './scenic.js';
@@ -250,7 +250,7 @@ function buildGroundTex() {
     // the bird's-eye strip is drawn as its own map: a warm village below the wall, cooler
     // wilds above it, the land beyond the Rift at the head, and the province margin along the far side
     const W = cam.W, H = cam.H, head = cam.baseY - 101 * cam.k, yGate = P(GATE_X, 0, 0)[1];
-    const warm = mixHex(PAL.grass, PAL.wheat, 0.2), cool = mixHex(PAL.grass, PAL.grass3, 0.42), far = mixHex(PAL.topFar, PAL.pineDark, 0.28);
+    const warm = mixHex(PAL.grass, PAL.wheat, 0.2), cool = mixHex(PAL.grass, PAL.grass3, 0.42), far = mixHex(PAL.topFar, PAL.pineDark, 0.12);   // the head of the strip: distant, so lighter, not a dark band
     const gr = g.createLinearGradient(0, 0, 0, H);
     gr.addColorStop(0, far); gr.addColorStop(clamp(head / H + 0.02), cool); gr.addColorStop(clamp((yGate - 30) / H), cool);
     gr.addColorStop(clamp((yGate + 30) / H), warm); gr.addColorStop(1, mixHex(warm, PAL.grassLight, 0.2));
@@ -263,7 +263,7 @@ function buildGroundTex() {
         g.lineTo(W * u, y);
       }
       g.lineTo(W, 0); g.closePath();
-      g.fillStyle = alpha([PAL.hill1, PAL.treeline, PAL.pineDark][layer], [0.45, 0.38, 0.32][layer]); g.fill();
+      g.fillStyle = alpha([PAL.hill1, PAL.treeline, PAL.pineDark][layer], [0.32, 0.25, 0.2][layer]); g.fill();
     }
     const loc = Rf.location(), farEdge = cam.mirror ? 0 : W;
     // grass speckles & tufts live on the land side only
@@ -336,7 +336,7 @@ function buildGroundTex() {
     } else {
       const s0 = P(50, 5.1, 0)[0];
       const vg = g.createLinearGradient(s0, 0, farEdge, 0);
-      vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.18)); vg.addColorStop(1, alpha(PAL.pineDark, 0.34));
+      vg.addColorStop(0, alpha(PAL.forest, 0)); vg.addColorStop(0.35, alpha(PAL.forest, 0.12)); vg.addColorStop(1, alpha(mixHex(PAL.forest, PAL.pineDark, 0.4), 0.22));   // the wooded far flank: a tint, not a dark band
       g.fillStyle = vg; g.fillRect(Math.min(s0, farEdge), 0, Math.abs(farEdge - s0), H);
     }
     paintValleySides(g, loc);
@@ -408,12 +408,12 @@ function drawCompanionLayer(ctx, t, night) {
   let cp = companionPose(comp, t);
   if (!cp || !onScreenX(cp.x, 3)) return;
   const cz = cp.pond ? POND.z + Math.sin(t * 0.4) * 0.4 : roadZ(cp.x) - 4.6;
-  const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * COMPANION_U * (cam.view === 'top' ? 0.8 : 1);
+  const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * COMPANION_U * (cam.view === 'top' && !REPOSED.has(comp) ? 0.8 : 1);   // re-posed painters foreshorten themselves
   // resting, it turns to look at a visitor nearby
   const vg = !cp.moving && Gs.currentGuest();
   if (vg && Math.abs(vg.x - cp.x) < 8) cp = { ...cp, dir: vg.x >= cp.x ? 1 : -1 };
   ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.translate(q[0], q[1]); ctx.scale(cp.dir, 1);
-  drawCompanion(ctx, comp, u, t, { moving: cp.moving, night, hopping: comp === 'parrot' && Math.sin(t * 0.37) > 0.8 });
+  drawCompanion(ctx, comp, u, t, { moving: cp.moving, night, top: cam.view === 'top', hopping: comp === 'parrot' && Math.sin(t * 0.37) > 0.8 });
   ctx.restore();
   if (comp === 'lanternSprite' || comp === 'foxKit') light(q[0] - cp.dir * (comp === 'foxKit' ? u * 0.72 : 0), q[1] - u * (comp === 'foxKit' ? 0.45 : 0.2), u * 2.4, PAL.emberHot, 0.25 + night * 0.7);
   hit(q[0] - u * 0.6, q[1] - u * 1.0, q[0] + u * 0.6, q[1] + 2, 'info', 'companion', tr('cos.companion.' + comp));

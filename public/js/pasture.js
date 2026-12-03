@@ -1,6 +1,6 @@
 // Livestock, custom field crops, farmyard props, and animal care.
 import { cam, Pc, onScreenX, topShoreZ } from './cam.js';
-import { PAL, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU } from './util.js';
+import { PAL, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
 import { t as tr } from './i18n.js';
 import './pasture-text.js';
 
@@ -290,30 +290,21 @@ export function updatePasture(dt) {
 // ------------------------------------------------------------------ rendering
 const ell = (g, x, y, rx, ry, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(0.4, rx), Math.max(0.4, ry), rot, 0, TAU); g.fill(); };
 const circ = (g, x, y, r) => { g.beginPath(); g.arc(x, y, Math.max(0.4, r), 0, TAU); g.fill(); };
-const ellRim = (g, x, y, rx, ry, lw = 1, rot = 0) => {
-  g.beginPath(); g.ellipse(x, y, Math.max(0.4, rx), Math.max(0.4, ry), rot, 0, TAU); g.fill();
-  g.strokeStyle = alpha(PAL.ink, 0.34); g.lineWidth = lw; g.stroke();
-};
-const circRim = (g, x, y, r, lw = 1) => {
-  g.beginPath(); g.arc(x, y, Math.max(0.4, r), 0, TAU); g.fill();
-  g.strokeStyle = alpha(PAL.ink, 0.34); g.lineWidth = lw; g.stroke();
-};
-
 function drawAccessory(g, a, u, hx, hy) {
   if (!a.acc || a.acc === 'none') return;
   if (a.acc === 'ribbon') {
-    g.fillStyle = '#e87f98';
+    g.fillStyle = H('#e87f98');
     ell(g, hx - u * 0.14, hy + u * 0.14, u * 0.09, u * 0.05, 0.4);
     ell(g, hx - u * 0.05, hy + u * 0.15, u * 0.08, u * 0.05, -0.3);
   } else if (a.acc === 'bell') {
-    g.strokeStyle = '#c85e5a'; g.lineWidth = Math.max(1, u * 0.04);
+    g.strokeStyle = H('#c85e5a'); g.lineWidth = Math.max(1, u * 0.04);
     g.beginPath(); g.moveTo(hx - u * 0.18, hy + u * 0.1); g.lineTo(hx - u * 0.04, hy + u * 0.17); g.stroke();
     g.fillStyle = PAL.gold; circ(g, hx - u * 0.1, hy + u * 0.2, u * 0.06);
   } else if (a.acc === 'flower') {
     g.fillStyle = PAL.rose; circ(g, hx - u * 0.05, hy - u * 0.14, u * 0.07);
     g.fillStyle = PAL.gold; circ(g, hx - u * 0.05, hy - u * 0.14, u * 0.03);
   } else if (a.acc === 'scarf') {
-    g.fillStyle = '#6da6b0';
+    g.fillStyle = H('#6da6b0');
     ell(g, hx - u * 0.12, hy + u * 0.12, u * 0.14, u * 0.06, -0.2);
     g.fillRect(hx - u * 0.22, hy + u * 0.12, u * 0.09, u * 0.18);
   }
@@ -323,109 +314,240 @@ function drawAccessory(g, a, u, hx, hy) {
 export const ALERT = new WeakMap();
 // px per unit for the farm animals, relative to cam.ks (the Lab's contact sheet uses the same value)
 export const ANIMAL_U = 1.32;
-export function drawAnimal(g, a, u, t) {
+// ---- farm animals (Model Bible: real anatomy first, then the house style) ----
+// Drawn in a "body frame": y = 0 is the underside of the body, legs hang down to y = legLen (the ground).
+// Seen from above (vertical docks) the legs foreshorten and more of the back shows; the figure is re-posed, never squashed.
+// adds an ellipse as its own closed sub-path (no joining line), so several can share one fill
+const pe = (g, x, y, rx, ry, rot = 0) => { rx = Math.max(0.001, rx); ry = Math.max(0.001, ry); g.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); g.ellipse(x, y, rx, ry, rot, 0, TAU); };
+// one warm key light from above and in front; the belly turns into its own shade
+function vol(g, c, x, y, rx, ry) {
+  const gr = g.createRadialGradient(x + rx * 0.25, y - ry * 0.6, Math.min(rx, ry) * 0.08, x, y, Math.max(rx, ry) * 1.3);
+  gr.addColorStop(0, tint(c, 0.3)); gr.addColorStop(0.55, c); gr.addColorStop(1, shade(c, 0.22));
+  return gr;
+}
+const softEdge = (g, c, lw) => { g.strokeStyle = alpha(shade(c, 0.5), 0.45); g.lineWidth = lw; g.stroke(); };
+// a tapered leg (thick at the body), with a hoof or foot; hock > 0 bends the joint backwards like a hind leg
+function leg(g, x, len, w, col, foot, swing, hock = 0) {
+  const x1 = x + swing, xm = x + swing * 0.5 - hock * len;
+  g.fillStyle = col; g.beginPath();
+  g.moveTo(x - w * 0.62, -w * 0.4); g.lineTo(x + w * 0.62, -w * 0.4);
+  g.quadraticCurveTo(xm + w * 0.42, len * 0.5, x1 + w * 0.36, len - w * 0.25);
+  g.lineTo(x1 - w * 0.36, len - w * 0.25);
+  g.quadraticCurveTo(xm - w * 0.42, len * 0.5, x - w * 0.62, -w * 0.4);
+  g.fill();
+  if (foot) { g.fillStyle = foot; g.beginPath(); pe(g, x1 + w * 0.06, len - w * 0.24, w * 0.52, w * 0.28); g.fill(); }
+}
+// the four legs, far pair first (in shade, so the body reads as round), near pair after; walking alternates diagonals
+function legs4(g, near, legLen, xs, w, col, foot, step, hockHind = 0.08) {
+  const sw = step * legLen * 0.32;
+  const far = shade(col, 0.2), farFoot = foot && shade(foot, 0.15);
+  if (near === 0) { leg(g, xs[1], legLen, w * 0.92, far, farFoot, sw, hockHind); leg(g, xs[3], legLen, w * 0.92, far, farFoot, -sw); return; }
+  leg(g, xs[0], legLen, w, col, foot, -sw, hockHind); leg(g, xs[2], legLen, w, col, foot, sw);
+}
+function eyeDot(g, x, y, r, u) { g.fillStyle = H('#3b2e45'); g.beginPath(); g.arc(x, y, Math.max(0.7 / u, r), 0, TAU); g.fill(); if (r * u > 1.6) { g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(x + r * 0.3, y - r * 0.35, r * 0.38, 0, TAU); g.fill(); } }
+
+export function drawAnimal(g, a, u, t, o = {}) {
   const sp = speciesDef(a.kind);
-  const coat = sp.coats[(a.coat || 0) % sp.coats.length];
-  const dark = shade(coat, 0.3);
+  const coat = H(sp.coats[(a.coat || 0) % sp.coats.length]);
+  const top = !!o.top, LF = top ? 0.55 : 1, BD = top ? 1.24 : 1;
   const walk = a.state === 'walk', hop = a.state === 'hop', sleep = a.state === 'sleep';
   const step = walk ? Math.sin(a.phase) : 0;
-  const bob = hop ? Math.abs(Math.sin(t * 9)) * u * 0.24 : walk ? Math.abs(Math.cos(a.phase)) * u * 0.04 : 0;
-  const graze = (ALERT.get(a) || 0) > 0 && !walk && !hop && !sleep ? -0.05 * u : !walk && !hop && !sleep && Math.sin(t * 1.6 + a.id) > 0.1 ? 0.14 * u : 0;
-  const rim = Math.max(0.85, u * 0.045);
+  const bob = hop ? Math.abs(Math.sin(t * 9)) * u * 0.24 : walk ? Math.abs(Math.cos(a.phase)) * u * 0.035 : 0;
+  const graze = (ALERT.get(a) || 0) > 0 && !walk && !hop && !sleep ? -0.05 : !walk && !hop && !sleep && Math.sin(t * 1.6 + a.id) > 0.1 ? 0.14 : 0;
+  const ink = H('#3b2e45');
 
   g.save();
-  g.fillStyle = 'rgba(59,46,69,0.24)';
-  ell(g, 0, 0, u * 0.48, u * 0.12);
+  // contact shadow: rounder from above
+  g.fillStyle = alpha(ink, 0.22); g.beginPath(); pe(g, 0, 0, u * 0.48, u * (top ? 0.19 : 0.12)); g.fill();
   g.translate(0, -bob);
   g.scale(a.face, 1);
+  g.scale(u, u);                         // from here on, everything is in body units
+  const lw = 1.1 / u;
+  let legLen = 0, hx = 0, hy = 0, crown = 0;
 
   if (a.kind === 'hen') {
-    g.strokeStyle = '#e09a46'; g.lineWidth = Math.max(1, u * 0.05);
-    for (const k of [-0.08, 0.08]) { g.beginPath(); g.moveTo(u * k, -u * 0.16); g.lineTo(u * k + step * u * 0.06, 0); g.stroke(); }
-    g.fillStyle = coat; ellRim(g, 0, -u * 0.26, u * 0.28, u * 0.2, rim);
-    g.fillStyle = dark; ell(g, -u * 0.24, -u * 0.34, u * 0.12, u * 0.08, -0.5);
-    const hx = u * 0.22, hy = -u * 0.42 + graze * 0.7;
-    g.fillStyle = coat; circRim(g, hx, hy, u * 0.13, rim);
-    g.fillStyle = '#d95850'; circ(g, hx, hy - u * 0.14, u * 0.06); circ(g, hx + u * 0.06, hy - u * 0.12, u * 0.05);
-    g.fillStyle = '#f0ad4e'; g.beginPath(); g.moveTo(hx + u * 0.11, hy - u * 0.02); g.lineTo(hx + u * 0.24, hy + u * 0.02); g.lineTo(hx + u * 0.11, hy + u * 0.06); g.fill();
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.05, hy - u * 0.03, Math.max(0.8, u * 0.028));
-    drawAccessory(g, a, u, hx, hy);
+    // a teardrop: round breast forward, back sloping up into a raised tail; comb, wattle, a folded wing, scaly legs
+    legLen = 0.14 * LF;
+    const dark = shade(coat, 0.28), legC = H('#e09a46');
+    g.translate(0, -(sleep ? 0.02 : legLen));
+    if (!sleep) {
+      g.strokeStyle = legC; g.lineWidth = 0.045; g.lineCap = 'round';
+      for (const [k, s] of [[-0.05, 1], [0.07, -1]]) {
+        const fx = k + step * 0.05 * s;
+        g.beginPath(); g.moveTo(k, -0.02); g.lineTo(fx, legLen); g.moveTo(fx - 0.05, legLen); g.lineTo(fx + 0.07, legLen); g.stroke();
+      }
+    }
+    const by = -0.17 * BD;
+    g.fillStyle = vol(g, coat, 0.02, by, 0.27, 0.19 * BD);
+    g.beginPath();
+    g.moveTo(0.22, by - 0.06);
+    g.bezierCurveTo(0.26, by + 0.12, 0.08, by + 0.2, -0.08, by + 0.17);
+    g.bezierCurveTo(-0.2, by + 0.14, -0.27, by + 0.02, -0.3, by - 0.12);
+    g.lineTo(-0.36, by - 0.3 * BD);                     // tail tip
+    g.quadraticCurveTo(-0.2, by - 0.26 * BD, -0.15, by - 0.13 * BD);
+    g.quadraticCurveTo(0.0, by - 0.16 * BD, 0.1, by - 0.2);
+    g.closePath(); g.fill(); softEdge(g, coat, lw);
+    // tail feathers and the folded wing
+    g.fillStyle = dark; g.beginPath(); g.moveTo(-0.3, by - 0.12); g.lineTo(-0.38, by - 0.32 * BD); g.lineTo(-0.27, by - 0.22 * BD); g.closePath(); g.fill();
+    g.fillStyle = vol(g, shade(coat, 0.12), -0.04, by - 0.02, 0.15, 0.09);
+    g.beginPath(); g.moveTo(0.08, by - 0.06); g.quadraticCurveTo(-0.02, by + 0.1, -0.19, by + 0.02); g.quadraticCurveTo(-0.1, by - 0.08, 0.08, by - 0.06); g.fill();
+    g.strokeStyle = alpha(dark, 0.7); g.lineWidth = lw * 0.8; g.beginPath(); g.moveTo(-0.02, by + 0.03); g.lineTo(-0.13, by + 0.02); g.stroke();
+    // head on a short neck
+    hx = 0.17; hy = by - 0.24 + graze * 0.7;
+    g.fillStyle = coat; g.beginPath(); g.moveTo(0.08, by - 0.12); g.quadraticCurveTo(0.12, hy + 0.04, hx - 0.06, hy); g.lineTo(hx + 0.06, hy + 0.02); g.quadraticCurveTo(0.22, by - 0.1, 0.2, by - 0.04); g.fill();
+    g.fillStyle = vol(g, coat, hx, hy, 0.09, 0.09); g.beginPath(); pe(g, hx, hy, 0.085, 0.08); g.fill();
+    g.fillStyle = H('#d95850');
+    g.beginPath(); pe(g, hx - 0.03, hy - 0.085, 0.032, 0.04); pe(g, hx + 0.015, hy - 0.095, 0.035, 0.045); pe(g, hx + 0.055, hy - 0.075, 0.028, 0.035); g.fill();
+    g.beginPath(); pe(g, hx + 0.07, hy + 0.06, 0.025, 0.04); g.fill();                         // wattle
+    g.fillStyle = H('#f0ad4e'); g.beginPath(); g.moveTo(hx + 0.07, hy - 0.025); g.lineTo(hx + 0.15, hy + 0.005); g.lineTo(hx + 0.07, hy + 0.03); g.closePath(); g.fill();
+    eyeDot(g, hx + 0.03, hy - 0.02, 0.02, u);
+    crown = hy - 0.14;
   } else if (a.kind === 'sheep') {
-    if (!sleep) {
-      g.strokeStyle = '#5a4a4e'; g.lineWidth = Math.max(1, u * 0.065);
-      for (const k of [-0.2, -0.06, 0.12, 0.24]) { g.beginPath(); g.moveTo(u * k, -u * 0.22); g.lineTo(u * k + step * u * (k > 0 ? -0.07 : 0.07), 0); g.stroke(); }
-    }
-    g.fillStyle = coat;
-    for (const [cx, cy, r] of [[-0.2, -0.34, 0.2], [0, -0.4, 0.24], [0.2, -0.34, 0.19], [-0.08, -0.26, 0.2], [0.1, -0.26, 0.19]]) circRim(g, cx * u, cy * u, r * u, rim * 0.8);
-    const hx = u * 0.34, hy = -u * 0.4 + graze;
-    g.fillStyle = '#5a4a4e'; ell(g, hx, hy, u * 0.16, u * 0.14);
-    ell(g, hx - u * 0.12, hy - u * 0.04, u * 0.09, u * 0.05, -0.5);
-    g.fillStyle = '#fff'; circ(g, hx + u * 0.06, hy - u * 0.03, Math.max(0.9, u * 0.035));
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.07, hy - u * 0.03, Math.max(0.7, u * 0.022));
-    drawAccessory(g, a, u, hx, hy);
+    // a fleece barrel on slim dark legs; a long dark face with ears out sideways and a woolly cap
+    legLen = 0.2 * LF;
+    const face = H('#5a4a4e');
+    g.translate(0, -(sleep ? 0.03 : legLen));
+    if (!sleep) legs4(g, 0, legLen, [-0.2, -0.13, 0.16, 0.23], 0.06, face, shade(face, 0.3), step, 0.06);
+    const cy = -0.16 * BD, ry = 0.19 * BD;
+    // the fleece: one gradient across a body of overlapping curls
+    g.fillStyle = vol(g, coat, 0, cy, 0.36, ry + 0.06);
+    g.beginPath(); pe(g, 0, cy, 0.34, ry);
+    for (const [x, y, r] of [[-0.26, -0.55, 0.13], [-0.1, -0.82, 0.14], [0.08, -0.85, 0.14], [0.23, -0.6, 0.12], [-0.31, -0.05, 0.1], [0.3, -0.1, 0.1]]) { g.moveTo(x + r, cy + y * ry); g.arc(x, cy + y * ry, r, 0, TAU); }
+    g.fill();
+    g.strokeStyle = alpha(shade(coat, 0.22), 0.55); g.lineWidth = lw * 0.9;
+    for (const [x, y] of [[-0.16, -0.2], [0.02, -0.35], [0.16, -0.12], [-0.05, 0.25], [-0.24, 0.18], [0.2, 0.3]]) { g.beginPath(); g.arc(x, cy + y * ry, 0.045, 0.4, 2.8); g.stroke(); }
+    if (!sleep) legs4(g, 1, legLen, [-0.2, -0.13, 0.16, 0.23], 0.06, face, shade(face, 0.3), step, 0.06);
+    hx = 0.34; hy = cy - ry * 0.35 + graze;
+    g.save(); g.translate(hx, hy); g.rotate(0.45 + graze * 1.6);
+    g.fillStyle = vol(g, face, 0.02, 0, 0.12, 0.08); g.beginPath(); pe(g, 0.03, 0, 0.12, 0.075); g.fill();
+    g.fillStyle = face; g.beginPath(); pe(g, -0.07, -0.06, 0.07, 0.03, -0.5); g.fill();    // ear
+    g.restore();
+    g.fillStyle = vol(g, coat, hx - 0.04, hy - 0.06, 0.08, 0.06); g.beginPath(); pe(g, hx - 0.04, hy - 0.07, 0.08, 0.055); g.fill();  // woolly cap
+    eyeDot(g, hx + 0.03, hy - 0.01, 0.02, u);
+    crown = Math.min(hy - 0.12, cy - ry * 1.2);
   } else if (a.kind === 'cow') {
-    if (!sleep) {
-      g.strokeStyle = dark; g.lineWidth = Math.max(1, u * 0.07);
-      for (const k of [-0.26, -0.1, 0.14, 0.28]) { g.beginPath(); g.moveTo(u * k, -u * 0.25); g.lineTo(u * k + step * u * (k > 0 ? -0.07 : 0.07), 0); g.stroke(); }
-    }
-    g.fillStyle = coat; ellRim(g, 0, -u * 0.36, u * 0.4, u * 0.24, rim);
-    g.fillStyle = '#6c534a'; ell(g, -u * 0.1, -u * 0.4, u * 0.13, u * 0.1, 0.3); ell(g, u * 0.12, -u * 0.3, u * 0.1, u * 0.08);
-    const hx = u * 0.38, hy = -u * 0.48 + graze;
-    g.fillStyle = coat; ellRim(g, hx, hy, u * 0.17, u * 0.15, rim);
-    g.fillStyle = '#f2c2c6'; ell(g, hx + u * 0.1, hy + u * 0.06, u * 0.11, u * 0.08);
-    g.fillStyle = '#e8dcc6'; circ(g, hx - u * 0.04, hy - u * 0.16, u * 0.05);
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.04, hy - u * 0.04, Math.max(0.8, u * 0.03));
-    drawAccessory(g, a, u, hx, hy);
+    // a deep barrel between the withers and the hip bones, straight legs with a backward hock, a long head with horn nubs
+    legLen = 0.27 * LF;
+    const hoof = H('#4f4046');
+    g.translate(0, -(sleep ? 0.04 : legLen));
+    const xs = [-0.3, -0.21, 0.22, 0.3];
+    if (!sleep) legs4(g, 0, legLen, xs, 0.085, coat, hoof, step, 0.1);
+    const ry = 0.18 * BD, cy = -ry + 0.02;
+    // tail with a tuft
+    g.strokeStyle = shade(coat, 0.12); g.lineWidth = 0.035; g.lineCap = 'round';
+    const sway = Math.sin(t * 1.3 + a.id) * 0.04;
+    g.beginPath(); g.moveTo(-0.4, cy - ry * 0.7); g.quadraticCurveTo(-0.5, cy, -0.47 + sway, cy + ry * 0.9); g.stroke();
+    g.fillStyle = H('#6c534a'); g.beginPath(); pe(g, -0.47 + sway, cy + ry * 0.95, 0.03, 0.05); g.fill();
+    const body = new Path2D();
+    pe(body, -0.02, cy, 0.42, ry);
+    pe(body, 0.2, cy - ry * 0.45, 0.18, ry * 0.6, -0.15);     // withers
+    pe(body, -0.3, cy - ry * 0.5, 0.15, ry * 0.55, 0.2);      // hip bones
+    g.fillStyle = vol(g, coat, 0, cy, 0.46, ry + 0.06); g.fill(body);
+    g.save(); g.clip(body);
+    g.fillStyle = alpha(H('#6c534a'), 0.92);
+    g.beginPath(); pe(g, -0.14, cy - ry * 0.3, 0.13, 0.09, 0.3); pe(g, 0.12, cy + ry * 0.25, 0.1, 0.08); pe(g, -0.36, cy + ry * 0.3, 0.08, 0.1); g.fill();
+    g.fillStyle = alpha(shade(coat, 0.3), 0.35); g.beginPath(); pe(g, 0, cy + ry * 1.05, 0.42, ry * 0.4); g.fill();    // belly in shade
+    g.restore();
+    if (!sleep) legs4(g, 1, legLen, xs, 0.085, coat, hoof, step, 0.1);
+    // neck and head
+    hx = 0.5; hy = cy - ry * 0.55 + graze * 1.2;
+    g.fillStyle = coat; g.beginPath(); g.moveTo(0.26, cy - ry * 0.9); g.quadraticCurveTo(0.42, hy - 0.08, hx - 0.02, hy - 0.06); g.lineTo(hx, hy + 0.08); g.quadraticCurveTo(0.38, cy + ry * 0.4, 0.3, cy + ry * 0.5); g.fill();
+    g.save(); g.translate(hx, hy); g.rotate(0.35 + graze * 1.5);
+    // a long head: broad flat forehead, tapering to a wide, square muzzle
+    g.fillStyle = vol(g, coat, 0.02, -0.02, 0.15, 0.1);
+    g.beginPath(); g.moveTo(-0.09, -0.06); g.quadraticCurveTo(-0.02, -0.1, 0.07, -0.075); g.lineTo(0.15, -0.05);
+    g.quadraticCurveTo(0.19, 0.0, 0.16, 0.06); g.quadraticCurveTo(0.08, 0.1, -0.03, 0.075); g.quadraticCurveTo(-0.11, 0.04, -0.09, -0.06); g.fill(); softEdge(g, coat, lw);
+    g.fillStyle = H('#efc1bd'); g.beginPath(); g.moveTo(0.09, -0.055); g.lineTo(0.15, -0.05); g.quadraticCurveTo(0.19, 0.0, 0.16, 0.06); g.quadraticCurveTo(0.12, 0.08, 0.08, 0.075); g.quadraticCurveTo(0.07, 0.0, 0.09, -0.055); g.fill();   // muzzle
+    g.fillStyle = alpha(H('#8a5a5a'), 0.7); g.beginPath(); pe(g, 0.135, -0.02, 0.012, 0.018); g.fill();
+    g.fillStyle = H('#efe4cf'); g.beginPath(); g.moveTo(-0.05, -0.08); g.quadraticCurveTo(-0.07, -0.15, -0.02, -0.16); g.quadraticCurveTo(-0.02, -0.11, -0.01, -0.08); g.fill();   // horn nub
+    g.fillStyle = shade(coat, 0.15); g.beginPath(); pe(g, -0.09, -0.04, 0.07, 0.03, -0.35); g.fill();     // ear
+    eyeDot(g, 0.01, -0.03, 0.022, u);
+    g.restore();
+    crown = Math.min(hy - 0.17, cy - ry * 1.15);
   } else if (a.kind === 'goat') {
-    if (!sleep) {
-      g.strokeStyle = dark; g.lineWidth = Math.max(1, u * 0.06);
-      for (const k of [-0.2, -0.06, 0.12, 0.24]) { g.beginPath(); g.moveTo(u * k, -u * 0.22); g.lineTo(u * k + step * u * (k > 0 ? -0.06 : 0.06), 0); g.stroke(); }
-    }
-    g.fillStyle = coat; ellRim(g, 0, -u * 0.34, u * 0.32, u * 0.19, rim);
-    const hx = u * 0.32, hy = -u * 0.48 + graze;
-    g.fillStyle = coat; ellRim(g, hx, hy, u * 0.14, u * 0.12, rim);
-    g.strokeStyle = '#6d5e58'; g.lineWidth = Math.max(1, u * 0.045);
-    g.beginPath(); g.moveTo(hx - u * 0.04, hy - u * 0.1); g.quadraticCurveTo(hx - u * 0.16, hy - u * 0.28, hx - u * 0.22, hy - u * 0.2); g.stroke();
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.04, hy - u * 0.03, Math.max(0.8, u * 0.028));
-    drawAccessory(g, a, u, hx, hy);
+    // lean and leggy: a narrow body, an upright tail, a wedge head with a beard and horns swept back
+    legLen = 0.22 * LF;
+    const hoof = H('#4f4046'), horn = H('#8a7a70');
+    g.translate(0, -(sleep ? 0.04 : legLen));
+    const xs = [-0.2, -0.13, 0.17, 0.23];
+    if (!sleep) legs4(g, 0, legLen, xs, 0.06, coat, hoof, step, 0.1);
+    const ry = 0.14 * BD, cy = -ry + 0.02;
+    g.fillStyle = shade(coat, 0.1); g.beginPath(); g.moveTo(-0.27, cy - ry * 0.5); g.lineTo(-0.34, cy - ry * 1.5); g.lineTo(-0.22, cy - ry * 0.8); g.closePath(); g.fill();   // tail up
+    g.fillStyle = vol(g, coat, 0, cy, 0.32, ry + 0.05);
+    g.beginPath(); pe(g, 0, cy, 0.29, ry); pe(g, 0.16, cy - ry * 0.35, 0.13, ry * 0.7, -0.2); g.fill();
+    if (!sleep) legs4(g, 1, legLen, xs, 0.06, coat, hoof, step, 0.1);
+    hx = 0.33; hy = cy - ry * 1.6 + graze * 1.3;
+    g.fillStyle = coat; g.beginPath(); g.moveTo(0.16, cy - ry * 0.9); g.quadraticCurveTo(0.24, hy, hx - 0.04, hy - 0.02); g.lineTo(hx + 0.02, hy + 0.07); g.quadraticCurveTo(0.27, cy - ry * 0.2, 0.22, cy + ry * 0.2); g.fill();
+    g.save(); g.translate(hx, hy); g.rotate(0.55 + graze * 1.6);
+    g.strokeStyle = horn; g.lineWidth = 0.035; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-0.02, -0.05); g.quadraticCurveTo(-0.1, -0.16, -0.18, -0.11); g.stroke();
+    g.fillStyle = vol(g, coat, 0.02, 0, 0.12, 0.07); g.beginPath(); pe(g, 0.03, 0, 0.11, 0.06); g.fill(); softEdge(g, coat, lw);
+    g.fillStyle = shade(coat, 0.18); g.beginPath(); pe(g, -0.06, 0.0, 0.06, 0.025, 0.5); g.fill();         // ear
+    g.fillStyle = shade(coat, 0.22); g.beginPath(); g.moveTo(0.08, 0.04); g.lineTo(0.06, 0.12); g.lineTo(0.12, 0.05); g.closePath(); g.fill();   // beard
+    eyeDot(g, 0.0, -0.02, 0.018, u);
+    g.restore();
+    crown = Math.min(hy - 0.15, cy - ry * 1.3);
   } else if (a.kind === 'alpaca') {
-    if (!sleep) {
-      g.strokeStyle = dark; g.lineWidth = Math.max(1, u * 0.065);
-      for (const k of [-0.18, -0.04, 0.1, 0.22]) { g.beginPath(); g.moveTo(u * k, -u * 0.25); g.lineTo(u * k + step * u * (k > 0 ? -0.07 : 0.07), 0); g.stroke(); }
-    }
-    g.fillStyle = coat; ellRim(g, 0, -u * 0.36, u * 0.3, u * 0.22, rim);
-    g.fillRect(u * 0.16, -u * 0.72 + graze * 0.5, u * 0.16, u * 0.38);
-    const hx = u * 0.26, hy = -u * 0.74 + graze * 0.5;
-    circRim(g, hx, hy, u * 0.14, rim);
-    ell(g, hx - u * 0.06, hy - u * 0.18, u * 0.04, u * 0.1, -0.15);
-    ell(g, hx + u * 0.06, hy - u * 0.18, u * 0.04, u * 0.1, 0.15);
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.05, hy - u * 0.02, Math.max(0.8, u * 0.028));
-    drawAccessory(g, a, u, hx, hy);
+    // a fleecy body on long legs, an upright neck, a small muzzle, a pom-pom topknot and banana ears
+    legLen = 0.3 * LF;
+    const pad = H('#6c5a56'), fleece = coat;
+    g.translate(0, -(sleep ? 0.04 : legLen));
+    const xs = [-0.19, -0.12, 0.15, 0.21];
+    if (!sleep) legs4(g, 0, legLen, xs, 0.075, fleece, pad, step, 0.06);
+    const ry = 0.17 * BD, cy = -ry + 0.03;
+    g.fillStyle = vol(g, fleece, -0.02, cy, 0.31, ry + 0.06);
+    g.beginPath(); pe(g, -0.02, cy, 0.29, ry);
+    for (const [x, y, r] of [[-0.25, -0.5, 0.08], [-0.1, -0.85, 0.08], [0.06, -0.85, 0.08], [-0.3, 0.1, 0.07]]) { g.moveTo(x + r, cy + y * ry); g.arc(x, cy + y * ry, r, 0, TAU); }
+    g.fill();
+    g.fillStyle = shade(fleece, 0.08); g.beginPath(); pe(g, -0.3, cy - ry * 0.5, 0.05, 0.06); g.fill();     // tail puff
+    if (!sleep) legs4(g, 1, legLen, xs, 0.075, fleece, pad, step, 0.06);
+    // the neck: a soft column rising straight up
+    const nb = 0.17, nt = cy - ry - 0.24 * (top ? 0.8 : 1) + graze * 1.2;
+    g.fillStyle = vol(g, fleece, nb + 0.04, (cy + nt) / 2, 0.1, 0.25);
+    g.beginPath(); g.moveTo(nb - 0.07, cy - ry * 0.4); g.quadraticCurveTo(nb - 0.02, nt + 0.1, nb + 0.02, nt); g.lineTo(nb + 0.14, nt + 0.02); g.quadraticCurveTo(nb + 0.12, cy - ry * 0.6, nb + 0.12, cy); g.closePath(); g.fill();
+    hx = nb + 0.09; hy = nt - 0.01;
+    g.fillStyle = vol(g, fleece, hx, hy, 0.1, 0.08); g.beginPath(); pe(g, hx, hy, 0.085, 0.075); pe(g, hx + 0.08, hy + 0.02, 0.05, 0.04); g.fill(); softEdge(g, fleece, lw);
+    g.fillStyle = shade(fleece, 0.06);
+    g.beginPath(); pe(g, hx - 0.05, hy - 0.11, 0.022, 0.06, -0.25); pe(g, hx + 0.02, hy - 0.12, 0.022, 0.06, 0.2); g.fill();     // banana ears
+    g.fillStyle = vol(g, tint(fleece, 0.1), hx - 0.01, hy - 0.07, 0.06, 0.05); g.beginPath(); pe(g, hx - 0.015, hy - 0.07, 0.06, 0.045); g.fill();  // topknot
+    g.fillStyle = alpha(H('#5a4a4e'), 0.75); g.beginPath(); pe(g, hx + 0.12, hy + 0.02, 0.012, 0.016); g.fill();
+    eyeDot(g, hx + 0.03, hy - 0.01, 0.02, u);
+    crown = hy - 0.18;
   } else {
-    // piglet
-    if (!sleep) {
-      g.strokeStyle = dark; g.lineWidth = Math.max(1, u * 0.06);
-      for (const k of [-0.18, -0.05, 0.1, 0.22]) { g.beginPath(); g.moveTo(u * k, -u * 0.18); g.lineTo(u * k + step * u * (k > 0 ? -0.06 : 0.06), 0); g.stroke(); }
-    }
-    g.fillStyle = coat; ellRim(g, 0, -u * 0.28, u * 0.32, u * 0.2, rim);
-    const hx = u * 0.3, hy = -u * 0.32 + graze * 0.6;
-    circRim(g, hx, hy, u * 0.15, rim);
-    g.fillStyle = '#f28f98'; ell(g, hx + u * 0.14, hy + u * 0.02, u * 0.06, u * 0.08);
-    g.fillStyle = '#3b2e45'; circ(g, hx + u * 0.04, hy - u * 0.04, Math.max(0.8, u * 0.028));
-    drawAccessory(g, a, u, hx, hy);
+    // piglet: a round barrel on short trotters, the snout a flat disc, ears flopping forward, a curl of tail
+    legLen = 0.1 * LF;
+    const trot = shade(coat, 0.32);
+    g.translate(0, -(sleep ? 0.02 : legLen));
+    const xs = [-0.17, -0.1, 0.13, 0.19];
+    if (!sleep) legs4(g, 0, legLen, xs, 0.07, coat, trot, step, 0.04);
+    const ry = 0.18 * BD, cy = -ry + 0.03;
+    g.strokeStyle = shade(coat, 0.15); g.lineWidth = 0.025; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-0.29, cy - ry * 0.3); g.bezierCurveTo(-0.4, cy - ry * 0.6, -0.36, cy - ry * 1.2, -0.31, cy - ry * 0.8); g.stroke();
+    g.fillStyle = vol(g, coat, 0, cy, 0.31, ry + 0.05); g.beginPath(); pe(g, 0, cy, 0.3, ry); g.fill(); softEdge(g, coat, lw);
+    if (!sleep) legs4(g, 1, legLen, xs, 0.07, coat, trot, step, 0.04);
+    hx = 0.25; hy = cy - ry * 0.15 + graze * 0.6;
+    g.fillStyle = vol(g, coat, hx, hy, 0.14, 0.13); g.beginPath(); pe(g, hx, hy, 0.13, 0.12); g.fill(); softEdge(g, coat, lw);
+    g.fillStyle = tint(H('#f28f98'), 0.15); g.beginPath(); pe(g, hx + 0.13, hy + 0.02, 0.035, 0.055); g.fill();
+    g.fillStyle = alpha(H('#a85a64'), 0.8); g.beginPath(); pe(g, hx + 0.14, hy, 0.008, 0.012); pe(g, hx + 0.14, hy + 0.04, 0.008, 0.012); g.fill();
+    g.fillStyle = shade(coat, 0.1); g.beginPath(); g.moveTo(hx - 0.05, hy - 0.1); g.lineTo(hx + 0.06, hy - 0.16); g.lineTo(hx + 0.03, hy - 0.05); g.closePath(); g.fill();   // ear flops forward
+    eyeDot(g, hx + 0.05, hy - 0.03, 0.019, u);
+    crown = hy - 0.17;
   }
 
+  // the accessory sits on the head in px space
+  g.scale(1 / u, 1 / u);
+  drawAccessory(g, a, u, hx * u, hy * u);
   if (sleep) {
     const zPh = (t * 0.9 + a.id) % 1;
-    g.fillStyle = alpha('#7d6f8e', (1 - zPh) * 0.75);
+    g.fillStyle = alpha(H('#7d6f8e'), (1 - zPh) * 0.75);
     g.font = `italic ${Math.round(Math.max(8, u * 0.28))}px Georgia, serif`;
-    g.fillText('z', u * (0.28 + zPh * 0.12), -u * (0.56 + zPh * 0.35));
+    g.fillText('z', u * (0.28 + zPh * 0.12), u * (crown - zPh * 0.35));
   }
   if (a.happy > 0) {
-    g.fillStyle = alpha('#f07890', clamp(a.happy));
-    const hy = -u * (a.kind === 'alpaca' ? 1.0 : 0.72) - Math.sin(t * 5) * u * 0.06;
-    circ(g, 0, hy, u * 0.06); circ(g, u * 0.08, hy, u * 0.06);
-    g.beginPath(); g.moveTo(-u * 0.06, hy + u * 0.02); g.lineTo(u * 0.04, hy + u * 0.14); g.lineTo(u * 0.14, hy + u * 0.02); g.fill();
+    g.fillStyle = alpha(H('#f07890'), clamp(a.happy));
+    const yy = u * (crown - 0.06) - Math.sin(t * 5) * u * 0.06;
+    circ(g, 0, yy, u * 0.06); circ(g, u * 0.08, yy, u * 0.06);
+    g.beginPath(); g.moveTo(-u * 0.06, yy + u * 0.02); g.lineTo(u * 0.04, yy + u * 0.14); g.lineTo(u * 0.14, yy + u * 0.02); g.fill();
   }
   g.restore();
 }
@@ -505,10 +627,10 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     add(a.x, az, (ctx) => {
       const p = Pc(a.x, az, 0);
       // world scale (Art Bible, 'Scale'): a cow stands about 0.7 of a villager, a sheep half, a hen a third
-      const u = cam.ks * speciesDef(a.kind).size * ANIMAL_U * (top ? 0.82 : 1);
+      const u = cam.ks * speciesDef(a.kind).size * ANIMAL_U;
       if (isHover?.(a)) hoverRing?.(ctx, p[0], p[1], Math.max(10, u * 0.72), PAL.gold, t);
       ctx.save(); ctx.translate(p[0], p[1]);
-      drawAnimal(ctx, a, u, t);
+      drawAnimal(ctx, a, u, t, { top });
       ctx.restore();
       const lbl = tr('lbl.animal', { name: animalName(a), kind: tr('ani.' + a.kind) });
       hit(p[0] - u * 0.75, p[1] - u * 1.05, p[0] + u * 0.75, p[1] + 4, 'animal', a, lbl);

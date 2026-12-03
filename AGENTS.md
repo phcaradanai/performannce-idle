@@ -13,6 +13,8 @@ works well. Colours come from `PAL` / `theme`; anything drawn from fixed hex val
 To *see* anything, use the **Visual Lab**: `http://localhost:7788/lab.html` ([docs/VISUAL_LAB.md](docs/VISUAL_LAB.md)).
 It can trigger every visitor, cameo, event, foe, cosmetic, expedition stage and weather on demand, and compare modes,
 palettes, hours and dock sizes side by side. It runs in a sealed sandbox, so it never touches a save.
+**[docs/MODEL_BIBLE.md](docs/MODEL_BIBLE.md)** is how a single model is built: real anatomy first, then volume, materials, and both
+the side and top views. Check every model against it at game size in the Lab's contact sheets.
 **[docs/INVENTORY.md](docs/INVENTORY.md)** lists every family, the standard it is held to, what has been inspected,
 and the issues still open. Update it when you add or inspect something.
 

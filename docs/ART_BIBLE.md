@@ -133,8 +133,8 @@ is smaller than a sheep, a sheep smaller than a cow, a cow smaller than a person
 | Family | Measured height (V) | Rule of thumb |
 | --- | --- | --- |
 | Villagers, guards, heroes, human guests | 0.7 (child) – 1.27 (hats, spears, plumes) | the yardstick; props may rise above the head |
-| Farm animals (`ANIMAL_U` in `pasture.js`) | hen 0.35 · piglet 0.33 · sheep 0.51 · goat 0.57 · cow 0.69 · alpaca 0.96 (neck) | real order, a little chunkier than life |
-| Companions and Biscuit (`COMPANION_U`, `BISCUIT_S`) | 0.25 – 0.55 (cat 0.39, fox kit 0.43, parrot on a perch 0.53) | pets never outgrow the sheep; fliers ride 2–3 units up |
+| Farm animals (`ANIMAL_U` in `pasture.js`) | piglet 0.31 · hen 0.39 · sheep 0.53 · goat 0.61 · cow 0.69 · alpaca 0.98 (neck) | real order, a little chunkier than life; built per the [Model Bible](MODEL_BIBLE.md) |
+| Companions and Biscuit (`COMPANION_U`, `BISCUIT_S`) | 0.24 – 0.51 (cat 0.39, fox kit 0.45, parrot 0.49) | pets never outgrow the sheep; fliers ride 2–3 units up |
 | Rift foes | small 0.45 – 0.75 · humanoid 0.9 – 1.1 | a foe is a pest, smaller than the people it bothers |
 | Elites (brute, golem, wraith, wyrm, champion) | 1.55 – 2.25 | bigger by staging, same family of curves |
 | Vehicles and big visitors | 1.2 (scooter) – 2.5 (ice-cream van) | a van is about two people tall; the mecha giant is far away (`fit`), never life-size in the town |
@@ -239,6 +239,7 @@ the light, shadow and palette pull before touching the design.
 | Watercolor pass | `watercolor.js` (`isWatercolor()`, `setArtMode`) |
 | Expedition look and camera | `adventure.js`, `adv-art.js`, `adv-cine.js` |
 | Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
+| How a single model is built (anatomy, volume, materials, views) | [MODEL_BIBLE.md](MODEL_BIBLE.md) |
 | Seeing any asset or event on demand | the Visual Lab — `public/lab.html`, `js/lab.js`, `js/lab-guard.js` ([VISUAL_LAB.md](VISUAL_LAB.md)) |
 | What exists, what was inspected, what is still open | [INVENTORY.md](INVENTORY.md) |
 

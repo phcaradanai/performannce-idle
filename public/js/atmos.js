@@ -14,6 +14,8 @@ import { fx } from './art.js';
 // `wind` is the weather's wind eased over about half a minute, and `drift` is the distance the air has
 // carried things: integrated, so a change in the weather bends the pace instead of teleporting everything.
 export const atm = { t: 0, dt: 0, at: 0, wind: 0.3, drift: 0, fall: 0 };
+// The Lab's gallery holds the sky still while it captures, so drifting clouds are not mistaken for the item.
+export function holdAtmos(nowMs) { atm.at = nowMs; atm.dt = 0; }
 export function tickAtmos(nowMs) {
   const d = atm.at ? (nowMs - atm.at) / 1000 : 0;
   atm.at = nowMs;

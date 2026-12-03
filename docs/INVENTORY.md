@@ -71,14 +71,14 @@ grade and both art modes, and must hold at 1600×230, 1200×140, 330×800 and 28
 
 ## 2. Measured sizes
 
-`LAB.measure(family)` gives the height in V from opaque pixels. These values were measured after this pass's rescale:
+`LAB.measure(family, 40, view)` gives the height in V from opaque pixels. Measured after the model pass (side view):
 
 | Family | Height (V) |
 | --- | --- |
 | Villagers | farmer 1.08 · woodcutter 1.02 · miner 0.96 · smith 1.14 · lamplighter 1.04 · townsfolk 1.10–1.25 · guard 1.22 |
-| Farm animals | piglet 0.33 · hen 0.35 · sheep 0.51 · goat 0.57 · cow 0.69 · alpaca 0.96 |
-| Companions | ducklings 0.25 · paper crane 0.27 · turtle 0.35 · star owl 0.35 · **Biscuit 0.37** · cat 0.39 · raven 0.39 · cloud lamb 0.41 · fox kit 0.43 · lantern sprite 0.49 · mossling 0.51 · parrot (perch) 0.53 |
-| Foes | spore/slime 0.45 · frostmoth/locust 0.49–0.51 · crab 0.59 · beetle 0.71 · scorpion 0.75 · mummy 0.88 · tinsoldier 0.92 · raider/yeti 0.94 · imp 1.08 · elites 1.55–2.25 |
+| Farm animals | piglet 0.31 · hen 0.39 · sheep 0.53 · goat 0.61 · cow 0.69 · alpaca 0.98 (top view: cow 0.63, alpaca 0.88; the legs foreshorten) |
+| Companions | ducklings 0.24 · paper crane 0.27 · turtle 0.31 · star owl 0.33 · raven 0.35 · cloud lamb 0.35 · **Biscuit 0.37** · cat 0.39 · fox kit 0.45 · parrot 0.49 · lantern sprite 0.49 · mossling 0.51 (side view, after the model pass) |
+| Foes | spore/slime 0.45 · frostmoth 0.49 · keybug/locust 0.51 · beetle 0.53 · ice hare 0.53 · crab 0.55 · snowling 0.67 · scorpion 0.75 · mummy/raider 0.88 · tinsoldier 0.92 · yeti 0.94 · imp 1.08 · elites 1.55–2.25 |
 | Guests | droidCat 0.59 · tinPup 0.80 · saucer 0.84 · mimic 0.88 · bard 0.98 … baker 1.18 · scooter 1.20 · astronaut 1.49 · pixelKnight 1.69 · tuktuk 1.80 · teapot 1.88 · icecream 2.49 · mecha 5.59 (distant) |
 
 ## 3. Coverage matrix
@@ -119,18 +119,87 @@ Anything marked S only is known to start and draw without errors. It is **not** 
 - **Rescale and interaction.** Animal and companion hitboxes, hover rings and labels are computed from the same `u`, so
   they follow the new sizes. The comment in `pasture.js` now points to `ANIMAL_U`.
 - Art Bible additions: *One world*, *World scale*, *Placement and contact*, and a pointer to the Lab in the evaluation steps.
+- **Tram cameo drawn as the owl tram.** Every cameo painter is called as `fn(g, t, f)`, and `tram(g, t, owl)` took the
+  crossing progress `f` as its `owl` flag, so the plain tram was always the rose owl wagon with round lamps. It now passes
+  `owl = false` explicitly (`wonders.js` `cameoArt`): a sage-green tram with square windows and a pantograph again. Found
+  with the new Lab Gallery, where the Tram and Owls tiles came out identical.
 
-## 5. Open issues
+## 5. Model pass (2026-12-03)
+
+The [Model Bible](MODEL_BIBLE.md) was written and every figure family was audited on contact sheets: side and top view,
+at game size (8–12 px per unit), at 3–20× for detail, and in silhouette. **Refined** means rebuilt to the Model Bible and
+re-checked in the Lab. **Approved** means it was audited and already meets the Model Bible. **Not audited** is plain.
+
+| Family | Status | What changed or why it stands |
+| --- | --- | --- |
+| Farm animals (6) | **Refined** | Rebuilt from real anatomy: tapered, jointed legs with hooves or feet, far legs in shade, one-gradient volumes, no grey outline rings. Cow withers and hips, a fleece sheep with a long face, a goat with a beard and swept horns, an alpaca neck and banana ears, a teardrop hen with comb and wattle, a piglet's disc snout. A real **top-view pose** replaces the old 0.82 squash. All states, coats, accessories and hitboxes are kept. |
+| Cat companion | **Refined** | Same build as the farm animals, with a calico, a tail curling up and a top-view pose. |
+| Foes: crab, beetle, locust, keybug | **Refined** | The crab is face-on (carapace, raised claws, eye stalks, splayed jointed legs); it used to read as a pig. The beetle has wing cases with a seam and sheen, a thorax shield, a horn and jointed legs. The locust has a segmented body, a folded wing and the jumping hind leg. The keybug is pressed tin with a brass band, rivets and wire legs. |
+| Foes: yeti, snowling, ice hare, frostmoth, raider, mummy | **Fixed** | A pixel floor in `mobs.js` (`Math.max(0.1, r)`) blew their eyes and small parts up to giant blobs in model units. Removing it lets them render as designed. |
+| Other foes and elites | Approved | Rounded volumes with `shaded()`, one trait each, all readable in silhouette at game size. |
+| Guardians: sphinx, griffin, stag, sentinel | **Refined** | The sphinx is now a recumbent lion with outstretched paws and a nemes headcloth. The griffin and stag have shaded bodies, haunches and jointed legs (the stag gets hooves). The sentinel is plate armour (pauldrons, a ridged breastplate, a fauld, knee cops, a domed shield), and an unbalanced `save()` in its painter is fixed. |
+| Guardians: golem, leviathan, eclipse, archon | Approved | Crystal facets, water and robed or ethereal forms already carry their own material language. |
+| Mecha visitor | **Refined** | A walking machine with thighs, knee joints, shins, feet, ball shoulders and an elbowed arm, all lit with `material()`. It used to be flat slabs. |
+| Other visitors (21) | Approved | Built with `material()` and `drawPerson`. The pixel knight's pixel style is intentional. |
+| Villagers, guards, heroes | Approved | `drawPerson` is the people benchmark. They are upright billboards in both views (see open issues). |
+| Other companions (10) | **Refined** | Rebuilt from real anatomy in body units, with one volume gradient per mass and far limbs in shade. Fox kit: stockings, bib, brush. Parrot: a macaw with a hooked beak and face patch. Raven: an arched bill, a shaggy throat, a wedge tail. Turtle: a plated dome over a rim of marginal plates. Ducklings: teardrop bodies, flat bills. Cloud lamb: a fleece over slim legs. Star owl: a facial disc, ear tufts, and its glow from a brow star. Paper crane: flat folded planes. Lantern sprite: lit from inside. Mossling: weathered stone. Every one has a **top-view pose** (`REPOSED` holds them all). Cost 7–65 µs (ducklings are four birds). |
+| Biscuit (`moments.js`) | **Refined** | Volume gradients on body and head; the far legs in shade behind the body. Every state (nap, sit, walk, glance) is unchanged. |
+| Expedition NPCs (8) | **Audited**, camel **Refined** | Checked at 110 px per unit. The oasis camel had post legs and a circle hump; it is now a dromedary built like the igloo (see the Model Bible). The merchant, miner, astronomer, pirate, caravan trader, shrine keeper and monolith are approved. The fox spirit sits without visible legs, which reads as intentional for a spirit. |
+| Buildings, towers, projects, trees | Approved | The benchmark: every one has a top-view variant (shorter walls, taller roofs, shorter trunks). |
+| Province props (26) | **Audited**: 4 approved, most flat | New `props` contact sheet (`sheet=props`). Approved, and the benchmark: the **igloo** (the owner's pick), ice spires, seal and cactus, built from a drawn `Path2D` with a wash. Flat: ship, lighthouse, dock, barrels, nets, column, stone head, obelisk, arch, tent, snowman and totem are rectangles and discs with a grey rim. They are not yet rebuilt (see open issues). |
+| Cameos, eggs, keepsakes, cosmetics | Viewable one by one; not yet audited model by model | The Lab **Gallery** now pulls each catalog item out of the scene at 2× detail. Cameos cut out cleanly: looked at Redline, Coupe, Courier, Tram, Owls (a three-wagon procession), Quill and Bolt Runner; Biplane, Whirlybird, Skiff, Fish, Halo, Saucer, Sundiver and Wyrm returned tight crops but were not inspected. Celebrations, spectacles and eggs come back as the area they changed, in context. The art-direction review of each tile is still to do. |
+
+The Lab gained **View** (Side/Top), **Game size**, and cells cropped to each model, so wide guardians and elites are
+no longer cut off. Measured cost per draw: farm animals 30–58 µs, reworked foes 22–36 µs, villager 33 µs.
+
+Verified after the pass:
+
+- `LAB.sweep()` at bottom, Watercolor, ember, dusk: 416/416, 0 errors (before the companion and camel work).
+- The left 330 px dock (top view, about 8.4 px per unit) in **Normal** with the plum palette: no console errors.
+- `LAB.sweep()` there (left 330×800, Normal, plum, noon), after the companion and camel work: 416/416, 0 errors.
+- **Vertical dock sides lightened** (owner request: the sides looked dark and murky).
+  - Cause: `paintValleySides` (`event-land.js`) washed both side slopes with blurred grey-violet haze and pine-black at
+    up to 66 %. In the vale, a pine-dark band (34 %) also ran down the far flank (`render.js`).
+  - Change: the slopes now use palette greens, lighter on the outer slope, at 18–34 %, with a soft sunlit crest. The
+    far-flank band is a forest tint at 22 %. The hills at the head of the strip are a little lighter too.
+  - Measured mean luminance (left dock, Watercolor/meadow, noon): left edge 162 → 173, right edge 163 → 171, centre
+    183. The head band is unchanged at 150; its darkness has another source, not traced yet.
+  - Checked in the left and right docks, Normal/plum and Watercolor/meadow. In top view the companions stay below
+    the sheep: tallest walker mossling 0.45 against sheep 0.53.
+- After the Gallery, hold and tram changes: `LAB.sweep({ wait: 350 })` in the 2560×1440 showcase (Watercolor, meadow)
+  reached 351/416 with 0 errors. It then stalled because the browser window was hidden (timers throttle); the last 65
+  items (grand works onward: weather, provinces, packs, focus, telemetry) were not re-swept.
+- The desert, star, crown and forest boss stages run in the showcase with no console errors.
+- The sphinx reads as a recumbent lion at expedition size.
+
+## 6. Open issues
 
 Observed but not changed:
 
 - **Expedition camera, mid-move.** For one moment the desert boss shot framed Pip at the left edge before it settled with
   all three heroes in view. Check the other boss shots with the Storyboard (`expeditions`, stills at `0.5,1,2`).
-- **Sphinx guardian** reads as a brown mound at strip height; its silhouette needs a clearer head and paws.
 - **Name labels** can float over animals hidden behind the barn. This happened before this pass too: the label is not
   occluded with its animal.
-- **Contact sheet framing.** The serpent's head breaks apart in its sheet cell, and the mecha is cropped there. The cause
-  is the sheet's cell size, not the game.
 
-Not yet inspected (see the matrix): Atelier items, grand-work styles, the coast, dune and tundra provinces, Rift packs,
-Thai layout, and most event frames one by one.
+- **Upright figures in the top view.** People, foes, visitors and Biscuit use their side pose in the vertical docks.
+  They read at 8 px, so this pass did not re-pose them (a judgement call, not something the owner scheduled). They are
+  the next model task.
+- **Flat province props.** Twelve coast, dune and tundra props (above) are still flat shapes. Rebuild them on the igloo
+  recipe: one drawn silhouette, a diagonal wash, contours that follow the form, and a recess with depth.
+- **Gallery limits.** Things drawn outside the canvas (toasts, panels) cannot be cut out. Celebrations and other
+  villager-staged events run with the kingdom live, so their crop can include villagers walking nearby. A creature or
+  wonder that is faint at the chosen hour (night-only ones at noon) may come back as the whole frame: set the Lab's
+  time first. Rare creatures fade in over several seconds, and triggering one sets its season and hour, which re-tints
+  the clouds: at the default times their tile can show a cloud instead of the animal (give them later times such as
+  `7,12,20`). Keepsakes have no catalog group yet.
+- **Cameo art-direction review not done.** The Gallery makes it possible; nobody has judged each tile against the
+  Model Bible yet.
+- **Pixel-floor helpers remain.** `EL`/`CI` in `adv-art.js` and `ell`/`circ` in `living.js` floor radii at 0.1 and are
+  safe only in pixel space. New model-unit code must use floor-free helpers (Model Bible §7).
+- **Lab frames can keep a stale module** after an edit. If a change does not show, reload the frame (or the page)
+  before judging.
+- **Pasture in the vertical dock.** The animals graze behind the barn there, so in the scene only their labels show.
+  They were checked on contact sheets instead.
+
+Not yet inspected (see the matrix): Atelier items, grand-work styles, expedition NPCs model by model, the coast, dune
+and tundra provinces, Rift packs, Thai layout, and most event frames one by one.

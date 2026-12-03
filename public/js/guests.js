@@ -217,28 +217,46 @@ function drawAstroFlagAt(ctx, x, y, s, t) {
 
 // sci-fi/retro: a gentle gardener giant that waters the far hills
 function drawMecha(ctx, x, y, s, t, v) {
+  // a gentle giant gardener, built like a walking machine: hip, thigh, knee joint, shin and a broad foot; a barrel torso with
+  // panel seams; ball shoulders and an elbowed arm; a domed head. Every part is lit as a volume (material()) so the far giant
+  // still reads as solid through the haze.
   const f = v.face, body = mixHex(PAL.sage, PAL.stone, 0.45), dark = shade(body, 0.2), ph = t * 1.4;
   const lift = (k) => Math.max(0, Math.sin(ph + k)) * 0.35 * s;
+  const seam = alpha(shade(body, 0.35), 0.55);
   ctx.fillStyle = 'rgba(70,55,79,0.12)'; ell(ctx, x, y, 2.2 * s, 0.35 * s);
-  // legs
-  ctx.fillStyle = dark; rr(ctx, x - 0.95 * s, y - 2.6 * s - lift(0), 0.7 * s, 2.6 * s, 0.25 * s); rr(ctx, x + 0.25 * s, y - 2.6 * s - lift(Math.PI), 0.7 * s, 2.6 * s, 0.25 * s);
-  // body and chest light
-  ctx.fillStyle = body; rr(ctx, x - 1.4 * s, y - 6.0 * s, 2.8 * s, 3.6 * s, 0.9 * s);
-  ctx.fillStyle = dark; rr(ctx, x - 0.8 * s, y - 5.0 * s, 1.6 * s, 1.2 * s, 0.3 * s);
+  // legs: the far one first, a shade darker
+  for (const [lx, k, col] of [[0.6, Math.PI, shade(body, 0.16)], [-0.6, 0, body]]) {
+    const fx = x + lx * s, ly = lift(k), kneeY = y - 1.45 * s - ly;
+    ctx.fillStyle = material(ctx, col, fx, y - 2.3 * s - ly, 0.7 * s); rr(ctx, fx - 0.38 * s, y - 2.75 * s - ly, 0.76 * s, 1.35 * s, 0.3 * s);    // thigh
+    ctx.fillStyle = material(ctx, shade(col, 0.06), fx, kneeY + 0.6 * s, 0.6 * s); rr(ctx, fx - 0.3 * s, kneeY, 0.6 * s, 1.1 * s, 0.22 * s);  // shin
+    ctx.fillStyle = material(ctx, tint(col, 0.05), fx, kneeY, 0.36 * s); circ(ctx, fx, kneeY, 0.32 * s);                                                   // knee
+    ctx.fillStyle = material(ctx, shade(col, 0.12), fx + f * 0.15 * s, y - 0.2 * s - ly, 0.6 * s); rr(ctx, fx - 0.55 * s + f * 0.12 * s, y - 0.42 * s - ly, 1.1 * s, 0.42 * s, 0.18 * s);  // foot
+  }
+  // torso: a rounded barrel with a chest hatch, seams and a soft core light
+  ctx.fillStyle = material(ctx, body, x, y - 4.4 * s, 2.0 * s); rr(ctx, x - 1.4 * s, y - 6.0 * s, 2.8 * s, 3.6 * s, 0.9 * s);
+  ctx.strokeStyle = seam; ctx.lineWidth = Math.max(1, s * 0.06);
+  ctx.beginPath(); ctx.moveTo(x - 1.35 * s, y - 3.2 * s); ctx.quadraticCurveTo(x, y - 2.95 * s, x + 1.35 * s, y - 3.2 * s); ctx.stroke();
+  ctx.fillStyle = material(ctx, dark, x, y - 4.4 * s, 0.9 * s); rr(ctx, x - 0.8 * s, y - 5.0 * s, 1.6 * s, 1.2 * s, 0.3 * s);
   ctx.fillStyle = PAL.core; circ(ctx, x, y - 4.4 * s, 0.25 * s);
-  // the can-arm reaches forward and pours; the other swings
+  ctx.fillStyle = alpha(shade(body, 0.4), 0.6); for (const k of [-0.62, 0.62]) circ(ctx, x + k * s, y - 5.75 * s, 0.07 * s);   // rivets
+  // arms: ball shoulders, an elbow, the can held out front; the other arm swings
   const sw = Math.sin(ph) * 0.35;
-  line(ctx, [[x - f * 1.2 * s, y - 5.4 * s], [x - f * (1.6 + sw * 0.4) * s, y - 3.6 * s]], dark, s * 0.45);
-  line(ctx, [[x + f * 1.2 * s, y - 5.4 * s], [x + f * 2.6 * s, y - 5.0 * s]], dark, s * 0.45);
+  const elbowA = [x - f * (1.75 + sw * 0.3) * s, y - 4.5 * s], handA = [x - f * (1.6 + sw * 0.4) * s, y - 3.5 * s];
+  line(ctx, [[x - f * 1.3 * s, y - 5.4 * s], elbowA, handA], dark, s * 0.45);
+  ctx.fillStyle = material(ctx, body, elbowA[0], elbowA[1], 0.3 * s); circ(ctx, elbowA[0], elbowA[1], 0.24 * s);
+  line(ctx, [[x + f * 1.3 * s, y - 5.4 * s], [x + f * 2.1 * s, y - 5.55 * s], [x + f * 2.6 * s, y - 5.05 * s]], dark, s * 0.45);
+  for (const k of [-1, 1]) { ctx.fillStyle = material(ctx, body, x + k * 1.35 * s, y - 5.4 * s, 0.5 * s); circ(ctx, x + k * 1.35 * s, y - 5.4 * s, 0.42 * s); }
   const cx = x + f * 3.0 * s, cy = y - 5.1 * s;
-  ctx.fillStyle = PAL.mustard; rr(ctx, cx - 0.5 * s, cy - 0.45 * s, 1.0 * s, 0.8 * s, 0.2 * s);
+  ctx.fillStyle = material(ctx, PAL.mustard, cx, cy, 0.6 * s); rr(ctx, cx - 0.5 * s, cy - 0.45 * s, 1.0 * s, 0.8 * s, 0.2 * s);
   line(ctx, [[cx + f * 0.45 * s, cy + 0.1 * s], [cx + f * 1.2 * s, cy + 0.45 * s]], PAL.mustard, s * 0.16);
   ctx.fillStyle = alpha(PAL.water, 0.85);
   for (let i = 0; i < 7; i++) { const u = (t * 0.9 + i / 7) % 1; circ(ctx, cx + f * (1.25 + u * 0.4) * s + Math.sin(i * 7) * 0.2 * s, cy + 0.5 * s + u * 4.6 * s, 0.07 * s); }
-  // head: one big kind eye, rosy cheeks, a sprout for an antenna
+  // head: a dome on a short neck, one big kind eye, rosy cheeks, a sprout for an antenna
   const hy = y - 7.0 * s;
-  ctx.fillStyle = body; rr(ctx, x - 1.05 * s, hy - 1.0 * s, 2.1 * s, 1.75 * s, 0.75 * s);
+  ctx.fillStyle = dark; rr(ctx, x - 0.4 * s, hy + 0.6 * s, 0.8 * s, 0.5 * s, 0.15 * s);
+  ctx.fillStyle = material(ctx, body, x, hy - 0.2 * s, 1.2 * s); rr(ctx, x - 1.05 * s, hy - 1.0 * s, 2.1 * s, 1.75 * s, 0.75 * s);
   ctx.fillStyle = PAL.cream; circ(ctx, x + f * 0.2 * s, hy - 0.1 * s, 0.45 * s);
+  ctx.strokeStyle = seam; ctx.lineWidth = Math.max(1, s * 0.07); ctx.beginPath(); ctx.arc(x + f * 0.2 * s, hy - 0.1 * s, 0.5 * s, 0, TAU); ctx.stroke();
   const blink = (t % 6) < 0.18;
   ctx.fillStyle = PAL.ink; if (blink) ctx.fillRect(x + f * 0.2 * s - 0.3 * s, hy - 0.12 * s, 0.6 * s, 0.08 * s); else circ(ctx, x + f * 0.28 * s, hy - 0.08 * s, 0.2 * s);
   ctx.fillStyle = alpha(PAL.coral, 0.5); circ(ctx, x + f * 0.75 * s, hy + 0.3 * s, 0.15 * s); circ(ctx, x - f * 0.4 * s, hy + 0.3 * s, 0.15 * s);

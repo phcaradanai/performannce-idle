@@ -36,6 +36,16 @@
   .clip { overflow: hidden; border-radius: 6px; position: relative; }
   iframe { border: 0; display: block; transform-origin: 0 0; background: #d9d3dc; }
   #sheetWrap canvas { border-radius: 8px; border: 1px solid var(--line); max-width: none; }
+  #galOut h3 { font: 600 13px Georgia, serif; margin: 14px 0 6px; }
+  #galOut .grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  /* The gallery keeps rendering while another tab is open: a capture frame under display:none would stop drawing. */
+  #gal[hidden] { display: block !important; position: absolute; left: -100000px; top: 0; }
+  #galStage { margin: 8px 0; } #galStage .clip { overflow: hidden; border-radius: 6px; } #galStage iframe { border: 0; transform-origin: 0 0; }
+  #galOut .pair { display: flex; gap: 8px; align-items: flex-end; }
+  #galOut .cut { background: #f6efe1; background-image: linear-gradient(45deg, #efe5d2 25%, transparent 25%, transparent 75%, #efe5d2 75%), linear-gradient(45deg, #efe5d2 25%, transparent 25%, transparent 75%, #efe5d2 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; border-radius: 4px; }
+  #galOut figure { margin: 0; background: #fff8ee; border: 1px solid #e3d6c2; border-radius: 6px; padding: 6px; }
+  #galOut figcaption { font-size: 11px; margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  #galOut figcaption i { color: #a0522d; } #galOut img { display: block; max-width: 100%; }
   #sbOut table { border-collapse: collapse; } #sbOut td { padding: 3px; vertical-align: top; font-size: 11px; } #sbOut img { display: block; border-radius: 4px; }
   #log { font: 11px ui-monospace, Consolas, monospace; color: var(--ink2); white-space: pre-wrap; margin-top: 8px; max-height: 120px; overflow: auto; }
   .hint { color: var(--ink2); font-size: 12px; margin: 0 0 8px; }
@@ -67,7 +77,7 @@
   <div id="cat">Loading the catalog…</div>
 </nav>
 <main>
-  <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabSheet">Contact sheets</button><button id="tabInv">Inventory</button></div>
+  <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabSheet">Contact sheets</button><button id="tabGal">Gallery</button><button id="tabInv">Inventory</button></div>
   <section id="scene"><div id="frames"></div>
     <div style="margin-top:12px"><label>Storyboard <select id="sbGroup"></select></label>
       <label>stills at (s) <input id="sbTimes" value="1,3.5,7" size="9"></label> <button id="sbRun">Run in the first frame</button>
@@ -75,12 +85,29 @@
       <div id="sbOut"></div></div></section>
   <section id="sheet" hidden>
     <p class="hint">Real production painters on one ground line at true relative size (tick marks = 1 world unit; the first cell is a 1-unit villager).
-      Palette follows the first frame. Silhouette fills each figure with ink for the squint test.</p>
+      Palette and art mode follow the first frame. <b>View</b> switches between the side view (horizontal docks) and the top view (vertical docks).
+      <b>Game size</b> sets the scale to the first frame's real pixels per unit, so you judge a model at the size players see it.
+      Silhouette fills each figure with ink for the squint test.</p>
     <label>Family <select id="family"></select></label>
-    <label>Scale <input id="ks" type="range" min="14" max="70" value="34"></label>
+    <label>View <select id="view"><option value="side">Side (horizontal docks)</option><option value="top">Top (vertical docks)</option></select></label>
+    <label>Scale <input id="ks" type="range" min="6" max="90" value="34"> <span id="ksOut">34</span></label>
+    <button id="gameKs">Game size</button>
     <label><input id="sil" type="checkbox"> Silhouette</label>
     <button id="drawSheet">Draw</button>
     <div id="sheetWrap" style="margin-top:10px"><canvas id="sheetCv"></canvas></div>
+  </section>
+  <section id="gal" hidden>
+    <p class="hint">Everything a player can see, one item at a time: each item of a group is triggered in the first frame and
+      only what it added to the finished picture is kept, cropped and enlarged (moving things are caught at the moment that
+      shows the most of them). Palette, art mode, hour and province follow the settings above. Items drawn outside the
+      scene (panels, toasts) show the whole frame instead, marked <i>whole frame</i>.</p>
+    <label>Group <select id="galGroup"></select></label>
+    <label>Detail <select id="galZoom"><option value="1">1× (the showcase's game size)</option><option value="2" selected>2× (rendered twice as large)</option><option value="3">3×</option></select></label>
+    <label><input id="galCtx" type="checkbox" checked> with its surroundings</label>
+    <label>look at (s) <input id="galTimes" value="1,2.5,4.5,7" size="11"></label>
+    <button id="galRun">Capture</button> <button id="galAll">Capture every group</button> <button id="galStop">Stop</button> <span id="galProg"></span>
+    <div id="galStage" title="The capture frame: a showcase rendered at the chosen detail, with the settings above"></div>
+    <div id="galOut"></div>
   </section>
   <section id="inv" hidden><p class="hint">Live inventory read from the game's registries (paste into docs/INVENTORY.md when content changes).</p><button id="copyInv">Copy as Markdown</button><pre id="invOut"></pre></section>
   <div id="log"></div>
@@ -102,7 +129,7 @@ const PRESETS = {
 for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n, k));
 for (const p of PALS) $('pal').append(new Option(p, p));
 const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-const KEEP = ['sheet', 'ks', 'sil', 'bare'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
+const KEEP = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
 for (const k of ['preset', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
 if (S.calm === '0') $('calm').checked = false;
 $('dayOut').textContent = $('day').value;
@@ -176,6 +203,7 @@ async function loadCatalog() {
   }
   log('catalog: ' + cat.length + ' groups, ' + total + ' items');
   $('sbGroup').textContent = ''; for (const g of cat) $('sbGroup').append(new Option(g.name + ' (' + g.items.length + ')', g.id));
+  $('galGroup').textContent = ''; for (const g of cat) $('galGroup').append(new Option(g.name + ' (' + g.items.length + ')', g.id));
   CATALOG = cat;
   const fams = L.families(); $('family').textContent = ''; for (const f of fams) $('family').append(new Option(f, f));
 }
@@ -195,6 +223,50 @@ $('sbRun').onclick = async () => {
   }
   L.reset(); log('storyboard ' + g.id + ' done');
 };
+// Gallery: each item alone, cut out of the finished picture, beside the same crop in place. It runs in its own capture
+// frame (a showcase rendered 1-3x as large), so a higher detail is really drawn at that size, not scaled up.
+let galStop = false, galFrame = null;
+async function galleryFrame(detail) {
+  const s = settings(), key = detail + '|' + JSON.stringify(s);
+  if (galFrame?.key === key && ready(galFrame)) return galFrame;
+  const w = 1280 * detail, h = 720 * detail, k = Math.min(1, 420 / w);
+  const q = new URLSearchParams({ lab: '1', embed: '1', edge: 'showcase', art: s.art, pal: s.pal, day: s.day, season: s.season, weather: s.weather, loc: s.loc, ui: s.ui, fixture: s.fixture, calm: '1', qa: 'lang:' + s.lang });
+  const clip = document.createElement('div'), fr = document.createElement('iframe');
+  fr.width = w; fr.height = h; fr.style.transform = `scale(${k})`;
+  clip.className = 'clip'; clip.style.width = w * k + 'px'; clip.style.height = h * k + 'px';
+  fr.src = 'index.html?' + q; clip.append(fr);
+  $('galStage').textContent = ''; $('galStage').append(clip);
+  galFrame = { fr, key, name: 'gallery', over: {} };
+  await waitReady(galFrame, 30000); await sleep(1500);
+  return galFrame;
+}
+async function galleryGroup(id) {
+  const detail = +$('galZoom').value, f = await galleryFrame(detail), L = ready(f), g = CATALOG.find((x) => x.id === id);
+  if (!L || !g) return;
+  const times = $('galTimes').value.split(',').map(Number).filter((n) => n >= 0), withCtx = $('galCtx').checked;
+  const box = document.createElement('div'), h = document.createElement('h3'), grid = document.createElement('div');
+  h.textContent = g.name + ' · detail ' + detail + '× (' + (L.cam.ks).toFixed(1) + ' px per unit)'; grid.className = 'grid'; box.append(h, grid); $('galOut').append(box);
+  const items = g.items.filter((it) => !it.name.startsWith('■'));
+  for (const it of items) {
+    if (galStop) break;
+    $('galProg').textContent = g.name + ' · ' + it.name;
+    const r = await L.gallery(g.id, { times, only: [it.id] });
+    const c = r.items?.[0]; if (!c) continue;
+    const fig = document.createElement('figure'), pair = document.createElement('div'), cap = document.createElement('figcaption');
+    pair.className = 'pair';
+    const add = (src, cls, frac) => { const img = new Image(); img.src = src; if (cls) img.className = cls;
+      img.onload = () => { img.width = Math.min(($('gal').clientWidth - 60) * frac, Math.round(img.naturalWidth / (c.dpr || 1))); }; pair.append(img); };
+    if (c.cut) add(c.cut, 'cut', withCtx ? 0.5 : 1);
+    if (!c.cut || withCtx) add(c.url, '', c.cut ? 0.5 : 1);
+    cap.innerHTML = `<span>${it.name}</span><span>${c.ok ? '' : '<i>✗ ' + (c.error || '') + '</i> '}${c.box ? c.box.t + 's' : '<i>whole frame</i>'}</span>`;
+    fig.append(pair, cap); grid.append(fig);
+  }
+}
+// one capture at a time: the buttons stay disabled while a run is going
+const galBusy = (on) => { $('galRun').disabled = $('galAll').disabled = on; };
+$('galRun').onclick = async () => { galStop = false; galBusy(true); try { await galleryGroup($('galGroup').value); } finally { galBusy(false); } $('galProg').textContent = 'done'; log('gallery ' + $('galGroup').value + ' done'); };
+$('galAll').onclick = async () => { galStop = false; galBusy(true); try { for (const g of CATALOG) { if (galStop) break; await galleryGroup(g.id); } } finally { galBusy(false); } $('galProg').textContent = galStop ? 'stopped' : 'done'; };
+$('galStop').onclick = () => { galStop = true; };
 $('q').oninput = () => {
   const q = $('q').value.trim().toLowerCase();
   for (const d of $('cat').querySelectorAll('details')) {
@@ -203,14 +275,16 @@ $('q').oninput = () => {
     d.hidden = !any; d.open = !!q && any;
   }
 };
-const tabs = { tabScene: 'scene', tabSheet: 'sheet', tabInv: 'inv' };
+const tabs = { tabScene: 'scene', tabSheet: 'sheet', tabGal: 'gal', tabInv: 'inv' };
 for (const [b, s] of Object.entries(tabs)) $(b).onclick = () => { for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', b2 === b); $(s2).hidden = s2 !== s; } if (s === 'inv') showInv(); };
 $('drawSheet').onclick = async () => {
   const L = await waitReady(frames[0]);
-  const r = L.sheet($('family').value, $('sheetCv'), { ks: +$('ks').value, silhouette: $('sil').checked, width: $('sheet').clientWidth - 10 });
+  $('ksOut').textContent = $('ks').value;
+  const r = L.sheet($('family').value, $('sheetCv'), { ks: +$('ks').value, view: $('view').value, silhouette: $('sil').checked, width: $('sheet').clientWidth - 10 });
   log('sheet ' + $('family').value + ': ' + r.count + ' drawn' + (r.errors?.length ? ' · FAILED: ' + r.errors.join('; ') : ''));
 };
-$('family').onchange = $('ks').oninput = $('sil').onchange = () => $('drawSheet').onclick();
+$('family').onchange = $('ks').oninput = $('sil').onchange = $('view').onchange = () => $('drawSheet').onclick();
+$('gameKs').onclick = async () => { const L = await waitReady(frames[0]); $('ks').value = Math.round(L.cam.ks); $('drawSheet').onclick(); };
 let invMd = '';
 async function showInv() {
   const L = await waitReady(frames[0]);
@@ -223,7 +297,8 @@ $('copyInv').onclick = () => { navigator.clipboard?.writeText(invMd); log('inven
 if (S.bare === '1') document.body.classList.add('bare');
 build();
 loadCatalog().then(() => {
-  if (S.sheet) { $('tabSheet').onclick(); $('family').value = S.sheet; if (S.ks) $('ks').value = S.ks; if (S.sil === '1') $('sil').checked = true; $('drawSheet').onclick(); }
+  if (S.gallery) { $('tabGal').onclick(); $('galGroup').value = S.gallery; $('galRun').onclick(); }
+  if (S.sheet) { $('tabSheet').onclick(); $('family').value = S.sheet; if (S.ks) $('ks').value = S.ks; if (S.sil === '1') $('sil').checked = true; if (S.view) $('view').value = S.view; $('drawSheet').onclick(); }
 });
 </script>
 </body>

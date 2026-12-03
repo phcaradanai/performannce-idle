@@ -59,6 +59,11 @@ function updateCat(dt) {
   }
 }
 export const BISCUIT_S = 0.46;
+// fur lit like every animal (Model Bible): a tint toward the upper front, the base, its own shade at the far edge
+function furVol(ctx, fur, x, y, rx, ry) {
+  const gr = ctx.createRadialGradient(x + rx * 0.25, y - ry * 0.6, Math.min(rx, ry) * 0.08, x, y, Math.max(rx, ry) * 1.3);
+  gr.addColorStop(0, tint(fur, 0.3)); gr.addColorStop(0.55, fur); gr.addColorStop(1, shade(fur, 0.22)); return gr;
+}
 export function drawBiscuit(ctx, t, p, s, cat) {
   const f = cat.face;
   const fur = PAL.peach, dark = shade(PAL.peach, 0.35);
@@ -66,7 +71,9 @@ export function drawBiscuit(ctx, t, p, s, cat) {
   if (cat.state === 'nap') {
     // a curled loaf, tail wrapped round, breathing
     const br = 1 + Math.sin(t * 1.8) * 0.04;
-    ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.28, s * 0.62 * br, s * 0.32 * br, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = furVol(ctx, fur, p[0], p[1] - s * 0.28, s * 0.62, s * 0.32);
+    ctx.beginPath(); ctx.ellipse(p[0], p[1] - s * 0.28, s * 0.62 * br, s * 0.32 * br, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = furVol(ctx, fur, p[0] + f * s * 0.45, p[1] - s * 0.36, s * 0.24, s * 0.24);
     ctx.beginPath(); ctx.arc(p[0] + f * s * 0.45, p[1] - s * 0.36, s * 0.24, 0, TAU); ctx.fill();
     ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(p[0] + f * s * 0.32, p[1] - s * 0.52); ctx.lineTo(p[0] + f * s * 0.4, p[1] - s * 0.72); ctx.lineTo(p[0] + f * s * 0.5, p[1] - s * 0.55); ctx.fill();
     ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = 'round';
@@ -80,15 +87,18 @@ export function drawBiscuit(ctx, t, p, s, cat) {
   const walk = cat.state === 'walk';
   const bob = walk ? Math.abs(Math.sin(cat.phase)) * s * 0.05 : 0;
   const sit = cat.state === 'sit';
-  ctx.fillStyle = fur;
-  // body
-  ctx.beginPath(); ctx.ellipse(p[0] - f * s * (sit ? 0.05 : 0.08), p[1] - s * (sit ? 0.42 : 0.4) - bob, s * (sit ? 0.32 : 0.48), s * (sit ? 0.36 : 0.22), sit ? -0.5 * f : 0, 0, TAU); ctx.fill();
-  // legs
-  ctx.strokeStyle = fur; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = 'round';
-  if (!sit) for (const [lx, ph] of [[-0.35, 0], [-0.2, Math.PI], [0.18, Math.PI], [0.32, 0]]) {
+  // legs: the far pair first, a step darker, so the body overlaps them
+  ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = 'round';
+  const legs = (pairs, col) => { ctx.strokeStyle = col; for (const [lx, ph] of pairs) {
     const sw = walk ? Math.sin(cat.phase + ph) * s * 0.1 : 0;
     ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.3 - bob); ctx.lineTo(p[0] + f * lx * s + sw, p[1] - 1); ctx.stroke();
-  }
+  } };
+  if (!sit) legs([[-0.2, Math.PI], [0.32, 0]], shade(fur, 0.2));
+  // body
+  const bx = p[0] - f * s * (sit ? 0.05 : 0.08), by = p[1] - s * (sit ? 0.42 : 0.4) - bob, brx = s * (sit ? 0.32 : 0.48), bry = s * (sit ? 0.36 : 0.22);
+  ctx.fillStyle = furVol(ctx, fur, bx, by, brx, bry);
+  ctx.beginPath(); ctx.ellipse(bx, by, brx, bry, sit ? -0.5 * f : 0, 0, TAU); ctx.fill();
+  if (!sit) legs([[-0.35, 0], [0.18, Math.PI]], fur);
   // tail: up and curling when walking, a slow swish when sitting
   const sw = Math.sin(t * (walk ? 4 : 1.4)) * 0.25;
   ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, s * 0.11);
@@ -100,7 +110,7 @@ export function drawBiscuit(ctx, t, p, s, cat) {
   const looking = cat.glance != null;
   const hx = p[0] + s * (looking ? cat.glance * 0.12 : f * (sit ? 0.12 : 0.42));
   const hy = p[1] - s * (sit ? 0.82 : 0.6) - bob;
-  ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(hx, hy, s * 0.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = furVol(ctx, fur, hx, hy, s * 0.2, s * 0.2); ctx.beginPath(); ctx.arc(hx, hy, s * 0.2, 0, TAU); ctx.fill();
   ctx.fillStyle = dark;
   for (const e of [-0.12, 0.1]) { ctx.beginPath(); ctx.moveTo(hx + e * s - s * 0.07, hy - s * 0.12); ctx.lineTo(hx + e * s, hy - s * 0.32); ctx.lineTo(hx + e * s + s * 0.07, hy - s * 0.12); ctx.fill(); }
   if (s > 5) {

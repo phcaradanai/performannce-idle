@@ -555,7 +555,7 @@ function wake(g, flow, x, y, size, u) {
 }
 const cameoArt = {
   redline: motorbike, coupe, courier,
-  tram, owls: (g, t) => tram(g, t, true),
+  tram: (g, t) => tram(g, t, false), owls: (g, t) => tram(g, t, true),
   quill: (g, t) => runner(g, t, true), boltRunner: (g, t) => runner(g, t, false),
   skiff: airship, wyrm: dragon, halo: angel, biplane: plane, fish,
   whirlybird: helicopter, saucer, sundiver: flyingHero,

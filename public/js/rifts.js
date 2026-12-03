@@ -318,6 +318,11 @@ function dress(loc) {
     v._loc = loc;
   }
 }
+// landmarks are drawn a little larger than life so the place reads from across the room
+const PROP_BIG = { column: 1.4, head: 1.5, obelisk: 1.4, arch: 1.4, igloo: 1.35, totem: 1.3, ship: 1.15, palm: 1.2, tent: 1.25, lighthouse: 1.1 };
+// for the Lab's contact sheet: every province prop ('tundra:igloo' …), drawn at its scene scale with no lights
+export const PROP_LIST = () => [...new Set(Object.entries(PROPS).flatMap(([loc, l]) => l.map(([k]) => loc + ':' + k)))];
+export function drawPropAt(ctx, kind, x, y, s, t, night = 0) { prop(ctx, kind, [x, y], s * (PROP_BIG[kind] || 1), t, night, () => {}); }
 export function collectProvince({ add, light }, P, t, night) {
   const loc = location();
   dress(loc);
@@ -325,8 +330,7 @@ export function collectProvince({ add, light }, P, t, night) {
   if (!list) return;
   // in the bird's-eye view the province's edge shows: sea, dunes or ice along the far side
   if (cam.view === 'top') { add(-100, 9, (ctx) => edgeBand(ctx, loc, t, P), -1e6); add(50, 6.7, (ctx) => edgeTraffic(ctx, loc, t, P), 0); }
-  // landmarks are drawn a little larger than life so the place reads from across the room
-  const BIG = { column: 1.4, head: 1.5, obelisk: 1.4, arch: 1.4, igloo: 1.35, totem: 1.3, ship: 1.15, palm: 1.2, tent: 1.25, lighthouse: 1.1 };
+  const BIG = PROP_BIG;
   const top = cam.view === 'top';
   for (const [kind, x, zSide, zTop] of list) {
     if (!top && zSide == null) continue;

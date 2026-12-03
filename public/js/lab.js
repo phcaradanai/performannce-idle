@@ -16,7 +16,7 @@ import { skyEventDebug } from './sky-events.js';
 import { COMPANIONS, COMPANION_U, AMBIENCE_LIST, drawCompanion } from './living.js';
 import { drawBiscuit, BISCUIT_S } from './moments.js';
 import { COSMETICS, COSMETIC_GROUPS, equipCosmetic } from './cosmetics.js';
-import { PACK_KEYS, LOC_KEYS, travel, summonPack, applyLook } from './rifts.js';
+import { PACK_KEYS, LOC_KEYS, travel, summonPack, applyLook, PROP_LIST, drawPropAt } from './rifts.js';
 import { MOBS } from './mobs.js';
 import { DESTS, DEST_ORDER, HERO_DEFS, ADV_OUTFITS, applyQaAdventure } from './adventure-rpg.js';
 import { drawHero, drawNpc, drawBossModel } from './adv-art.js';
@@ -191,8 +191,8 @@ const FAMILIES = {
     return out;
   },
   companions: () => [{ k: 'Biscuit (village cat)', w: 2, draw: (g, ks, t) => drawBiscuit(g, t, [0, 0], ks * BISCUIT_S, { face: 1, state: 'sit', x: 0, z: 0 }) },
-    ...Object.keys(COMPANIONS).map((k) => ({ k, w: 2, draw: (g, ks, t) => { const c = COMPANIONS[k]; g.save(); g.translate(0, -(c.air || 0) * ks); drawCompanion(g, k, ks * c.size * COMPANION_U, t, { moving: false, night: 0 }); g.restore(); } }))],
-  animals: () => ANIMAL_SPECIES.map((sp, i) => ({ k: sp.id, w: 2, draw: (g, ks, t) => drawAnimal(g, { id: i, kind: sp.id, coat: 0, acc: 'none', state: 'graze', phase: 0, face: 1 }, ks * sp.size * ANIMAL_U, t) })),
+    ...Object.keys(COMPANIONS).map((k) => ({ k, w: 2, draw: (g, ks, t, top) => { const c = COMPANIONS[k]; g.save(); g.translate(0, -(c.air || 0) * ks); drawCompanion(g, k, ks * c.size * COMPANION_U, t, { moving: false, night: 0, top }); g.restore(); } }))],
+  animals: () => ANIMAL_SPECIES.map((sp, i) => ({ k: sp.id, w: 2, draw: (g, ks, t, top) => drawAnimal(g, { id: i, kind: sp.id, coat: 0, acc: 'none', state: 'graze', phase: 0, face: 1 }, ks * sp.size * ANIMAL_U, t, { top }) })),
   heroes: () => HERO_DEFS.flatMap((h, i) => Object.keys(ADV_OUTFITS).slice(0, 2).map((o) => ({ k: h.id + ' · ' + o, w: 1.8, draw: (g, ks, t) => drawHero(g, 0, 0, ks, i, h, { hat: ['plume', 'wizard', 'straw'][i] }, ADV_OUTFITS[o], { facing: 1 }, t) }))),
   bosses: () => DEST_ORDER.map((d) => { const b = DESTS[d].boss; return { k: d + ' · ' + b.kind, w: 6, draw: (g, ks, t) => drawBossModel(g, b.kind, ks * 2.2, b.col, b.glow, t, {}) }; }),
   npcs: () => [...new Set(DEST_ORDER.flatMap((d) => DESTS[d].eventPool || []))].map((id) => ({ k: id, w: 3, draw: (g, ks, t) => drawNpc(g, id, 0, 0, ks, t, false, {}) })),
@@ -201,48 +201,80 @@ const FAMILIES = {
     ['forge', () => A.forgeSprite()], ['mine', () => A.mineSprite()], ['elder oak', () => A.elderOakSprite()], ['archer 5', () => A.towerSprite('archer', 5)],
     ['mage 5', () => A.towerSprite('mage', 5)], ...W.PROJECTS.filter((p) => p.k !== 'keep' && p.k !== 'spire').map((p) => [p.k, () => A.projectSprite(p.k, 3)]), ['spire 10', () => A.spireSprite(10)],
   ].map(([k, mk]) => ({ k, w: 6, sprite: mk })),
+  // province props (coast, dune, tundra): the igloo is the props benchmark (Model Bible, "The igloo lesson")
+  props: () => PROP_LIST().map((id) => ({ k: id, w: 3, draw: (g, ks, t) => drawPropAt(g, id.split(':')[1], 0, 0, ks, t, 0) })),
   trees: () => A.TREE_TYPES.map((k) => ({ k, w: 3, draw: (g, ks) => { const sc = ks / cam.ks; A.blit(g, A.trunkSprite(k, 1, 3), 0, 0, sc); A.blit(g, A.canopySprite(k, 1, 3), 0, 0, sc); } })),
 };
 function mob(kind) {
   return { kind, size: W.MOB_SIZE(kind) || 1, facing: -1, phase: 1, hit: 0, rank: 0, alt: kind === 'wyrm' ? 1.2 : 0, seed: 3, atk: 0, cd: 1, spawnT: 1, moving: false, auraColor: PAL.gloom, color: kind === 'slime' ? '#9b86b4' : null };
 }
+// Contact sheet: every item drawn by its production painter, cropped to what it actually paints, laid out in rows on one
+// ground line per row. o.view ('side' | 'top') draws the vertical-dock variants; o.ks = px per world unit (gameplay is 8-16).
+function withView(view, fn) {
+  const v0 = cam.view; if (view && view !== v0) cam.view = view;
+  try { return fn(cam.view === 'top'); } finally { cam.view = v0; }
+}
+function paintItem(it, ks, t, top, dpr) {
+  // draw onto a roomy scratch canvas, then keep only the painted box
+  const W0 = Math.ceil(ks * 16 + 60), H0 = Math.ceil(ks * 24 + 60), oy = Math.round(H0 * 0.86);
+  const c = document.createElement('canvas'); c.width = Math.ceil(W0 * dpr); c.height = Math.ceil(H0 * dpr);
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.translate(W0 / 2, oy);
+  if (it.sprite) A.blit(g, it.sprite(), 0, 0, ks / cam.ks); else it.draw(g, ks, t, top);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, x1 = -1, y0 = c.height, y1 = -1;
+  for (let y = 0; y < c.height; y += 1) for (let x = 0; x < c.width; x += 1) if (d[(y * c.width + x) * 4 + 3] > 6) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { c, x0: 0, x1: 1, y0: 0, y1: 1, gx: W0 / 2 * dpr, gy: oy * dpr };
+  return { c, x0, x1, y0, y1, gx: (W0 / 2) * dpr, gy: oy * dpr };
+}
 export function sheet(family, canvas, o = {}) {
   const make = FAMILIES[family];
   if (!make || !canvas) return { ok: false };
-  const ks = o.ks || 34, t = o.t ?? 1.3, sil = !!o.silhouette;
-  const items = make();
-  const cellW = Math.max(120, Math.max(...items.map((i) => i.w), 1.6) * ks * 0.62 + 18), cellH = ks * (family === 'buildings' ? 9 : family === 'bosses' ? 6 : 4.4) + 24;
-  const cols = o.cols || Math.max(3, Math.floor((o.width || 1400) / cellW));
-  const rows = Math.ceil((items.length + 1) / cols);
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  canvas.width = Math.ceil(cols * cellW * dpr); canvas.height = Math.ceil(rows * cellH * dpr);
-  canvas.style.width = cols * cellW + 'px'; canvas.style.height = rows * cellH + 'px';
+  const ks = o.ks || 34, t = o.t ?? 1.3, sil = !!o.silhouette, width = o.width || 1400;
+  const dpr = Math.min(2, devicePixelRatio || 1), errors = [];
+  const items = [{ k: 'reference villager (1 unit)', ref: true, draw: (gg, k2) => A.drawPerson(gg, 0, 0, k2, { ...REF, skin: PAL.skin, hair: '#6b4a3a' }, t) }, ...make()];
+  const cells = withView(o.view, (top) => items.map((it) => {
+    let p;
+    try { p = paintItem(it, ks, t, top, dpr); } catch (err) { errors.push(it.k + ': ' + (err && err.message)); p = null; }
+    const above = p ? (p.gy - p.y0) / dpr : 20, below = p ? Math.max(0, (p.y1 - p.gy) / dpr) : 0;
+    const left = p ? (p.gx - p.x0) / dpr : 30, right = p ? (p.x1 - p.gx) / dpr : 30;
+    const w = Math.max(96, left + right + 22, String(it.k).length * 6.2 + 10);
+    return { it, p, above, below, left, right, w };
+  }));
+  // flow into rows
+  const rows = []; let row = null;
+  for (const c of cells) { if (!row || row.w + c.w > width) rows.push(row = { cells: [], w: 0 }); row.cells.push(c); row.w += c.w; }
+  for (const r of rows) { r.above = Math.max(ks * 1.2, ...r.cells.map((c) => c.above)) + 14; r.below = Math.max(...r.cells.map((c) => c.below)) + 26; }
+  const totalH = rows.reduce((a, r) => a + r.above + r.below, 0), totalW = Math.max(...rows.map((r) => r.w));
+  canvas.width = Math.ceil(totalW * dpr); canvas.height = Math.ceil(totalH * dpr);
+  canvas.style.width = totalW + 'px'; canvas.style.height = totalH + 'px';
   const g = canvas.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = o.bg || PAL.grassLight || '#e8eedc'; g.fillRect(0, 0, cols * cellW, rows * cellH);
-  const errors = [];
-  const cells = [{ k: 'reference villager (1 unit)', ref: true, draw: (gg, k2) => A.drawPerson(gg, 0, 0, k2, { ...REF, skin: PAL.skin, hair: '#6b4a3a' }, t) }, ...items];
-  cells.forEach((it, i) => {
-    const cx = (i % cols) * cellW + cellW / 2, gy = Math.floor(i / cols) * cellH + cellH - 22;
-    g.strokeStyle = alpha(PAL.ink, 0.12); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(cx - cellW / 2 + 6, gy); g.lineTo(cx + cellW / 2 - 6, gy); g.stroke();
-    for (let u = 1; u <= (family === 'buildings' ? 7 : 3); u++) { g.fillStyle = alpha(PAL.ink, 0.18); g.fillRect(cx - cellW / 2 + 4, gy - u * ks, 5, 1); }
-    const off = document.createElement('canvas'); off.width = Math.ceil(cellW * dpr); off.height = Math.ceil(cellH * dpr);
-    const og = off.getContext('2d'); og.setTransform(dpr, 0, 0, dpr, 0, 0); og.translate(cellW / 2, cellH - 22);
-    try {
-      if (it.sprite) { const s = it.sprite(); A.blit(og, s, 0, 0, ks / cam.ks); }
-      else it.draw(og, ks, t);
-    } catch (err) { errors.push(it.k + ': ' + (err && err.message)); og.setTransform(dpr, 0, 0, dpr, 0, 0); og.fillStyle = '#c0392b'; og.font = '11px sans-serif'; og.fillText('draw failed', 6, 16); }
-    if (sil && !it.ref) { og.setTransform(1, 0, 0, 1, 0, 0); og.globalCompositeOperation = 'source-in'; og.fillStyle = PAL.ink; og.fillRect(0, 0, off.width, off.height); }
-    g.drawImage(off, cx - cellW / 2, gy - cellH + 22, cellW, cellH);
-    g.fillStyle = PAL.ink; g.font = '11px "Segoe UI", sans-serif'; g.textAlign = 'center';
-    g.fillText(String(it.k).slice(0, 30), cx, gy + 15);
-  });
-  return { ok: true, count: items.length, errors };
+  g.fillStyle = o.bg || PAL.grassLight || '#e8eedc'; g.fillRect(0, 0, totalW, totalH);
+  let y = 0;
+  for (const r of rows) {
+    const gy = y + r.above; let x = 0;
+    for (const c of r.cells) {
+      const cx = x + 11 + c.left;
+      g.strokeStyle = alpha(PAL.ink, 0.12); g.lineWidth = 1; g.beginPath(); g.moveTo(x + 4, gy); g.lineTo(x + c.w - 4, gy); g.stroke();
+      for (let u = 1; u * ks < r.above - 8; u++) { g.fillStyle = alpha(PAL.ink, 0.18); g.fillRect(x + 2, gy - u * ks, 5, 1); }
+      if (c.p) {
+        const { p } = c, sw = p.x1 - p.x0 + 1, sh = p.y1 - p.y0 + 1;
+        if (sil && !c.it.ref) { const pg = p.c.getContext('2d'); pg.setTransform(1, 0, 0, 1, 0, 0); pg.globalCompositeOperation = 'source-in'; pg.fillStyle = PAL.ink; pg.fillRect(0, 0, p.c.width, p.c.height); }
+        g.drawImage(p.c, p.x0, p.y0, sw, sh, cx - (p.gx - p.x0) / dpr, gy - (p.gy - p.y0) / dpr, sw / dpr, sh / dpr);
+      } else { g.fillStyle = '#c0392b'; g.font = '11px sans-serif'; g.fillText('draw failed', x + 8, gy - 8); }
+      g.fillStyle = PAL.ink; g.font = '11px "Segoe UI", sans-serif'; g.textAlign = 'center';
+      g.fillText(String(c.it.k).slice(0, 34), x + c.w / 2, gy + r.below - 9);
+      x += c.w;
+    }
+    y += r.above + r.below;
+  }
+  return { ok: true, count: items.length - 1, errors, view: o.view || cam.view, ks };
 }
 
 // Measured size of every figure, in reference-villager heights (opaque pixels only, so soft shadows and glows do not count)
-export function measure(family, ks = 40) {
+export function measure(family, ks = 40, view) {
+  return withView(view, (top) => measureIn(family, ks, top));
+}
+function measureIn(family, ks, top) {
   const box = (draw) => {
     const W0 = Math.ceil(ks * 14), H0 = Math.ceil(ks * 22), c = document.createElement('canvas'); c.width = W0; c.height = H0;
     const g = c.getContext('2d'); g.translate(W0 / 2, H0 * 0.9);
@@ -253,7 +285,7 @@ export function measure(family, ks = 40) {
   };
   const ref = box((g) => A.drawPerson(g, 0, 0, ks, { ...REF, skin: PAL.skin, hair: '#6b4a3a', noShadow: true }, 1.3));
   return (FAMILIES[family]?.() || []).map((it) => {
-    const b = box((g) => (it.sprite ? A.blit(g, it.sprite(), 0, 0, ks / cam.ks) : it.draw(g, ks, 1.3)));
+    const b = box((g) => (it.sprite ? A.blit(g, it.sprite(), 0, 0, ks / cam.ks) : it.draw(g, ks, 1.3, top)));
     return b ? [it.k, +(b.h / ref.h).toFixed(2), +(b.w / ref.h).toFixed(2), +(b.lift / ref.h).toFixed(2)] : [it.k, null];
   });
 }
@@ -275,6 +307,143 @@ export function snap(w = 360) {
   const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * cv.height / cv.width);
   c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.82);
+}
+// Gallery: everything a player can see, cropped to itself. Each item of a catalog group is triggered after a reset and
+// the finished frame (watercolor and lights included) is compared with a still taken just before. The largest region
+// that changed (with any other region at least a fifth its size) is kept, at whichever moment shows the most of it
+// (cameos cross the screen, so one moment is not enough). The kingdom and the sky's clock are held meanwhile. Things drawn outside the canvas
+// (toasts, panels) cannot be caught: those items come back with box null and a whole-frame still instead.
+const GRID = 4;   // diff at 1/GRID scale, in tiles of TILE px there
+const TILE = 6;
+function grab(scale = 1) {
+  const cv = document.getElementById('cv');
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(cv.width / scale)); c.height = Math.max(1, Math.round(cv.height / scale));
+  c.getContext('2d', { willReadFrequently: true }).drawImage(cv, 0, 0, c.width, c.height);
+  return c;
+}
+function hotTiles(a, b) {
+  const w = a.width, h = a.height, cols = Math.ceil(w / TILE), rows = Math.ceil(h / TILE);
+  const da = a.getContext('2d').getImageData(0, 0, w, h).data, db = b.getContext('2d').getImageData(0, 0, w, h).data;
+  const hot = new Uint8Array(cols * rows), cnt = new Uint16Array(cols * rows);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 54) cnt[((y / TILE) | 0) * cols + ((x / TILE) | 0)]++;
+  }
+  for (let k = 0; k < hot.length; k++) hot[k] = cnt[k] > TILE * TILE * 0.25 ? 1 : 0;   // a walking villager fills less
+  return { hot, cols, rows };
+}
+// tiles that change on their own while nothing is triggered (villagers, water, drifting clouds), grown by one tile
+function noiseMask(a, b) {
+  const { hot, cols, rows } = hotTiles(a, b), m = new Uint8Array(hot.length);
+  for (let k = 0; k < hot.length; k++) if (hot[k]) {
+    const cx = k % cols, cy = (k / cols) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = cx + dx, ny = cy + dy; if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) m[ny * cols + nx] = 1; }
+  }
+  return m;
+}
+function changedRegion(a, b, noise, all = false) {
+  const { hot, cols, rows } = hotTiles(a, b);
+  if (noise) for (let k = 0; k < hot.length; k++) if (noise[k]) hot[k] = 0;
+  // connected regions of changed tiles (8-neighbour)
+  const seen = new Uint8Array(hot.length), parts = [];
+  for (let s = 0; s < hot.length; s++) {
+    if (!hot[s] || seen[s]) continue;
+    const st = [s]; seen[s] = 1;
+    let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    while (st.length) {
+      const k = st.pop(), cx = k % cols, cy = (k / cols) | 0; n++;
+      x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const q = ny * cols + nx;
+        if (hot[q] && !seen[q]) { seen[q] = 1; st.push(q); }
+      }
+    }
+    parts.push({ n, x0, y0, x1, y1 });
+  }
+  // The largest region, joined by every other region at least a fifth its size: a procession, a fireworks show or a
+  // parade is several pieces, while leftover flicker elsewhere stays small and is dropped.
+  const top = parts.reduce((m, p) => (p.n > (m?.n || 0) ? p : m), null);
+  if (!top || top.n < 3) return null;
+  // joined only when it lies within one diagonal of the largest region (three owl wagons, not a cloud across the sky)
+  const reach = Math.hypot(top.x1 - top.x0 + 1, top.y1 - top.y0 + 1) + 2;
+  const gap = (p) => Math.hypot(Math.max(0, p.x0 - top.x1, top.x0 - p.x1), Math.max(0, p.y0 - top.y1, top.y0 - p.y1));
+  const keep = all ? parts.filter((p) => p.n >= 2) : parts.filter((p) => p === top || (p.n >= Math.max(3, top.n * 0.2) && gap(p) <= reach));
+  const x0 = Math.min(...keep.map((p) => p.x0)), y0 = Math.min(...keep.map((p) => p.y0));
+  const x1 = Math.max(...keep.map((p) => p.x1)), y1 = Math.max(...keep.map((p) => p.y1));
+  return { n: keep.reduce((a, p) => a + p.n, 0), parts: keep.length, x: x0 * TILE, y: y0 * TILE, w: (x1 - x0 + 1) * TILE, h: (y1 - y0 + 1) * TILE };
+}
+// the item alone: only the pixels it changed (grown a little so soft edges and outlines come along), on transparency
+function cutOut(before, after, x, y, w, h, grow) {
+  const A0 = before.getContext('2d').getImageData(x, y, w, h).data, img = after.getContext('2d').getImageData(x, y, w, h), B0 = img.data;
+  let m = new Uint8Array(w * h);
+  for (let i = 0, p = 0; p < m.length; p++, i += 4) m[p] = Math.abs(A0[i] - B0[i]) + Math.abs(A0[i + 1] - B0[i + 1]) + Math.abs(A0[i + 2] - B0[i + 2]) > 40 ? 1 : 0;
+  // fill small holes, then grow: two box passes (rows, then columns)
+  const pass = (src, horiz, r) => {
+    const d = new Uint8Array(src.length);
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+      let on = 0;
+      for (let k = -r; k <= r && !on; k++) { const ax = horiz ? xx + k : xx, ay = horiz ? yy : yy + k; if (ax >= 0 && ay >= 0 && ax < w && ay < h && src[ay * w + ax]) on = 1; }
+      d[yy * w + xx] = on;
+    }
+    return d;
+  };
+  m = pass(pass(m, true, grow), false, grow);
+  for (let p = 0; p < m.length; p++) if (!m[p]) B0[p * 4 + 3] = 0;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+let galleryBusy = false;
+export async function gallery(group, o = {}) {
+  const g = cat().find((x) => x.id === group);
+  if (!g) return { ok: false, error: 'unknown group ' + group };
+  if (galleryBusy) return { ok: false, error: 'a gallery capture is already running' };   // two loops would reset each other
+  galleryBusy = true;
+  const times = (o.times || [1, 2.5, 4.5, 7]).slice().sort((a, b) => a - b), pad = o.pad ?? 10, only = o.only;
+  const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+  const out = [];
+  // Runtime only, never saved: the kingdom and the sky's clock stand still while items are captured. Celebrations,
+  // spectacles and Easter eggs are staged with villagers walking in: those run with the kingdom live (the sky still
+  // held) and come back as the whole area they changed, in context, since a cut-out of a whole-town event says little.
+  const staged = o.scene ?? ['celebrations', 'spectacles', 'eggs'].includes(group);
+  W.live.labHold = o.hold ?? !staged; W.live.labSky = true;
+  try {
+  for (const it of g.items) {
+    if (only && !only.includes(it.id)) continue;
+    let r, best, baseFull;
+    // A region over half the frame means the whole scene changed under us (a setting changed mid-capture): try once more.
+    for (let tries = 0; tries < 2; tries++) {
+      reset(); await sleep(0.35);
+      const base = grab(GRID); baseFull = grab(1);
+      await sleep(o.watch ?? 1);   // watch the quiet scene first: whatever moves now is not the item
+      const noise = noiseMask(base, grab(GRID));
+      r = run(group, it.id); best = null;
+      let t0 = 0;
+      // slow arrivals (a regatta drifting in from the edge) get later looks, only while nothing has appeared yet
+      for (const t of [...times, ...(o.late ?? [12, 20]).filter((x) => x > times[times.length - 1])]) {
+        if (t > times[times.length - 1] && best) break;
+        await sleep(t - t0); t0 = t;
+        const box = changedRegion(base, grab(GRID), noise, staged);
+        if (box && (!best || box.n > best.box.n)) best = { box, t, full: grab(1) };
+      }
+      if (!best || best.box.w * best.box.h < base.width * base.height * 0.5) break;
+    }
+    let url, cut = null, box = null;
+    if (best) {
+      const k = GRID, f = best.full;
+      const x = Math.max(0, best.box.x * k - pad), y = Math.max(0, best.box.y * k - pad);
+      const w = Math.min(f.width - x, best.box.w * k + pad * 2), h = Math.min(f.height - y, best.box.h * k + pad * 2);
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(f, x, y, w, h, 0, 0, w, h);
+      url = c.toDataURL('image/png'); box = { x, y, w, h, t: best.t };
+      if (!staged) cut = cutOut(baseFull, f, x, y, w, h, o.grow ?? 3);
+    } else url = snap(Math.min(1600, document.getElementById('cv').width));   // nothing cut out: the whole frame, sharp
+    out.push({ id: it.id, name: it.name, ok: r.ok, error: r.error, box, url, cut, scene: staged, dpr: cam.dpr || 1, ks: cam.ks });
+    o.onItem?.(out[out.length - 1], out.length, g.items.length);
+  }
+  } finally { W.live.labHold = W.live.labSky = false; galleryBusy = false; }
+  reset();
+  return { ok: true, group, items: out };
 }
 // Smoke test: trigger every catalog item in turn and record anything that throws (in the trigger or while it is drawn).
 const SWEEP = { on: false, cur: '', errors: [], done: 0, total: 0 };
@@ -316,7 +485,7 @@ export function install(ctx) {
   look({ art: p.get('art') || undefined, pal: p.get('pal') || undefined, season: p.get('season') ?? undefined, day: p.get('day') ?? undefined,
     weather: p.get('weather') || undefined, loc: p.get('loc') || undefined, ui: p.get('ui') || undefined, calm: p.get('calm') !== '0' });
   if (p.get('freeze') === '0') LS.day = null;
-  window.LAB = { look, state, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, reset, sweep, sweepState: () => ({ ...SWEEP }), W, cam };
+  window.LAB = { look, state, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), W, cam };
   document.documentElement.dataset.lab = 'ready';
   window.parent?.postMessage?.({ lab: 'ready' }, location.origin);
 }
