@@ -13,7 +13,7 @@ import { drawRig, pivots as rigPivots, touch as rigTouch, flatParts } from './ri
 import { MODELS } from './models/index.js';
 import { concertPainters } from './iw-concert.js';
 import { eggPainters } from './easter-eggs.js';
-import { CELEB_KEYS, celebrationDebug } from './celebrations.js';
+import { CELEB_KEYS, celebrationDebug, concertFocus } from './celebrations.js';
 import { SPECTACLE_KEYS, SKY_CHARMS, spectacleDebug } from './spectacles.js';
 import { MOMENT_KEYS, CREATURE_KEYS, lifeDebug } from './moments.js';
 import { skyEventDebug } from './sky-events.js';
@@ -28,7 +28,7 @@ import { WORKS, WORK_KEYS, setStyle } from './works.js';
 import { ANIMAL_SPECIES, ANIMAL_U, drawAnimal } from './pasture.js';
 import { weatheringDebug } from './weathering.js';
 import { SCENARIOS, setScenario } from './telemetry.js';
-import { FOCUS_SPOTS } from './focus.js';
+import { FOCUS_SPOTS, focusWorldTarget } from './focus.js';
 import { setMode as setUiMode, MODES as UI_MODES } from './scenic.js';
 import { setLang } from './i18n.js';
 import * as UI from './ui.js';
@@ -525,6 +525,7 @@ const RIG_API = {
       celebrationDebug.start(ev);
       const a = W.S.celeb?.active, back = (MODELS[id].sceneAt ?? 0) + age;
       if (a) { a.start -= back; a.until -= back; }
+      if (ev === 'concert') focusWorldTarget({ id: 'celeb:concert', ...concertFocus() });   // the show's own staged camera
       hold(!play); return true;
     }
     if (ev) { wonderDebug.start(ev, (MODELS[id].sceneAt ?? 0) + age); hold(!play); return true; }
