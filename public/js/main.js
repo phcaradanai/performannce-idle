@@ -47,6 +47,9 @@ const stage = $('stage');
 const params = new URLSearchParams(location.search);
 const ratio = innerWidth / innerHeight;
 const embedded = params.get('embed') === '1';
+// The Visual Lab (lab.html) boots the real game in a sealed sandbox: lab-guard.js has already cut every write path.
+const LAB = params.get('lab') === '1' && window.CD_LAB === true;
+const labMod = LAB ? await import('./lab.js') : null;
 UI.updateRenderSettings({
   fps: Number(localStorage.getItem('coreDefender.fps')) || UI.settings.fps,
   performanceMode: localStorage.getItem('coreDefender.performanceMode') || UI.settings.performanceMode,
@@ -443,9 +446,10 @@ setNoteHook((kind, a) => {
 });
 initGuests();
 startRoster();   // the village's working citizens come from the machine's apps
-await W.syncFromServer();
+if (LAB) { W.pauseSaving(); labMod.seed(params); }
+else await W.syncFromServer();
 const back = W.load();
-await offerLegacySave();
+if (!LAB) await offerLegacySave();
 initGuests();
 if (back) setAway(back.away * 1000);
 // the machine's history and the heralds (a gentle notice, the readings peek out for a moment)
@@ -466,7 +470,7 @@ setWorksHook(() => { invalidateStatic(); UI.refreshAlmanac?.(); });
 setArtModeHook(() => { clearSprites(); invalidateStatic(); });
 setCosmeticsHook(() => { clearSprites(); invalidateStatic(); });
 applyLook(); clearSprites(); invalidateStatic();
-connectLive();
+if (!LAB || params.get('live') === '1') connectLive();
 applyLayout(false);
 
 const intro = $('intro');
@@ -606,3 +610,4 @@ window.CD = {
   revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
   pin(x) { cam.camX = x; },
 };
+if (LAB) labMod.install({ fitKingdom, setEdge, applyLayout, params });

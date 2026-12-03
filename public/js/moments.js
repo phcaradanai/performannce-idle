@@ -58,6 +58,7 @@ function updateCat(dt) {
     cat.state = 'walk';
   }
 }
+export const BISCUIT_S = 0.46;
 export function drawBiscuit(ctx, t, p, s, cat) {
   const f = cat.face;
   const fur = PAL.peach, dark = shade(PAL.peach, 0.35);
@@ -453,7 +454,7 @@ export function collectLife(api, t, night) {
   });
   // Biscuit the cat
   if (onScreenX(cat.x) && !api.foregroundCat) add(cat.x, cat.z, (ctx) => {
-    drawBiscuit(ctx, t, Pc(cat.x, cat.z, 0), cam.ks * 0.62, cat);
+    drawBiscuit(ctx, t, Pc(cat.x, cat.z, 0), cam.ks * BISCUIT_S, cat);   // the same size as the hearth-cat companion
     const p = P(cat.x, cat.z, 0);
     hit(p[0] - cam.ks * 0.5, p[1] - cam.ks * 0.8, p[0] + cam.ks * 0.5, p[1] + 2, 'info', 'cat', tr('lbl.cat'));
   }, 0.002);

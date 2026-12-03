@@ -10,6 +10,12 @@ warm light, palette-tinted shadows, friendly silhouettes — with real screensho
 *in the actual scene*. Follow its spirit, keep each thing's own personality, and update it when you add something that
 works well. Colours come from `PAL` / `theme`; anything drawn from fixed hex values should go through `H()`.
 
+To *see* anything, use the **Visual Lab**: `http://localhost:7788/lab.html` ([docs/VISUAL_LAB.md](docs/VISUAL_LAB.md)).
+It can trigger every visitor, cameo, event, foe, cosmetic, expedition stage and weather on demand, and compare modes,
+palettes, hours and dock sizes side by side. It runs in a sealed sandbox, so it never touches a save.
+**[docs/INVENTORY.md](docs/INVENTORY.md)** lists every family, the standard it is held to, what has been inspected,
+and the issues still open. Update it when you add or inspect something.
+
 ## Working rules
 
 - **Run it and look.** `PORT=7788 node server/server.js` (the `core-defender-dev` launch entry) uses its own save; the

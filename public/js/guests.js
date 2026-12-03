@@ -803,7 +803,9 @@ const SPOT = {
 };
 export const MOVABLE_KEEPS = Object.keys(SPOT);
 const KEEP_OWNER = Object.fromEntries(Object.entries(KEEPS).map(([k, id]) => [id, k]));
-export const STATUE_SPOTS = [[17.6, -6.0], [20.0, -6.0], [22.4, -6.0], [24.8, -6.0], [27.2, -6.0], [29.6, -6.0]];
+// the statue walk: open meadow beside the road just outside the gate, clear of the barn, the pasture and the snowman spots
+// (it used to stand right in front of the barn door). Statues are saved by order, so moving the plinths is save-safe.
+export const STATUE_SPOTS = [[52.2, -6.0], [54.6, -6.0], [57.0, -6.0], [59.4, -6.0], [61.8, -6.0], [64.2, -6.0]];
 
 export function keepShownById(id) {
   const owner = KEEP_OWNER[id];
@@ -1022,9 +1024,13 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
     if (id === 'cropCircle') {
       if (!onScreenX(11.5, 4)) continue;
       add(11.5, -3.8, (ctx) => {
-        const col = alpha(PAL.wheatHead, 0.95), w = cam.k * 0.22;
-        groundRing(ctx, 11.5, -3.8, 1.3, col, w); groundRing(ctx, 11.5, -3.8, 0.7, col, w);
-        for (const [dx, dz, r] of [[-2.2, 0.6, 0.35], [2.1, -0.5, 0.3], [0, 1.45, 0.2]]) groundRing(ctx, 11.5 + dx, -3.8 + dz, r, col, w);
+        // flattened stalks, not paint: a pale trodden channel with the standing wheat's shadow along its lower lip
+        const w = cam.k * 0.22, lip = alpha(shade(PAL.wheatHead, 0.32), 0.22), col = alpha(tint(PAL.wheatHead, 0.28), 0.6);
+        const rings = [[0, 0, 1.3], [0, 0, 0.7], [-2.2, 0.6, 0.35], [2.1, -0.5, 0.3], [0, 1.45, 0.2]];
+        ctx.save(); ctx.translate(0, Math.max(0.6, w * 0.45));
+        for (const [dx, dz, r] of rings) groundRing(ctx, 11.5 + dx, -3.8 + dz, r, lip, w * 0.8);
+        ctx.restore();
+        for (const [dx, dz, r] of rings) groundRing(ctx, 11.5 + dx, -3.8 + dz, r, col, w);
         const q = Pc(11.5, -3.8, 0);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 1.4, PAL.gold, t);
         hit(q[0] - cam.ks * 1.4, q[1] - cam.ks * 0.7, q[0] + cam.ks * 1.4, q[1] + cam.ks * 0.7, 'keep', id, tr('k.' + id));
@@ -1107,6 +1113,9 @@ function figure(k, ctx, x, y, s, t) {
   if (k === 'icecream' || k === 'bard') v.moving = true;
   e.draw(ctx, x, y, s, t, v);
 }
+// Visual Lab: a guest at its true in-scene size (ks = world units to pixels), feet at (x, y)
+export function guestFigure(k, ctx, x, y, ks, t) { if (E[k] && FIG[k]) figure(k, ctx, x, y, ks * (E[k].sc || 1), t); }
+export const guestFit = (k) => !!(E[k]?.fit || E[k]?.air);
 function drawSerpentPortrait(ctx, s, t) {
   const body = mixHex(PAL.teal, PAL.sage, 0.4);
   for (let i = 3; i >= 1; i--) drawNagaCoil(ctx, (i - 1.5) * 0.76 * s, -0.02 * s, (0.49 - i * 0.06) * s, s, body);

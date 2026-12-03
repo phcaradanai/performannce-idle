@@ -1,4 +1,4 @@
-# CORE DEFENDER — Art Bible
+# CORE DEFENDER — Master World & Art Bible
 
 A short, living guide to the look of the game. It describes what the strongest existing art already does, so new work
 can be different in personality and still be unmistakably CORE DEFENDER. It is guidance, not a rulebook: when a rule
@@ -19,6 +19,18 @@ gets in the way of a better picture, make the picture and then update this page.
    motion, sound and a clear silhouette — not from brightness, saturation or harsh outlines.
 5. **It belongs to the weather and the hour.** Everything dims at dusk, leans in a gale, gets wet in rain and wears snow
    in winter, in whichever palette and art mode is active.
+
+## One world: what drives what
+
+| Source | Reaches | Rule |
+| --- | --- | --- |
+| Real clock (`atm`, `atmos.js`) | clouds, smoke, mist, leaves, petals, aurora drift | never speeds up with game speed or frame rate |
+| Kingdom day (`S.day`) and season (`season()`) | light grade, palette season tint, snow, shedding, who is out | everything dims at dusk; winter re-tints the palette, not each sprite |
+| Weather (`S.weather`) | rain, wind lean (`fx.lean`), puddles, snow banks, storms | consequences live in `weathering.js`; characters react, they do not ignore it |
+| Machine readings (`tele`) | the forge, Rift sky, silos, mine carts, doves, chimneys, elites | three clear states per reading; never changes rewards |
+| Palette and province (`applyTheme`, `applyLook`) | `PAL`, `theme`, the land, sky tint, trees per province | fixed-hex art goes through `H()` so it still takes the key light and shadow hue |
+| Encounters (guests, cameos, eggs, celebrations, spectacles, sightings) | their own lane: glass, sky lane, event road, plaza, horizon | one at a time per lane; calm by default, special by staging |
+| Saves | what is built, met, owned, chosen | presentation never writes the kingdom save; new state is derived or saved with a default |
 
 ## Shared visual language
 
@@ -111,6 +123,43 @@ Cameos, visitors, wonders and Easter eggs use the same projected trail through t
 on `foregroundY()`, including beyond the screen edges. The crest in `event-land.js` hides the foot of the slope and
 occludes valley glow. Small exposed patches and close grasses show where the land falls away.
 
+## World scale
+
+One world unit is `cam.ks` pixels. A grown villager is the yardstick: **1 V** ≈ 1.25 world units tall, head included.
+Sizes below are measured from the real painters with `LAB.measure()` (opaque pixels, so shadows and glows do not count).
+Storybook proportions are allowed (big heads, chunky animals), but **the order of sizes must match the real world**: a cat
+is smaller than a sheep, a sheep smaller than a cow, a cow smaller than a person on foot.
+
+| Family | Measured height (V) | Rule of thumb |
+| --- | --- | --- |
+| Villagers, guards, heroes, human guests | 0.7 (child) – 1.27 (hats, spears, plumes) | the yardstick; props may rise above the head |
+| Farm animals (`ANIMAL_U` in `pasture.js`) | hen 0.35 · piglet 0.33 · sheep 0.51 · goat 0.57 · cow 0.69 · alpaca 0.96 (neck) | real order, a little chunkier than life |
+| Companions and Biscuit (`COMPANION_U`, `BISCUIT_S`) | 0.25 – 0.55 (cat 0.39, fox kit 0.43, parrot on a perch 0.53) | pets never outgrow the sheep; fliers ride 2–3 units up |
+| Rift foes | small 0.45 – 0.75 · humanoid 0.9 – 1.1 | a foe is a pest, smaller than the people it bothers |
+| Elites (brute, golem, wraith, wyrm, champion) | 1.55 – 2.25 | bigger by staging, same family of curves |
+| Vehicles and big visitors | 1.2 (scooter) – 2.5 (ice-cream van) | a van is about two people tall; the mecha giant is far away (`fit`), never life-size in the town |
+| Trees | 2.3 – 3.5 | three people tall; the Elder Oak (6.6) is the one exception |
+| Houses and works | 1.8 – 4.5 | doors are one villager tall |
+| Towers, castle, bell tower, spire | 7.5 – 9.5 | the skyline; never taller than the strip allows |
+| Expedition guardians | 2.4 – 3.5 (drawn at `ks × 2.2`) | they fill the pane, not the kingdom |
+
+When a new figure is added, add it to a Lab contact sheet and check it against its neighbours in this table.
+
+## Placement and contact
+
+- **Each thing has a home layer** (zones above): sky lane, horizon, town, near turf, event road. Do not move a family
+  between layers to make it more visible; give it staging instead.
+- **Footprints do not overlap.** Fixed homes (`SITE_CLEAR` in `world.js`, keepsake `SPOT`s and `STATUE_SPOTS` in
+  `guests.js`, snowman `SPOTS` in `weathering.js`) clear random scenery at start-up. A new fixed object needs a footprint
+  that is clear of the defaults *and* of the movable sites in their default places, in both the side and the top view
+  (top view only shows `z` between `TOP_Z_MIN` and `TOP_Z_MAX`).
+- **Everything that stands touches the ground**: a soft tinted contact shadow, and nothing hovers unless it flies. Fliers
+  cast a fainter, smaller shadow the higher they are.
+- **Marks on the ground are made of the ground.** A crop circle is trodden wheat, a path is worn grass, a puddle holds the
+  sky: tint and shade of the surface they are on, never a bright stroke laid over it.
+- **Docks change the camera, not the world.** Check a new placement at 1600×230, 1200×140, 330×800 and 285×800 in the
+  Lab's *Dock sizes* view.
+
 ## Room to be different
 
 Personality lives in *what* a thing is, not in *how it is painted*. A pixel knight from an eight-colour world, a robot
@@ -154,8 +203,9 @@ All images are real screenshots from the running game (`docs/art/`).
 
 Put it in the real scene before judging it. A piece that looks fine on a blank canvas often fails in the village.
 
-1. **Run it.** `node core-defender/server/server.js` with `PORT=7788` (the `core-defender-dev` launch entry; it has its
-   own save). Useful handles, all on the dev page:
+1. **Run it in the Lab.** `http://localhost:7788/lab.html` ([docs/VISUAL_LAB.md](VISUAL_LAB.md)) triggers any asset or
+   event in a sealed sandbox, side by side across modes, palettes, hours, seasons, provinces and dock sizes, with
+   contact sheets at true relative size. The older handles still work on the dev page:
    - `?edge=showcase&embed=1&day=0.45&art=watercolor` — the showcase view; change `day` (0–1: night ≈ 0.95, dusk ≈ 0.8)
      and `art=classic|watercolor`; `?qa=exp:ocean,stage:boss` opens an expedition, `qa=loc:coast` a biome.
    - `CD.wonders.start('catBus')`, `CD.guests.start('mecha')`, `CD.celeb.start('carnival')`, `CD.pin(x)` to park the
@@ -189,6 +239,8 @@ the light, shadow and palette pull before touching the design.
 | Watercolor pass | `watercolor.js` (`isWatercolor()`, `setArtMode`) |
 | Expedition look and camera | `adventure.js`, `adv-art.js`, `adv-cine.js` |
 | Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
+| Seeing any asset or event on demand | the Visual Lab — `public/lab.html`, `js/lab.js`, `js/lab-guard.js` ([VISUAL_LAB.md](VISUAL_LAB.md)) |
+| What exists, what was inspected, what is still open | [INVENTORY.md](INVENTORY.md) |
 
 ## Keeping this page alive
 

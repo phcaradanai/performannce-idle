@@ -471,6 +471,7 @@ export function drawSpectacles(ctx, layer, t, night, light) {
 function lerp(a, b, t) { return a + (b - a) * t; }
 
 export const spectacleDebug = {
+  ST,
   active: () => ST.active,
   start: (id) => startSpectacle(id, true),
   setCharm: (id) => setSkyCharm(id),

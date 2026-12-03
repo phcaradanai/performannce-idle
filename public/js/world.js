@@ -1001,6 +1001,14 @@ function spawnEnemy(s) {
   burst(e.x, e.z, 1.2, s.rank ? 22 : 8, 'magic', packDef().a);
   if (s.rank) cam_focus(e.x);
 }
+// Visual Lab: put one foe of a given kind on the road (never used by the game itself)
+export function debugSpawn(kind, rank = 0) {
+  if (!BASE[kind]) return false;
+  spawnEnemy({ kind, hp: Math.max(40, BASE[kind].hp || 0) * 6, bounty: 1, rank, boss: kind === 'champion' });
+  return true;
+}
+export const MOB_KINDS = () => Object.keys(BASE);
+export const MOB_SIZE = (k) => BASE[k]?.size;
 let cam_focus = () => {};
 export function setFocusHook(fn) { cam_focus = fn; }
 

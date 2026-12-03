@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CORE DEFENDER · Visual Lab</title>
+<!-- Developer tool. Every frame runs the real game with ?lab=1: a sealed sandbox (js/lab-guard.js) with a seeded kingdom,
+     so nothing here can touch a player's save, chronicle, album or window prefs. See docs/VISUAL_LAB.md. -->
+<style>
+  :root { --ink: #46374f; --ink2: #7a6a80; --cream: #fbf4e8; --parch: #f3e9da; --line: rgba(70,55,79,.16); --gold: #d9a648; --core: #86d8cc;
+    --serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; --sans: "Segoe UI", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #e4dccf; color: var(--ink); font: 13px/1.35 var(--sans); }
+  body { display: grid; grid-template-columns: 290px 1fr; grid-template-rows: auto 1fr; height: 100vh; }
+  header { grid-column: 1 / 3; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; background: var(--cream); border-bottom: 1px solid var(--line); }
+  header h1 { font: 600 16px var(--serif); margin: 0 8px 0 0; letter-spacing: .04em; }
+  header label { display: inline-flex; gap: 5px; align-items: center; color: var(--ink2); }
+  select, input, button { font: inherit; color: var(--ink); }
+  select, button { background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 3px 7px; }
+  button { cursor: pointer; } button:hover { border-color: var(--gold); } button.on { background: color-mix(in srgb, var(--core) 35%, #fff); border-color: var(--core); }
+  input[type=range] { width: 110px; }
+  nav { overflow: auto; background: var(--parch); border-right: 1px solid var(--line); padding: 8px; }
+  nav input[type=search] { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 6px; }
+  details { margin: 2px 0 6px; } summary { cursor: pointer; font: 600 13px var(--serif); padding: 3px 2px; }
+  summary small { color: var(--ink2); font: 11px var(--sans); }
+  .items { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 0 2px 6px; }
+  .items button { font-size: 12px; padding: 2px 7px; border-radius: 10px; }
+  .items button i { font-style: normal; color: var(--ink2); font-size: 10px; margin-left: 4px; }
+  .items button.ok { border-color: #8fc9a8; } .items button.err { border-color: #d77; background: #fdeaea; }
+  main { overflow: auto; padding: 12px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  #frames { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  figure { margin: 0; background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 2px 10px rgba(70,55,79,.08); }
+  figure.focus { outline: 2px solid var(--gold); }
+  figcaption { font-size: 11px; color: var(--ink2); padding: 0 2px 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .clip { overflow: hidden; border-radius: 6px; position: relative; }
+  iframe { border: 0; display: block; transform-origin: 0 0; background: #d9d3dc; }
+  #sheetWrap canvas { border-radius: 8px; border: 1px solid var(--line); max-width: none; }
+  #sbOut table { border-collapse: collapse; } #sbOut td { padding: 3px; vertical-align: top; font-size: 11px; } #sbOut img { display: block; border-radius: 4px; }
+  #log { font: 11px ui-monospace, Consolas, monospace; color: var(--ink2); white-space: pre-wrap; margin-top: 8px; max-height: 120px; overflow: auto; }
+  .hint { color: var(--ink2); font-size: 12px; margin: 0 0 8px; }
+  [hidden] { display: none !important; }
+  body.bare { display: block; } body.bare header, body.bare nav, body.bare .tabs, body.bare .hint, body.bare #log { display: none; }
+  body.bare main { padding: 4px; height: 100vh; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CORE DEFENDER · Visual Lab</h1>
+  <label>Compare <select id="preset"></select></label>
+  <label>Palette <select id="pal"></select></label>
+  <label>Art <select id="art"><option value="watercolor">Watercolor</option><option value="classic">Normal</option></select></label>
+  <label>Time <input id="day" type="range" min="0" max="1" step="0.01" value="0.45"><output id="dayOut">0.45</output></label>
+  <label>Season <select id="season"><option value="0">Spring</option><option value="1" selected>Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select></label>
+  <label>Weather <select id="weather"><option>clear</option><option>clouds</option><option>breeze</option><option>rain</option><option>gale</option><option>storm</option></select></label>
+  <label>Province <select id="loc"><option>vale</option><option>coast</option><option>dune</option><option>tundra</option></select></label>
+  <label>Display <select id="ui"><option>scenic</option><option>quiet</option><option>full</option></select></label>
+  <label>Kingdom <select id="fixture"><option value="full">full (all owned)</option><option value="young">young (new save)</option></select></label>
+  <label>Lang <select id="lang"><option>en</option><option>th</option></select></label>
+  <label title="Hold random arrivals so only what you trigger appears"><input id="calm" type="checkbox" checked> Calm</label>
+  <button id="reload" title="Rebuild every frame from the settings above (same seed, same kingdom)">↻ Reload frames</button>
+  <button id="link" title="Copy a link that reproduces this view">Copy link</button>
+</header>
+<nav>
+  <input id="q" type="search" placeholder="Filter assets and events…">
+  <p class="hint">Click to trigger in every frame. Each trigger reseeds the random stream, so frames start it identically.</p>
+  <div id="cat">Loading the catalog…</div>
+</nav>
+<main>
+  <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabSheet">Contact sheets</button><button id="tabInv">Inventory</button></div>
+  <section id="scene"><div id="frames"></div>
+    <div style="margin-top:12px"><label>Storyboard <select id="sbGroup"></select></label>
+      <label>stills at (s) <input id="sbTimes" value="1,3.5,7" size="9"></label> <button id="sbRun">Run in the first frame</button>
+      <p class="hint">Triggers every item of the group in turn (clearing the one before) and keeps a still at each time, so a whole family can be judged on one page.</p>
+      <div id="sbOut"></div></div></section>
+  <section id="sheet" hidden>
+    <p class="hint">Real production painters on one ground line at true relative size (tick marks = 1 world unit; the first cell is a 1-unit villager).
+      Palette follows the first frame. Silhouette fills each figure with ink for the squint test.</p>
+    <label>Family <select id="family"></select></label>
+    <label>Scale <input id="ks" type="range" min="14" max="70" value="34"></label>
+    <label><input id="sil" type="checkbox"> Silhouette</label>
+    <button id="drawSheet">Draw</button>
+    <div id="sheetWrap" style="margin-top:10px"><canvas id="sheetCv"></canvas></div>
+  </section>
+  <section id="inv" hidden><p class="hint">Live inventory read from the game's registries (paste into docs/INVENTORY.md when content changes).</p><button id="copyInv">Copy as Markdown</button><pre id="invOut"></pre></section>
+  <div id="log"></div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const PALS = ['meadow', 'blossom', 'lavender', 'honey', 'seaglass', 'plum', 'moss', 'ember'];
+// Each frame: [label, edge, width, height, overrides]
+const PRESETS = {
+  single:   ['Showcase', [['showcase', 'showcase', 1280, 720, {}]]],
+  modes:    ['Normal vs Watercolor', [['Normal', 'showcase', 960, 540, { art: 'classic' }], ['Watercolor', 'showcase', 960, 540, { art: 'watercolor' }]]],
+  palettes: ['Four palettes', [['meadow', 'showcase', 760, 428, { pal: 'meadow' }], ['ember', 'showcase', 760, 428, { pal: 'ember' }], ['seaglass', 'showcase', 760, 428, { pal: 'seaglass' }], ['plum', 'showcase', 760, 428, { pal: 'plum' }]]],
+  hours:    ['Dawn, noon, dusk, night', [['dawn', 'showcase', 760, 428, { day: 0.24 }], ['noon', 'showcase', 760, 428, { day: 0.5 }], ['dusk', 'showcase', 760, 428, { day: 0.8 }], ['night', 'showcase', 760, 428, { day: 0.95 }]]],
+  docks:    ['Dock sizes', [['bottom 1600×230', 'bottom', 1600, 230, {}], ['bottom 1200×140', 'bottom', 1200, 140, {}], ['top 1200×330', 'top', 1200, 330, {}], ['left 330×800', 'left', 330, 800, {}], ['right 285×800', 'right', 285, 800, {}]]],
+  strip:    ['Bottom strip (Normal + WC)', [['Normal 1400×230', 'bottom', 1400, 230, { art: 'classic' }], ['Watercolor 1400×230', 'bottom', 1400, 230, { art: 'watercolor' }]]],
+  provinces:['Four provinces', [['vale', 'showcase', 760, 428, { loc: 'vale' }], ['coast', 'showcase', 760, 428, { loc: 'coast' }], ['dune', 'showcase', 760, 428, { loc: 'dune' }], ['tundra', 'showcase', 760, 428, { loc: 'tundra' }]]],
+  seasons:  ['Four seasons', [['spring', 'showcase', 760, 428, { season: 0 }], ['summer', 'showcase', 760, 428, { season: 1 }], ['autumn', 'showcase', 760, 428, { season: 2 }], ['winter', 'showcase', 760, 428, { season: 3 }]]],
+};
+for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n, k));
+for (const p of PALS) $('pal').append(new Option(p, p));
+const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const KEEP = ['sheet', 'ks', 'sil', 'bare'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
+for (const k of ['preset', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
+if (S.calm === '0') $('calm').checked = false;
+$('dayOut').textContent = $('day').value;
+const log = (m) => { $('log').textContent = (new Date().toLocaleTimeString() + '  ' + m + '\n' + $('log').textContent).slice(0, 4000); };
+const settings = () => ({ preset: $('preset').value, pal: $('pal').value, art: $('art').value, day: $('day').value, season: $('season').value, weather: $('weather').value,
+  loc: $('loc').value, ui: $('ui').value, fixture: $('fixture').value, lang: $('lang').value, calm: $('calm').checked ? '1' : '0' });
+let frames = [];
+function build() {
+  const s = settings();
+  location.replace('#' + new URLSearchParams(s) + (KEEP ? '&' + KEEP : ''));
+  const box = $('frames'); box.textContent = ''; frames = [];
+  const avail = Math.max(320, box.clientWidth - 30);
+  for (const [name, edge, w, h, over] of PRESETS[s.preset][1]) {
+    const o = { ...s, ...over };
+    const q = new URLSearchParams({ lab: '1', embed: '1', edge, art: o.art, pal: o.pal, day: o.day, season: o.season, weather: o.weather, loc: o.loc, ui: o.ui, fixture: o.fixture, calm: o.calm, qa: 'lang:' + o.lang });
+    const fig = document.createElement('figure'), cap = document.createElement('figcaption'), clip = document.createElement('div'), fr = document.createElement('iframe');
+    const k = Math.min(1, avail / w);
+    cap.innerHTML = `<span>${name}</span><span>${w}×${h}${k < 1 ? ' · shown at ' + Math.round(k * 100) + '%' : ''}</span>`;
+    fr.width = w; fr.height = h; fr.style.transform = `scale(${k})`;
+    clip.className = 'clip'; clip.style.width = w * k + 'px'; clip.style.height = h * k + 'px';
+    fr.src = 'index.html?' + q;
+    clip.append(fr); fig.append(cap, clip); box.append(fig);
+    frames.push({ fr, name, over });
+  }
+  log('built ' + frames.length + ' frame(s) · ' + PRESETS[s.preset][0]);
+}
+const ready = (f) => f.fr.contentWindow?.LAB;
+async function waitReady(f, ms = 15000) { const t0 = performance.now(); while (!ready(f) && performance.now() - t0 < ms) await new Promise((r) => setTimeout(r, 120)); return ready(f); }
+async function each(fn) { for (const f of frames) { const L = await waitReady(f); if (L) fn(L, f); } }
+// look changes apply live, but a frame keeps its own preset override (a palette frame stays that palette)
+function liveLook(key, value) {
+  location.replace('#' + new URLSearchParams(settings()));
+  each((L, f) => { if (!(key in f.over)) L.look({ [key]: value }); });
+}
+$('pal').onchange = () => liveLook('pal', $('pal').value);
+$('art').onchange = () => liveLook('art', $('art').value);
+$('day').oninput = () => { $('dayOut').textContent = $('day').value; liveLook('day', $('day').value); };
+$('season').onchange = () => liveLook('season', $('season').value);
+$('weather').onchange = () => liveLook('weather', $('weather').value);
+$('loc').onchange = () => liveLook('loc', $('loc').value);
+$('ui').onchange = () => liveLook('ui', $('ui').value);
+$('lang').onchange = () => liveLook('lang', $('lang').value);
+$('calm').onchange = () => liveLook('calm', $('calm').checked);
+$('preset').onchange = build; $('fixture').onchange = build; $('reload').onclick = build;
+$('link').onclick = () => { navigator.clipboard?.writeText(location.href); log('link copied: ' + location.href); };
+
+// the catalog comes from the first frame's registries
+async function loadCatalog() {
+  const L = await waitReady(frames[0]);
+  if (!L) { $('cat').textContent = 'The game frame did not start. Is the server running?'; return; }
+  const cat = L.catalog(), box = $('cat'); box.textContent = '';
+  let total = 0;
+  for (const g of cat) {
+    const d = document.createElement('details'), sm = document.createElement('summary'), items = document.createElement('div');
+    sm.innerHTML = `${g.name} <small>${g.items.length}</small>`; items.className = 'items';
+    if (g.note) items.title = g.note;
+    for (const it of g.items) {
+      const b = document.createElement('button');
+      b.innerHTML = it.name + (it.tag ? `<i>${it.tag}</i>` : '');
+      b.dataset.q = (g.name + ' ' + it.name + ' ' + it.id + ' ' + (it.tag || '')).toLowerCase();
+      b.onclick = async () => {
+        const res = [];
+        await each((L2, f) => res.push(f.name + ': ' + JSON.stringify(L2.run(g.id, it.id))));
+        const bad = res.some((r) => r.includes('"ok":false'));
+        b.classList.toggle('err', bad); b.classList.toggle('ok', !bad);
+        log(g.id + ' / ' + it.id + '  →  ' + res.join('  |  '));
+      };
+      items.append(b); total++;
+    }
+    d.append(sm, items); box.append(d);
+  }
+  log('catalog: ' + cat.length + ' groups, ' + total + ' items');
+  $('sbGroup').textContent = ''; for (const g of cat) $('sbGroup').append(new Option(g.name + ' (' + g.items.length + ')', g.id));
+  CATALOG = cat;
+  const fams = L.families(); $('family').textContent = ''; for (const f of fams) $('family').append(new Option(f, f));
+}
+let CATALOG = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+$('sbRun').onclick = async () => {
+  const L = await waitReady(frames[0]), g = CATALOG.find((x) => x.id === $('sbGroup').value);
+  if (!L || !g) return;
+  const times = $('sbTimes').value.split(',').map(Number).filter((n) => n >= 0).sort((a, b) => a - b);
+  const w = Math.min(380, Math.floor(($('scene').clientWidth - 140) / times.length));
+  const tb = document.createElement('table'); $('sbOut').prepend(tb);
+  for (const it of g.items) {
+    L.reset(); const r = L.run(g.id, it.id);
+    const tr = tb.insertRow(); tr.insertCell().textContent = it.name + (r.ok ? '' : ' ✗ ' + r.error);
+    let t0 = 0;
+    for (const t of times) { await sleep((t - t0) * 1000); t0 = t; const img = new Image(); img.src = L.snap(w); img.width = w; const c = tr.insertCell(); c.append(img); c.append(t + 's'); }
+  }
+  L.reset(); log('storyboard ' + g.id + ' done');
+};
+$('q').oninput = () => {
+  const q = $('q').value.trim().toLowerCase();
+  for (const d of $('cat').querySelectorAll('details')) {
+    let any = false;
+    for (const b of d.querySelectorAll('button')) { const hit = !q || b.dataset.q.includes(q); b.hidden = !hit; any ||= hit; }
+    d.hidden = !any; d.open = !!q && any;
+  }
+};
+const tabs = { tabScene: 'scene', tabSheet: 'sheet', tabInv: 'inv' };
+for (const [b, s] of Object.entries(tabs)) $(b).onclick = () => { for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', b2 === b); $(s2).hidden = s2 !== s; } if (s === 'inv') showInv(); };
+$('drawSheet').onclick = async () => {
+  const L = await waitReady(frames[0]);
+  const r = L.sheet($('family').value, $('sheetCv'), { ks: +$('ks').value, silhouette: $('sil').checked, width: $('sheet').clientWidth - 10 });
+  log('sheet ' + $('family').value + ': ' + r.count + ' drawn' + (r.errors?.length ? ' · FAILED: ' + r.errors.join('; ') : ''));
+};
+$('family').onchange = $('ks').oninput = $('sil').onchange = () => $('drawSheet').onclick();
+let invMd = '';
+async function showInv() {
+  const L = await waitReady(frames[0]);
+  const inv = L.inventory();
+  invMd = Object.entries(inv).map(([k, v]) => `- **${k}** (${v.length}): ${v.join(', ')}`).join('\n');
+  $('invOut').textContent = invMd;
+}
+$('copyInv').onclick = () => { navigator.clipboard?.writeText(invMd); log('inventory copied'); };
+// direct links: #…&sheet=mobs opens that contact sheet; &bare=1 hides the controls (for screenshots)
+if (S.bare === '1') document.body.classList.add('bare');
+build();
+loadCatalog().then(() => {
+  if (S.sheet) { $('tabSheet').onclick(); $('family').value = S.sheet; if (S.ks) $('ks').value = S.ks; if (S.sil === '1') $('sil').checked = true; $('drawSheet').onclick(); }
+});
+</script>
+</body>
+</html>

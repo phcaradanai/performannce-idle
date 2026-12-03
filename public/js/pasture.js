@@ -321,6 +321,8 @@ function drawAccessory(g, a, u, hx, hy) {
 
 // animals that have noticed someone (runtime only, never saved): social.js sets the seconds left
 export const ALERT = new WeakMap();
+// px per unit for the farm animals, relative to cam.ks (the Lab's contact sheet uses the same value)
+export const ANIMAL_U = 1.32;
 export function drawAnimal(g, a, u, t) {
   const sp = speciesDef(a.kind);
   const coat = sp.coats[(a.coat || 0) % sp.coats.length];
@@ -496,13 +498,14 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     });
   }
 
-  // Animals (1.12x scale + warm contact halo for fast visual reading)
+  // Animals (scaled by ANIMAL_U; see the Art Bible scale table)
   for (const a of f.animals) {
     const az = safeZ(a.x, a.z);
     if (!onScreenX(a.x, 3)) continue;
     add(a.x, az, (ctx) => {
       const p = Pc(a.x, az, 0);
-      const u = cam.ks * speciesDef(a.kind).size * (top ? 0.92 : 1.12);
+      // world scale (Art Bible, 'Scale'): a cow stands about 0.7 of a villager, a sheep half, a hen a third
+      const u = cam.ks * speciesDef(a.kind).size * ANIMAL_U * (top ? 0.82 : 1);
       if (isHover?.(a)) hoverRing?.(ctx, p[0], p[1], Math.max(10, u * 0.72), PAL.gold, t);
       ctx.save(); ctx.translate(p[0], p[1]);
       drawAnimal(ctx, a, u, t);

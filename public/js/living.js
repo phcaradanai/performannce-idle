@@ -6,6 +6,8 @@ import { drawGlow } from './art.js';
 
 // ------------------------------------------------------------------ companions
 // each follows a slow back-and-forth stroll with dwell time at both ends (so it pauses, looks around, sets off again)
+// px per unit for companions, relative to cam.ks: a hearth cat stands about 0.4 of a villager, smaller than a sheep
+export const COMPANION_U = 1.26;
 export const COMPANIONS = {
   cat: { x: 22, span: 14, w: 0.05, ph: 0.4, size: 0.55 },
   ducklings: { x: 5.2, span: 4, w: 0.07, ph: 2.1, size: 0.5, pond: true },

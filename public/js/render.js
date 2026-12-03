@@ -26,7 +26,7 @@ import { equipped } from './cosmetics.js';
 import { drawAurora } from './aurora.js';
 import { paintBank, paintOverlook, paintValleySides, traceOverlook } from './event-land.js';
 import { crewLabel, spotlit } from './crew.js';
-import { companionPose, drawCompanion, drawAmbience } from './living.js';
+import { companionPose, drawCompanion, drawAmbience, COMPANION_U } from './living.js';
 import { collectCelebrations, drawCelebrationAir } from './celebrations.js';
 import { collectPasture } from './pasture.js';
 import { scenic } from './scenic.js';
@@ -408,7 +408,7 @@ function drawCompanionLayer(ctx, t, night) {
   let cp = companionPose(comp, t);
   if (!cp || !onScreenX(cp.x, 3)) return;
   const cz = cp.pond ? POND.z + Math.sin(t * 0.4) * 0.4 : roadZ(cp.x) - 4.6;
-  const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * 1.5 * (cam.view === 'top' ? 0.8 : 1);
+  const q = Pc(cp.x, cz, cp.air ? cp.air + cp.bob * 0.25 : 0), u = cam.ks * cp.size * COMPANION_U * (cam.view === 'top' ? 0.8 : 1);
   // resting, it turns to look at a visitor nearby
   const vg = !cp.moving && Gs.currentGuest();
   if (vg && Math.abs(vg.x - cp.x) < 8) cp = { ...cp, dir: vg.x >= cp.x ? 1 : -1 };
