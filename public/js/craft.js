@@ -246,3 +246,51 @@ export function conform(c, dpr = 1) {
   }
   g.putImageData(img, 0, 0);
 }
+
+// ------------------------------------------------------------------ the live ink wrap (painters drawn every frame)
+// The same edge and form light as conform(), for things painted live (keepsakes, statues, spectacle props): the
+// painter draws into a small scratch layer with the frame's own transform, then the layer goes down over its ink
+// silhouette, with a lit rim on its upper-left edges and the palette's shadow on its lower-right ones.
+// (x, y, w, h) is the painter's box in the ctx's current user space.
+const WR = { a: null, b: null };
+function scratch(k, w, h) {
+  let c = WR[k];
+  if (!c) c = WR[k] = document.createElement('canvas');
+  if (c.width < w || c.height < h) { c.width = Math.max(c.width, w + 16); c.height = Math.max(c.height, h + 16); }
+  return c;
+}
+export function inkWrap(ctx, x, y, w, h, draw, weight = 1) {
+  if (!CRAFT) { draw(ctx); return; }
+  const M = ctx.getTransform();
+  const xs = [x, x + w], ys = [y, y + h];
+  let X0 = Infinity, Y0 = Infinity, X1 = -Infinity, Y1 = -Infinity;
+  for (const px of xs) for (const py of ys) { const X = M.a * px + M.c * py + M.e, Y = M.b * px + M.d * py + M.f; X0 = Math.min(X0, X); X1 = Math.max(X1, X); Y0 = Math.min(Y0, Y); Y1 = Math.max(Y1, Y); }
+  const pad = 4;
+  X0 = Math.floor(X0) - pad; Y0 = Math.floor(Y0) - pad;
+  const W = Math.ceil(X1 - X0) + pad, H = Math.ceil(Y1 - Y0) + pad;
+  if (W < 4 || H < 4 || W > 2400 || H > 2400) { draw(ctx); return; }
+  const a = scratch('a', W, H), ga = a.getContext('2d');
+  ga.setTransform(1, 0, 0, 1, 0, 0); ga.globalCompositeOperation = 'source-over'; ga.globalAlpha = 1; ga.clearRect(0, 0, W + 2, H + 2);
+  ga.setTransform(M.a, M.b, M.c, M.d, M.e - X0, M.f - Y0);
+  ga.lineJoin = 'round'; ga.lineCap = 'round';
+  draw(ga);
+  ga.setTransform(1, 0, 0, 1, 0, 0);
+  const b = scratch('b', W, H), gb = b.getContext('2d');
+  const scale = Math.hypot(M.a, M.b), r = Math.max(1, Math.round(scale * 0.9 * weight));
+  // ink silhouette
+  gb.setTransform(1, 0, 0, 1, 0, 0); gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = 1; gb.clearRect(0, 0, W + 2, H + 2);
+  gb.drawImage(a, 0, 0);
+  gb.globalCompositeOperation = 'source-in'; gb.fillStyle = inkCol(); gb.fillRect(0, 0, W, H);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r], [0, r], [-r, -r], [r, r], [-r, r], [r, -r]]) ctx.drawImage(b, 0, 0, W, H, X0 + dx, Y0 + dy, W, H);
+  ctx.drawImage(a, 0, 0, W, H, X0, Y0, W, H);
+  // form light: the upper-left rim (where the shape is not covered by itself shifted down-right) takes the key
+  const o = Math.max(1, Math.round(scale * 1.2));
+  for (const [sx, col, k] of [[o, theme.key || '#fff4e0', 0.32], [-o, theme.shadeCol, 0.3]]) {
+    gb.globalCompositeOperation = 'source-over'; gb.clearRect(0, 0, W + 2, H + 2); gb.drawImage(a, 0, 0);
+    gb.globalCompositeOperation = 'destination-out'; gb.drawImage(a, sx, sx);
+    gb.globalCompositeOperation = 'source-in'; gb.fillStyle = col; gb.fillRect(0, 0, W, H);
+    ctx.globalAlpha = k; ctx.drawImage(b, 0, 0, W, H, X0, Y0, W, H);
+  }
+  ctx.restore();
+}

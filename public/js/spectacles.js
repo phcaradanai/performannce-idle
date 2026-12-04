@@ -3,6 +3,7 @@ import { t as tr } from './i18n.js';
 import { H, PAL, alpha, shade, tint, TAU } from './util.js';
 import { drawPerson } from './art.js';
 import { RIG } from './artdir.js';
+import { inkWrap } from './craft.js';
 import { drawRig } from './rig.js';
 import { MODELS } from './models/index.js';
 import './spectacles-text.js';
@@ -405,19 +406,19 @@ export function drawSpectacles(ctx, layer, t, night, light) {
         const sx = sp.dir > 0 ? lerp(-60, w + 60, p) : lerp(w + 60, -60, p);
         let sy = h * a.yFrac + Math.sin(t * 1.1 + (a.bob || 0)) * 7;
         if (sp.id === 'balloonRegatta') {
-          drawBalloon(ctx, sx, sy, a.scale, a.color, a.trim, night, light);
+          inkWrap(ctx, sx - 22 * a.scale, sy - 40 * a.scale, 44 * a.scale, 62 * a.scale, (g) => drawBalloon(g, sx, sy, a.scale, a.color, a.trim, night, light));
         } else if (sp.id === 'aerialShow') {
           const loopP = Math.abs(p - a.loopAt);
           const roll = loopP < 0.08 ? Math.sin(((p - a.loopAt) / 0.08) * Math.PI) * 0.45 : 0;
           if (loopP < 0.08) sy -= Math.cos(((p - a.loopAt) / 0.08) * Math.PI) * 14;
-          drawGlider(ctx, sx, sy, sp.dir, a.color, roll);
+          inkWrap(ctx, sx - 22, sy - 20, 44, 36, (g) => drawGlider(g, sx, sy, sp.dir, a.color, roll), 0.7);
         } else if (sp.id === 'magicalVisitors') {
           if (a.sprite) {
             ctx.fillStyle = H(a.color);
             ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
             if (night) light?.(sx, sy, 20, H('#b4d2ff'), 0.42);
           } else {
-            drawStarCaravel(ctx, sx, sy, sp.dir, night, light, t);
+            inkWrap(ctx, sx - 40, sy - 50, 80, 70, (g) => drawStarCaravel(g, sx, sy, sp.dir, night, light, t));
           }
         }
         ST.hitBoxes.push({ layer: 'sky', sx, sy, r: 28, id: sp.id });
@@ -440,7 +441,7 @@ export function drawSpectacles(ctx, layer, t, night, light) {
         ctx.fillStyle = alpha(PAL.ink, 0.20);
         ctx.beginPath(); ctx.ellipse(0, 1, a.kind === 'float' || a.kind === 'wagon' ? 16 : 9.5, 2.7, 0, 0, TAU); ctx.fill();
         if (a.kind === 'float' || a.kind === 'wagon') {
-          drawParadeWagon(ctx, a.color, bob, phase * 0.5, a.kind === 'wagon');
+          inkWrap(ctx, -24, -44, 48, 50, (g) => drawParadeWagon(g, a.color, bob, phase * 0.5, a.kind === 'wagon'));
           if (night) light?.(sx, sy - 18, 32, H('#ffcd78'), 0.46);
         } else {
           const mounted = a.mounted || a.kind === 'pony';

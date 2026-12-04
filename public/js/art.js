@@ -8,8 +8,8 @@ import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } fro
 import { equipped } from './cosmetics.js';
 import { SB, CRAFT } from './artdir.js';
 import { conform } from './craft.js';
-import { cfElderOak, cfBellTower } from './craft-landmarks.js';
-import { cfProp } from './craft-props.js';
+import { cfElderOak, cfBellTower, cfLibrary, cfObservatory, cfSkyHarbor, cfSpire } from './craft-landmarks.js';
+import { cfProp, cfRiftFrame } from './craft-props.js';
 import { inked, inkWidth, isInking } from './ink.js';
 import { IW, beginInkSession, endInkSession } from './inkwell.js';
 import { iwHouseSprite } from './iw-build.js';
@@ -896,7 +896,7 @@ function thatchHouseSprite(o) {
 // ------------------------------------------------------------------ kingdom projects
 export function projectSprite(k, lvl = 1) {
   if (k === 'spire') return spireSprite(lvl);
-  if (CRAFT && k === 'bell') return cfBellTower(lvl);
+  if (CRAFT) { const cf = k === 'bell' ? cfBellTower(lvl) : k === 'library' ? cfLibrary(lvl) : k === 'observatory' ? cfObservatory(lvl) : k === 'skyharbor' ? cfSkyHarbor(lvl) : null; if (cf) return cf; }
   const top = cam.view === 'top', f = top ? 0.65 : 1, t2 = lvl >= 2, t3 = lvl >= 3;
   const P = {
     fountain: [3.6, 3.6, (g, px) => {
@@ -1131,6 +1131,7 @@ export function projectSprite(k, lvl = 1) {
 // The Starlit Spire: one slender floor per level, a crystal crown at the top floor
 export const SPIRE_FLOOR_H = 0.78;
 export function spireSprite(floors) {
+  if (CRAFT) return cfSpire(floors, SPIRE_FLOOR_H);
   const top = cam.view === 'top', f = top ? 0.65 : 1, fh = SPIRE_FLOOR_H * f;
   const n = Math.max(1, floors), h = 1.4 * f + n * fh;
   return sprite('spire:' + n, 3.2, h + 3.2, (g, view, px) => {
@@ -3439,6 +3440,7 @@ export function drawRift(ctx, sx, sy, s, t, power, top, col = null) {
 // arch-stones around the rift (static)
 export function riftFrameSprite() {
   const top = cam.view === 'top';
+  if (CRAFT) return cfRiftFrame(top);
   return sprite('riftframe', 6.4, top ? 2.4 : 4.8, (g, view, px) => {
     groundShadow(g, 3.2, 0.32);
     const stones = top ? [[-2.4, 0], [2.4, 0], [-1.6, -1.2], [1.6, -1.2], [0, -1.6]] : [[-2.1, 0], [2.1, 0], [-2.3, -1.6], [2.3, -1.6], [-1.6, -3.4], [1.6, -3.4], [0, -4.1]];

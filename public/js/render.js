@@ -1318,7 +1318,7 @@ function collect(t) {
   const top = cam.view === 'top';
   projectItems(t, night);
   // Crafted Ink: the near bank's lantern burns from dusk to dawn
-  if (CRAFT && night > 0.15) for (const [x, y, sz] of framingLights) light(x, y, sz * 2.4, PAL.emberHot, 0.6 * night, 0.9);
+  if (CRAFT && night > 0.15) for (const [x, y, sz] of framingLights) { fgLight(x, y, sz * 0.7, PAL.emberHot, 1, 1.2); fgLight(x, y, sz * 2.8, PAL.emberHot, 0.8 * night, 0.9); }
   const visitor = Gs.visitingActor();
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);

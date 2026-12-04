@@ -16,12 +16,18 @@ export function pPost(ctx, x, yb, yt, w, col, k, cap = true) {
   ctx.fillStyle = col; ctx.fillRect(x - w / 2, yt, w, yb - yt);
   ctx.fillStyle = shade(col, 0.32); ctx.fillRect(x + w * 0.08, yt, w * 0.42, yb - yt);
   ctx.fillStyle = tint(col, 0.25); ctx.fillRect(x - w * 0.38, yt, mx(0.6, w * 0.2), yb - yt);
-  ctx.strokeStyle = ink(); ctx.lineWidth = lw(k); ctx.strokeRect(x - w / 2, yt, w, yb - yt);
+  ctx.strokeStyle = w < 2.5 ? alpha(ink(), 0.55) : ink(); ctx.lineWidth = w < 2.5 ? 0.8 : lw(k); ctx.strokeRect(x - w / 2, yt, w, yb - yt);
   if (cap) { ctx.fillStyle = tint(col, 0.3); ctx.beginPath(); ctx.ellipse(x, yt, w * 0.7, w * 0.3, 0, 0, TAU); ctx.fill(); ctx.stroke(); }
 }
 // a paper lantern: lit left half, shaded right half, dark caps with thickness, a warm core when lit
 export function pLantern(ctx, x, y, rx, ry, c, k, night) {
   const body = night > 0.3 ? mixHex(c, '#fff4dc', 0.45) : c;
+  if (rx < 3.6) {   // too small to carry caps and a full line: a two-tone bead with a light edge
+    ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = shade(body, 0.25); ctx.beginPath(); ctx.ellipse(x + rx * 0.35, y + ry * 0.15, rx * 0.6, ry * 0.75, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = alpha(ink(), 0.35); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.stroke();
+    return;
+  }
   ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.fill();
   ctx.save(); ctx.clip();
   ctx.fillStyle = night > 0.3 ? alpha(shade(body, 0.2), 0.6) : shade(body, 0.3); ctx.beginPath(); ctx.ellipse(x + rx * 0.55, y + ry * 0.2, rx * 0.8, ry * 1.2, 0, 0, TAU); ctx.fill();
@@ -40,8 +46,8 @@ export function cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light) {
   pPost(ctx, a0[0], a0[1], a[1], w, PAL.wood2, k);
   // a little finial ball in the string's colour
   ctx.fillStyle = cs[0]; ctx.beginPath(); ctx.arc(a[0], a[1] - w * 0.6, w * 0.75, 0, TAU); ctx.fill();
-  ctx.strokeStyle = ink(); ctx.lineWidth = lw(k); ctx.stroke();
-  ctx.strokeStyle = alpha(ink(), 0.7); ctx.lineWidth = 1;
+  if (k >= 14) { ctx.strokeStyle = ink(); ctx.lineWidth = lw(k); ctx.stroke(); }
+  ctx.strokeStyle = alpha(ink(), k < 14 ? 0.4 : 0.7); ctx.lineWidth = k < 14 ? 0.7 : 1;
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag * 2, b[0], b[1]); ctx.stroke();
   const rx = mx(2.4, k * 0.24), ry = mx(3, k * 0.3);
   for (let i = 1; i <= 4; i++) {
@@ -125,7 +131,7 @@ export function cfArch(ctx, L, R, h, k, c1, c2, c3, night, light) {
   pPost(ctx, L[0], L[1], topY + h * 0.25, w, PAL.woodDark, k);
   pPost(ctx, R[0], R[1], topY + h * 0.25, w, PAL.woodDark, k);
   ctx.lineCap = 'round';
-  beam(w * 0.5); ctx.strokeStyle = ink(); ctx.lineWidth = w * 1.5; ctx.stroke();
+  beam(w * 0.5); ctx.strokeStyle = k < 14 ? alpha(ink(), 0.5) : ink(); ctx.lineWidth = k < 14 ? w * 1.15 : w * 1.5; ctx.stroke();
   beam(w * 0.3); ctx.strokeStyle = shade(PAL.woodDark, 0.2); ctx.lineWidth = w; ctx.stroke();
   beam(0); ctx.strokeStyle = tint(PAL.woodDark, 0.25); ctx.lineWidth = w * 0.5; ctx.stroke();
   for (let i = 0; i <= 6; i++) {
@@ -142,7 +148,7 @@ export function cfArch(ctx, L, R, h, k, c1, c2, c3, night, light) {
 // the moon gate's ring: cut stones each lit on the upper left and shaded on the lower right, with ink joints
 export function cfMoonRing(ctx, cx, cy, R, k) {
   const n = 14, wd = mx(3, k * 0.42);
-  ctx.lineWidth = wd + lw(k) * 2; ctx.strokeStyle = ink(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.stroke();
+  ctx.lineWidth = wd + (k < 14 ? 1 : lw(k) * 2); ctx.strokeStyle = k < 14 ? alpha(ink(), 0.45) : ink(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.stroke();
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU, am = (a0 + a1) / 2;
     const lit = -Math.cos(am - Math.PI * 1.25);   // facing the upper-left light

@@ -15,7 +15,8 @@ import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 import { layoutPos, registerKeepProvider } from './layout.js';
 import { suggestFocus, focusWorldTarget, focusedPaintId, sceneToScreen } from './focus.js';
-import { SB } from './artdir.js';
+import { SB, CRAFT } from './artdir.js';
+import { inkWrap } from './craft.js';
 import { inked, inkWidth, isInking, inkColor } from './ink.js';
 
 // ------------------------------------------------------------------ small drawing helpers
@@ -1482,7 +1483,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
       add(sp.x, sp.z, (ctx) => {
         const q = Pc(sp.x, sp.z, 0);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.75, PAL.gold, t);
-        drawTinPupAt(ctx, q[0], q[1], cam.ks * 0.85, t, -1, false, true);
+        inkWrap(ctx, q[0] - cam.ks, q[1] - cam.ks * 1.6, cam.ks * 2, cam.ks * 1.9, (g) => drawTinPupAt(g, q[0], q[1], cam.ks * 0.85, t, -1, false, true));
         hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id));
       }, 0, keepsakeOcclusion(id, sp.x, sp.z, 1.15, 1.5));
       continue;
@@ -1490,7 +1491,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
     add(sp.x, sp.z, (ctx) => {
       const q = Pc(sp.x, sp.z, 0);
       if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.9, PAL.gold, t);
-      drawKeepsake(id, ctx, q[0], q[1], cam.ks, t, night, light);
+      inkWrap(ctx, q[0] - cam.ks * 1.6, q[1] - cam.ks * 3.2, cam.ks * 3.2, cam.ks * 3.5, (g) => drawKeepsake(id, g, q[0], q[1], cam.ks, t, night, light));
       hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 2.0, q[0] + cam.ks * 0.7, q[1], 'keep', id, tr('k.' + id));
     }, 0, keepsakeOcclusion(id, sp.x, sp.z));
   }
@@ -1501,12 +1502,15 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
     add(x, z, (ctx) => {
       const q = Pc(x, z, 0), s = cam.ks;
       ctx.fillStyle = 'rgba(70,55,79,0.18)'; ell(ctx, q[0], q[1], 0.75 * s, 0.17 * s);
-      ctx.fillStyle = PAL.stone2; rr(ctx, q[0] - 0.62 * s, q[1] - 0.55 * s, 1.24 * s, 0.55 * s, 0.06 * s);
-      ctx.fillStyle = PAL.stone; rr(ctx, q[0] - 0.7 * s, q[1] - 0.68 * s, 1.4 * s, 0.16 * s, 0.05 * s);
-      const sp = statueSprite(k);
-      // statues stand about two units tall and never wider than their plinth allows
-      const k2 = Math.min((1.9 * s) / sp.c.height, (2.1 * s) / sp.c.width), w = sp.c.width * k2, h = sp.c.height * k2;
-      ctx.drawImage(sp.c, q[0] - w / 2, q[1] - 0.66 * s - h, w, h);
+      inkWrap(ctx, q[0] - 1.3 * s, q[1] - 2.8 * s, 2.6 * s, 2.9 * s, (g) => {
+        g.fillStyle = PAL.stone2; rr(g, q[0] - 0.62 * s, q[1] - 0.55 * s, 1.24 * s, 0.55 * s, 0.06 * s);
+        if (CRAFT) { g.fillStyle = shade(PAL.stone2, 0.25); g.fillRect(q[0] + 0.2 * s, q[1] - 0.52 * s, 0.4 * s, 0.5 * s); }
+        g.fillStyle = PAL.stone; rr(g, q[0] - 0.7 * s, q[1] - 0.68 * s, 1.4 * s, 0.16 * s, 0.05 * s);
+        const sp = statueSprite(k);
+        // statues stand about two units tall and never wider than their plinth allows
+        const k2 = Math.min((1.9 * s) / sp.c.height, (2.1 * s) / sp.c.width), w = sp.c.width * k2, h = sp.c.height * k2;
+        g.drawImage(sp.c, q[0] - w / 2, q[1] - 0.66 * s - h, w, h);
+      });
       hit(q[0] - 0.7 * s, q[1] - 2.6 * s, q[0] + 0.7 * s, q[1], 'statue', k, tr('st.of', { who: tr('g.' + k) }));
     }, 0, { key: 'statue:' + i, cover: 'whole', bounds: () => worldBox(x, z, 1.4, 3.15) });
   });

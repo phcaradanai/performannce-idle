@@ -352,3 +352,43 @@ export function cfProp(kind, fKey) {
     return {};
   });
 }
+
+// The rift's standing stones: each a cut block with a lit face, a shaded return, a chipped crown, a glowing carved rune
+// and its own contact shadow, instead of soft lavender pebbles. Same sprite box as riftFrameSprite().
+export function cfRiftFrame(top) {
+  return sprite('cfriftframe', 6.4, top ? 2.4 : 4.8, (g, view, px) => {
+    const lw0 = LW(px);
+    const stones = top ? [[-2.4, 0, 0.9], [2.4, 0, 0.9], [-1.6, -1.2, 0.8], [1.6, -1.2, 0.8], [0, -1.6, 0.75]]
+      : [[-2.1, 0, 1.05], [2.1, 0, 1.05], [-2.35, -1.6, 0.95], [2.35, -1.6, 0.95], [-1.65, -3.35, 0.85], [1.65, -3.35, 0.85], [0, -4.05, 0.8]];
+    const col = mixHex(PAL.stone, PAL.lavender, 0.3);
+    stones.forEach(([x, y, k], i) => {
+      const w = 0.3 * k, h = 1.12 * k, d = 0.15 * k, lean = (x > 0 ? 0.07 : -0.07) * k, sl = (i % 2 ? 1 : -1);
+      if (y === 0) contact(g, x + 0.1, y, 0.5 * k, 0.12 * k, 0.36);
+      else { g.fillStyle = alpha(theme.shadeCol || PAL.ink, 0.22); g.beginPath(); g.ellipse(x + 0.12, y + 0.04, 0.38 * k, 0.09 * k, 0, 0, TAU); g.fill(); }
+      const yb = y + 0.02;
+      // a tapered menhir with a slanted, broken crown (high on one shoulder), never a rounded headstone
+      const tl = [x - w * 0.72 + lean, yb - h * (sl > 0 ? 0.8 : 1)], tm = [x + w * 0.05 + lean, yb - h * 0.9], tr = [x + w * 0.7 + lean, yb - h * (sl > 0 ? 1 : 0.74)];
+      const front = [[x - w, yb], tl, tm, tr, [x + w, yb]];
+      const side = [[x + w, yb], tr, [tr[0] + d, tr[1] + d * 0.4], [x + w + d, yb - d * 0.5]];
+      const sp = wpoly(side, 10 + i, 0.006); fill(g, sp, sideC(col, 0.4)); stroke(g, sp, lw0);
+      const crown = wpoly([tl, tm, tr, [tr[0] + d, tr[1] + d * 0.4], [tm[0] + d * 0.6, tm[1] - d * 0.3], [tl[0] + d * 0.5, tl[1] - d * 0.45]], 20 + i, 0.004);
+      fill(g, crown, litC(col, 0.32)); stroke(g, crown, lw0 * 0.8);
+      const fp = wpoly(front, 30 + i, 0.008); fill(g, fp, col);
+      g.save(); g.clip(fp);
+      g.fillStyle = litC(col, 0.22); g.beginPath(); g.moveTo(x - w * 1.1, yb - h * 1.1); g.lineTo(x - w * 0.1, yb - h * 1.1); g.lineTo(x - w * 0.7, yb); g.lineTo(x - w * 1.1, yb); g.fill();
+      g.fillStyle = sideC(col, 0.16); g.fillRect(x + w * 0.45, yb - h * 1.1, w, h * 1.2);
+      // weathered seams and a mossy foot
+      stroke(g, marks([[x - w * 0.6, yb - h * 0.42, x + w * 0.1, yb - h * 0.46], [x + w * 0.2, yb - h * 0.7, x + w * 0.6, yb - h * 0.66]]), lw0 * 0.6, shade(col, 0.42), 0.5);
+      g.fillStyle = alpha(PAL.moss, 0.8); g.beginPath(); g.ellipse(x - w * 0.3, yb - 0.02, w * 0.8, 0.07 * k, 0, 0, TAU); g.fill();
+      g.restore();
+      stroke(g, fp, lw0 * 1.25);
+      // carved rune: a cut groove (dark) with lavender glow inside
+      const rx = x + lean * 0.5, ry = yb - h * 0.55, rr = 0.11 * k;
+      const rune = new Path2D(); rune.moveTo(rx, ry - rr * 1.3); rune.lineTo(rx, ry + rr * 1.1); rune.moveTo(rx - rr, ry - rr * 0.3); rune.lineTo(rx, ry - rr * 1.3); rune.lineTo(rx + rr, ry - rr * 0.3);
+      stroke(g, rune, lw0 * 1.7, shade(col, 0.5), 0.9);
+      stroke(g, rune, lw0 * 0.8, PAL.lavender, 0.95);
+      g.fillStyle = alpha(PAL.lavender, 0.22); g.beginPath(); g.arc(rx, ry, rr * 2.2, 0, TAU); g.fill();
+    });
+    return {};
+  });
+}
