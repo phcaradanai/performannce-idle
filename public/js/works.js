@@ -12,6 +12,8 @@ import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
 import { metCount } from './guests.js';
+import { CRAFT } from './artdir.js';
+import { cfLanternRun, cfGardenFront, cfKite, cfLotus, cfArch, cfMoonRing, cfCobbles } from './craft-works.js';
 
 const MIN = 60000;
 const MOON_X = GATE_X + 7.6;   // between the first two archer towers past the wall
@@ -129,6 +131,7 @@ function lanterns(add, light, t, night) {
     const za = roadZ(x) + 1.4, zb = roadZ(xb) + 1.4;
     add(xm, (za + zb) / 2, (ctx) => {
       const k = cam.ks, a = Pc(x, za, 2.6), b = Pc(xb, zb, 2.6), a0 = Pc(x, za, 0), sag = mx(5, k * 0.8);
+      if (CRAFT) { cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light); return; }
       ctx.strokeStyle = PAL.wood2; ctx.lineWidth = mx(1.5, k * 0.12);
       ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a[0], a[1]); ctx.stroke();
       ctx.fillStyle = cs[0]; ell(ctx, a[0], a[1] - 1, mx(1.6, k * 0.16), mx(1.6, k * 0.16));
@@ -157,6 +160,7 @@ function gardens(add, t) {
     add(hs.x, z, (ctx) => {
       const k = cam.ks, top = cam.view === 'top', n = 7, r = mx(1.8, k * 0.2), fh = mx(3, k * 0.4);
       const L = Pc(hs.x - 1.3, z, 0), R = Pc(hs.x + 1.3, z, 0);
+      if (CRAFT) { cfGardenFront(ctx, L, R, k, top, cs, h.seed, t); return; }
       for (let i = 0; i < n; i++) {
         const u = (i + 0.5) / n, x = lerp(L[0], R[0], u), y = lerp(L[1], R[1], u) - (top ? 0 : 1);
         ctx.fillStyle = PAL.moss; ell(ctx, x, y - r * 0.6, r * 1.3, r * 0.8);
@@ -182,6 +186,7 @@ function kites(add, t) {
       const k = cam.ks, s = mx(8, k * 1.05), top = cam.view === 'top';
       const g = Pc(x, z, 0), kx = x + 3 + Math.sin(t * 0.4 + ph) * 1.2, ky = (top ? 4.5 : 8.2) + Math.sin(t * 0.7 + ph) * 0.6;
       const q = Pc(kx, z + 1, ky), tilt = Math.sin(t * 0.9 + ph) * 0.25;
+      if (CRAFT) { cfKite(ctx, g, q, s, tilt, t, ph, cs, i, top); return; }
       ctx.strokeStyle = alpha(PAL.ink, 0.35); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(g[0], g[1]); ctx.quadraticCurveTo(lerp(g[0], q[0], 0.6), lerp(g[1], q[1], 0.25), q[0], q[1] + s); ctx.stroke();
       // the tail: little bows on a ribbon
@@ -204,6 +209,7 @@ export function cobbleRoad(ctx, poly) {
   if (!shown('road')) return;
   const [base, mortar] = styleOf('road'), side = cam.view === 'side';
   poly(); ctx.fillStyle = mortar; ctx.fill();
+  if (CRAFT) { ctx.save(); poly(); ctx.clip(); cfCobbles(ctx, P, roadZ, base, mortar, side, cam.k, cam.kz, cam.depthF); ctx.restore(); return; }
   // the stones: rows of rounded setts with mortar between, a lit edge on each
   const band = side ? 1.9 * cam.k * cam.depthF : 1.9 * cam.kz, rows = side ? 3 : 4;
   const rx = side ? mx(2.2, cam.k * 0.27) : mx(1.6, band / rows * 0.42), ry = side ? mx(0.8, band / rows * 0.36) : mx(1.4, cam.k * 0.26);
@@ -253,6 +259,7 @@ function waterway(add, light, t, night) {
     if (!onScreenX(x, 4)) continue;
     add(x, z, (ctx) => {
       const p = Pc(x, z, 0), k = cam.ks, r = mx(2.2, k * 0.22);
+      if (CRAFT) { cfLotus(ctx, p, r, cs, i, night, light, k); return; }
       ctx.fillStyle = PAL.moss; ell(ctx, p[0], p[1], r * 1.45, r * 0.75);
       ctx.fillStyle = cs[i % 2]; ell(ctx, p[0], p[1] - r * 0.55, r * 0.9, r * 0.85);
       ctx.fillStyle = cs[2]; ell(ctx, p[0], p[1] - r * 0.9, r * 0.45, r * 0.4);
@@ -270,6 +277,7 @@ function archways(add, light, t, night) {
     add(x, z - 1.05, (ctx) => {
       const k = cam.ks, L = Pc(x, z - 1.15, 0), R = Pc(x, z + 1.15, 0);
       const h = mx(14, k * 2.4), mxX = (L[0] + R[0]) / 2, topY = Math.min(L[1], R[1]) - h;
+      if (CRAFT) { cfArch(ctx, L, R, h, k, c1, c2, c3, night, light); return; }
       ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = mx(1.8, k * 0.15);
       ctx.beginPath(); ctx.moveTo(L[0], L[1]); ctx.lineTo(L[0], topY + h * 0.25);
       ctx.quadraticCurveTo(mxX, topY - h * 0.2, R[0], topY + h * 0.25); ctx.lineTo(R[0], R[1]); ctx.stroke();
@@ -303,6 +311,7 @@ function moongate(add, light, t, night) {
     for (let i = 0; i < 7; i++) { const tw = (Math.sin(t * 2 + i * 3.3) + 1) / 2; ctx.globalAlpha = tw; ctx.fillRect(cx + Math.cos(i * 2.4) * R * 0.55, cy + Math.sin(i * 1.7) * R * 0.5, 1.5, 1.5); }
     ctx.globalAlpha = 1; ctx.restore();
     // the ring of stones
+    if (CRAFT) { cfMoonRing(ctx, cx, cy, R, k); ctx.fillStyle = c1; ell(ctx, cx, cy - R * 0.95, mx(2, k * 0.25), mx(2, k * 0.25)); light(cx, cy, R * 1.45, c1, 0.22 + night * 0.42); return; }
     const stone = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
     stone.addColorStop(0, tint(PAL.stone, 0.46)); stone.addColorStop(0.51, PAL.stone);
     stone.addColorStop(1, shade(PAL.stone2, 0.36));

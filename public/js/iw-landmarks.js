@@ -13,7 +13,7 @@ const D = (c, k = 0.34) => shade(c, k);
 const L = (c, k = 0.14) => tint(c, k);
 
 // a cylinder-ish shaft: flat lit body, a hard shadow band on the right, ink-cut courses
-function shaft(g, x0b, x1b, x0t, x1t, yb, yt, col, seed, px, courses = true) {
+export function shaft(g, x0b, x1b, x0t, x1t, yb, yt, col, seed, px, courses = true) {
   const lw = LW(px);
   const p = wpoly([[x0b, yb], [x1b, yb], [x1t, yt], [x0t, yt]], seed, 0.02);
   fill(g, p, col);
@@ -35,7 +35,7 @@ function shaft(g, x0b, x1b, x0t, x1t, yb, yt, col, seed, px, courses = true) {
   return p;
 }
 // a conical "witch-hat" or spire roof with a drooping brim
-function cone(g, cx, yb, hw, h, col, seed, px, tip = 0, rows = 4) {
+export function cone(g, cx, yb, hw, h, col, seed, px, tip = 0, rows = 4) {
   const lw = LW(px), p = new Path2D();
   p.moveTo(cx - hw - 0.18, yb + 0.12);
   p.quadraticCurveTo(cx - hw * 0.5, yb - h * 0.25, cx + tip, yb - h);
@@ -52,7 +52,7 @@ function cone(g, cx, yb, hw, h, col, seed, px, tip = 0, rows = 4) {
   stroke(g, p, lw * 1.25);
   return [cx + tip, yb - h];
 }
-function crenels(g, x0, x1, y, col, seed, px, n = 0) {
+export function crenels(g, x0, x1, y, col, seed, px, n = 0) {
   const lw = LW(px), cnt = n || Math.max(2, Math.round((x1 - x0) / 0.5));
   const cw = (x1 - x0) / (cnt * 2 - 1);
   for (let i = 0; i < cnt; i++) {
@@ -61,7 +61,7 @@ function crenels(g, x0, x1, y, col, seed, px, n = 0) {
     inked(g, p, i % 2 ? col : L(col, 0.06), lw);
   }
 }
-function pennant(g, x, y, col, px, len = 0.8) {
+export function pennant(g, x, y, col, px, len = 0.8) {
   const lw = LW(px);
   stroke(g, marks([[x, y, x, y - 1.0]]), lw * 1.4);
   const f = wpoly([[x, y - 1.0], [x + len, y - 0.88], [x, y - 0.68]], (x * 31) | 0, 0.01);

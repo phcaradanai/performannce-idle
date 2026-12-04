@@ -36,7 +36,8 @@ import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
-import { SB, IW } from './artdir.js';
+import { SB, IW, CRAFT } from './artdir.js';
+import { craftFraming, framingLights, craftFence } from './craft-props.js';
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFraming } from './iw-land.js';
 import { iwLaundry } from './iw-build.js';
 import { foregroundY } from './cam.js';
@@ -295,7 +296,7 @@ function drawOverlook(ctx) {
     tg.setTransform(terrace.width / cam.W, 0, 0, terrace.height / cam.H, 0, 0);
     tg.clearRect(0, 0, cam.W, cam.H);
     terraceTop = paintOverlook(tg);
-    if (IW) { iwFraming(tg, (x) => foregroundY(x / cam.W), cam.view === 'top'); terraceTop = Math.min(terraceTop, cam.view === 'top' ? cam.H * 0.8 : cam.H * 0.45); }
+    if (IW) { (CRAFT ? craftFraming : iwFraming)(tg, (x) => foregroundY(x / cam.W), cam.view === 'top'); terraceTop = Math.min(terraceTop, cam.view === 'top' ? cam.H * 0.8 : cam.H * 0.45); }
   }
   blitRows(ctx, terrace, terraceTop);
 }
@@ -1115,7 +1116,8 @@ function collectCosmetics({ add, light }, t, night) {
       if (!onScreenX((x0 + x1) / 2, 7)) continue;
       add((x0 + x1) / 2, safeZ((x0 + x1) / 2, z), (ctx) => {
         const a = Pc(x0, safeZ(x0, z), 0), b = Pc(x1, safeZ(x1, z), 0), s = cam.ks;
-        if (fn === 'ivyHedge') {
+        if (CRAFT) craftFence(ctx, a, b, s, fn);
+        else if (fn === 'ivyHedge') {
           ctx.strokeStyle = PAL.moss; ctx.lineWidth = Math.max(3, s * 0.45); ctx.lineCap = 'round';
           ctx.beginPath(); ctx.moveTo(a[0], a[1] - s * 0.22); ctx.lineTo(b[0], b[1] - s * 0.22); ctx.stroke();
           for (let i = 0; i < 6; i++) {
@@ -1315,6 +1317,8 @@ function collect(t) {
   const night = 1 - daylight();
   const top = cam.view === 'top';
   projectItems(t, night);
+  // Crafted Ink: the near bank's lantern burns from dusk to dawn
+  if (CRAFT && night > 0.15) for (const [x, y, sz] of framingLights) light(x, y, sz * 2.4, PAL.emberHot, 0.6 * night, 0.9);
   const visitor = Gs.visitingActor();
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);

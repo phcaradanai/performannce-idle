@@ -6,7 +6,10 @@ import { cam, sceneryScale } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
-import { SB } from './artdir.js';
+import { SB, CRAFT } from './artdir.js';
+import { conform } from './craft.js';
+import { cfElderOak, cfBellTower } from './craft-landmarks.js';
+import { cfProp } from './craft-props.js';
 import { inked, inkWidth, isInking } from './ink.js';
 import { IW, beginInkSession, endInkSession } from './inkwell.js';
 import { iwHouseSprite } from './iw-build.js';
@@ -20,6 +23,8 @@ const glowCache = new Map();
 const puffCache = new Map();
 export function clearSprites() { spriteCache.clear(); glowCache.clear(); puffCache.clear(); }
 
+// classic painters that Crafted Ink keeps but conforms (rebuilt ones use their own keys, starting with cf)
+const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornament:|riftframe|province:|whale)/;
 export function sprite(key, wU, hU, painter) {
   const ks = cam.ks, dpr = cam.dpr;
   const fk = key + '|' + cam.view + '|' + ks.toFixed(2) + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
@@ -43,6 +48,8 @@ export function sprite(key, wU, hU, painter) {
     watercolorizeSprite(c, key, Math.abs(seed));
   }
   if (IW) endInkSession(g);
+  // Crafted Ink: a painter not yet rebuilt still gets the standard's edge and form light (see craft.js)
+  if (CRAFT && CONFORM.test(key)) conform(c, ks * dpr * 0.06);
   if (PAL.snow && !/^(cloud|whale|plot|flowers|isle)/.test(key)) snowfall(c, Math.max(2.5, ks * dpr * 0.22));
   s = { c, ax: (wU / 2 + pad) * ks, ay: (hU + pad) * ks, w: cw / dpr, h: ch / dpr, meta };
   spriteCache.set(fk, s);
@@ -889,6 +896,7 @@ function thatchHouseSprite(o) {
 // ------------------------------------------------------------------ kingdom projects
 export function projectSprite(k, lvl = 1) {
   if (k === 'spire') return spireSprite(lvl);
+  if (CRAFT && k === 'bell') return cfBellTower(lvl);
   const top = cam.view === 'top', f = top ? 0.65 : 1, t2 = lvl >= 2, t3 = lvl >= 3;
   const P = {
     fountain: [3.6, 3.6, (g, px) => {
@@ -1191,6 +1199,7 @@ export function siteSprite() {
 // ------------------------------------------------------------------ landmarks
 // The Elder Oak: a broad, ancient tree with lanterns in its branches and a swing.
 export function elderOakSprite() {
+  if (CRAFT) return cfElderOak();
   const top = cam.view === 'top';
   const h = top ? 7.2 : 8.6, w = 8.4;
   return sprite('elderoak', w + 1, h + 0.6, (g, view, px) => {
@@ -2079,6 +2088,7 @@ export function flowerSprite(seed, species = equipped('flower')) {
 }
 export function propSprite(kind) {
   const fKey = kind === 'well' ? equipped('fountain') : kind === 'lamp' ? equipped('lamp') : '';
+  if (CRAFT) { const cf = cfProp(kind, fKey); if (cf) return cf; }
   return sprite(`prop:${kind}:${fKey}`, 2.5, 2.6, (g, view, px) => {
     const rng = mulberry(kind.length * 31);
     if (kind === 'well') {

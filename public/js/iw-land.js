@@ -5,6 +5,7 @@
 import { cam, horizonY, P } from './cam.js';
 import { PAL, theme, mixHex, alpha, shade, tint, mulberry, TAU, clamp, noise1, lerp } from './util.js';
 import { inkCol, scallop, wellipse } from './inkwell.js';
+import { CRAFT } from './artdir.js';
 
 const D = (c, k = 0.3) => shade(c, k);
 const L = (c, k = 0.14) => tint(c, k);
@@ -41,7 +42,8 @@ export function iwHills(ctx, skyTop, skyBot) {
     // one hard shadow on the lee slopes (no gradients): a flat darker plane under each crest that faces away from the sun
     ctx.save(); ctx.clip();
     ctx.fillStyle = D(col, 0.12 + u * 0.1);
-    for (let i = 1; i < pts.length - 1; i++) {
+    if (CRAFT) craftRidges(ctx, pts, col, hy, u, R);
+    else for (let i = 1; i < pts.length - 1; i++) {
       if (pts[i][1] < pts[i - 1][1] && pts[i][1] <= pts[i + 1][1]) {   // a summit: its right flank is in shade
         const [sx, sy] = pts[i];
         let j = i + 1; while (j < pts.length - 1 && pts[j + 1][1] >= pts[j][1]) j++;
@@ -82,6 +84,47 @@ export function iwHills(ctx, skyTop, skyBot) {
     if (idx === 1) farHamlet(ctx, pts, col, maxLift);
   });
   return minY - 12;
+}
+// Crafted Ink: each summit is a turned form, not a cut-out. Its lee flank falls into shade along a curved spur that
+// runs down and away from the light (no straight cuts), the sunny flank gets a thin lit edge under the crest, and in
+// winter the highest crests carry snow that thins with altitude. Shade and snow are the palette's own hues.
+function craftRidges(ctx, pts, col, hy, u, R) {
+  const sh = D(col, 0.14 + u * 0.1), r = mulberry(R.seed * 71 + 5);
+  const crest = Math.min(...pts.map((p) => p[1]));
+  for (let i = 1; i < pts.length - 1; i++) {
+    if (!(pts[i][1] < pts[i - 1][1] && pts[i][1] <= pts[i + 1][1])) continue;
+    const [sx, sy] = pts[i];
+    let j = i + 1; while (j < pts.length - 1 && pts[j + 1][1] >= pts[j][1]) j++;
+    const [ex, ey] = pts[j], depth = hy - sy, rel = Math.max(4, ey - sy);
+    // a facet sized by the summit's own relief, slanting down and away from the light, so a low ridge gets a small
+    // facet and a tall peak a long one (never a wall dropped to the valley floor)
+    const len = Math.min(depth * 0.75, rel * (2.2 + r() * 0.8) + 6);
+    ctx.fillStyle = sh;
+    ctx.beginPath(); ctx.moveTo(sx, sy);
+    for (let k = i + 1; k <= j; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+    ctx.quadraticCurveTo(ex + len * 0.15, ey + len * 0.4, ex - (ex - sx) * 0.1 + len * 0.18, sy + len);
+    ctx.quadraticCurveTo(sx + (ex - sx) * 0.12, sy + len * 0.55, sx, sy);
+    ctx.fill();
+    // a second, lighter step of shade along the facet's foot: the slope turning back toward the light
+    ctx.fillStyle = alpha(sh, 0.45);
+    ctx.beginPath(); ctx.moveTo(ex - (ex - sx) * 0.1 + len * 0.18, sy + len);
+    ctx.quadraticCurveTo(sx + (ex - sx) * 0.4, sy + len * 1.25, sx + (ex - sx) * 0.05, sy + len * 1.35);
+    ctx.quadraticCurveTo(sx + (ex - sx) * 0.08, sy + len * 0.8, sx + (ex - sx) * 0.1, sy + len * 0.6);
+    ctx.fill();
+    // a lit lip on the sunny flank, just under the crest
+    let a = i - 1; while (a > 0 && pts[a - 1][1] >= pts[a][1]) a--;
+    ctx.strokeStyle = alpha(L(col, 0.3), 0.7); ctx.lineWidth = 1.4;
+    ctx.beginPath(); for (let k = Math.max(a, i - 4); k <= i; k++) { const [x, y] = pts[k]; k === Math.max(a, i - 4) ? ctx.moveTo(x, y + 1.5) : ctx.lineTo(x, y + 1.5); } ctx.stroke();
+    // winter: snow on the high crests, following the ridge and fading out down the flanks
+    if (PAL.snow && sy < crest + (hy - crest) * 0.45) {
+      const cap = Math.min(depth * 0.28, 22);
+      ctx.fillStyle = alpha(mixHex(PAL.snow, col, 0.12), 0.9);
+      ctx.beginPath(); ctx.moveTo(pts[Math.max(a, i - 3)][0], pts[Math.max(a, i - 3)][1]);
+      for (let k = Math.max(a, i - 3); k <= Math.min(j, i + 3); k++) ctx.lineTo(pts[k][0], pts[k][1]);
+      for (let k = Math.min(j, i + 3); k >= Math.max(a, i - 3); k--) { const [x, y] = pts[k], t = Math.max(0, 1 - Math.abs(k - i) / 3.6); ctx.lineTo(x, y + 1 + cap * Math.pow(t, 1.3) * (0.8 + 0.2 * Math.sin(k * 1.7))); }
+      ctx.fill();
+    }
+  }
 }
 // a far-off hamlet and a lonely tower on the middle range: tiny, pale, inked lightly (the world goes on beyond the valley)
 function farHamlet(ctx, pts, col, lift) {

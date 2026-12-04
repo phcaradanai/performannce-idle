@@ -10,9 +10,9 @@
 //  * Two cached soft sprites (lit top, lavender belly) do all the painting: ~110 small blits per frame.
 import { cam } from './cam.js';
 import { S } from './world.js';
-import { PAL, themeGen, mixHex, alpha, mulberry, clamp, TAU } from './util.js';
+import { PAL, theme, themeGen, mixHex, alpha, mulberry, clamp, TAU } from './util.js';
 import { isWatercolor } from './watercolor.js';
-import { IW } from './artdir.js';
+import { IW, CRAFT } from './artdir.js';
 import { atm } from './atmos.js';
 import * as A from './art.js';
 
@@ -33,6 +33,28 @@ function puffSprite(kind, warm) {
   // white-pink tops with cool lavender undersides: a warm yellow cloud over a blue sky reads as green
   const top = mixHex(mixHex('#fffaf3', PAL.rose, 0.1), PAL.peach, warm * 0.2);
   const belly = mixHex(mixHex(PAL.lavender, mixHex(PAL.mist, '#fff4ee', 0.45), 0.5), PAL.coral, warm * 0.14);
+  if (kind === 'ctop') {
+    // Crafted Ink: one puff as a lit volume. Warm-white cap toward the light (upper left), cool core shadow on the lower
+    // right taken from the palette's shadow hue, a crisp edge. Overlaps are shaded per cloud in drawCraftCloud.
+    const sh = mixHex(mixHex(belly, theme.shadeCol, 0.22), top, 0.25);
+    g.fillStyle = top; g.beginPath(); g.arc(64, 64, 62, 0, TAU); g.fill();
+    g.save(); g.beginPath(); g.arc(64, 64, 62, 0, TAU); g.clip();
+    g.fillStyle = mixHex(top, sh, 0.28); g.beginPath(); g.arc(64 + 30, 64 + 40, 70, 0, TAU); g.fill();
+    g.fillStyle = mixHex(top, sh, 0.7); g.beginPath(); g.arc(64 + 52, 64 + 64, 66, 0, TAU); g.fill();
+    g.fillStyle = mixHex(top, '#ffffff', 0.55); g.beginPath(); g.ellipse(46, 40, 30, 20, -0.5, 0, TAU); g.fill();
+    g.restore();
+    cache.set(key, c);
+    return c;
+  }
+  if (kind === 'cshadow') {
+    const gr = g.createRadialGradient(64, 64, 10, 64, 64, 64);
+    gr.addColorStop(0, alpha(mixHex(belly, theme.shadeCol, 0.35), 0.75));
+    gr.addColorStop(0.6, alpha(mixHex(belly, theme.shadeCol, 0.35), 0.45));
+    gr.addColorStop(1, alpha(mixHex(belly, theme.shadeCol, 0.35), 0));
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    cache.set(key, c);
+    return c;
+  }
   if (kind[0] === 'f') {
     // Inkwell: flat paper-cut puffs, a crisp edge and no soft falloff; overlapping puffs build a cartoon cumulus whose
     // belly is one flat cool plane
@@ -161,6 +183,11 @@ export function drawSkyClouds(ctx, hy) {
     ctx.drawImage(top, x + len * 0.5 - len * 0.5, y - h, len, h * 2);
   }
 
+  if (CRAFT) {
+    for (const c of CUMULUS) drawCraftCloud(ctx, c, hy, W, at, par, cloudy, warm);
+    ctx.globalAlpha = 1;
+    return;
+  }
   // cumulus: soft puffs on a flat base, each breathing on its own slow cycle (Inkwell: opaque paper-cut puffs, so
   // overlaps never show seams; only presence and the screen edges fade them)
   const ftop = IW ? puffSprite('ftop', warm) : top, fbelly = IW ? puffSprite('fbelly', warm) : belly;
@@ -194,6 +221,59 @@ export function drawSkyClouds(ctx, hy) {
     }
   }
   ctx.globalAlpha = 1;
+}
+
+// Crafted Ink cumulus: the puffs are painted into one layer at full strength and the layer fades as a whole, so a
+// thinning cloud never shows its overlaps. Back puffs first; every nearer puff casts a soft shadow onto the ones already
+// painted (self-shadowing), the base is cut flat and shaded, and the cloud takes the haze of its height in the sky
+// (low clouds are bluer and softer, high ones whiter) and darkens with the weather.
+let scratch = null;
+function drawCraftCloud(ctx, c, hy, W, at, par, cloudy, warm) {
+  if (c.pres < 0.02) return;
+  const R = clamp(hy * 0.1 * c.size, 12, 96);
+  const hw = R * 2.9, span = W + hw * 2;
+  const x = place(c.x0, c.off + par, span, hw);
+  const fade = edgeFade(x, W, hw) * c.pres;
+  if (fade < 0.02) return;
+  const y = hy * (0.14 + c.band * 0.34) + Math.sin(at * 0.02 + c.seed) * 1.5;
+  const sx = 1 + 0.035 * Math.sin(at * 0.017 + c.seed);
+  const dpr = cam.dpr, bx = x - R * 3.2, by = y - R * 2.1, bw = Math.ceil(R * 6.4 * dpr), bh = Math.ceil(R * 2.9 * dpr);
+  scratch = scratch || document.createElement('canvas');
+  if (scratch.width < bw || scratch.height < bh) { scratch.width = Math.max(scratch.width, bw); scratch.height = Math.max(scratch.height, bh); }
+  const g = scratch.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.clearRect(0, 0, bw + 2, bh + 2);
+  g.setTransform(dpr, 0, 0, dpr, -bx * dpr, -by * dpr);
+  const puff = puffSprite('ctop', warm), shadow = puffSprite('cshadow', warm);
+  const ps = c.puffs.map((p) => ({
+    x: x + (p.dx + Math.sin(at * p.w[0] + p.ph[0]) * 0.07) * R * sx,
+    y: y + (p.dy + Math.sin(at * p.w[1] + p.ph[1]) * 0.04) * R,
+    r: p.r * R * (1 + Math.sin(at * p.w[2] + p.ph[2]) * 0.07),
+  })).sort((a, b) => a.y - a.r * 0.3 - (b.y - b.r * 0.3));
+  // the body the puffs grow from: one wide lit mass along the base
+  g.drawImage(puff, x - R * 2.45 * sx, y - R * 0.62, R * 4.9 * sx, R * 1.15);
+  for (const p of ps) {
+    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.42;
+    g.drawImage(shadow, p.x - p.r * 1.05 + p.r * 0.28, p.y - p.r * 1.05 + p.r * 0.34, p.r * 2.3, p.r * 2.3);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    g.drawImage(puff, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+  }
+  // a flat, slightly curved base, and the underside in the cloud's own shade
+  const base = y + R * 0.3;
+  g.globalCompositeOperation = 'destination-out';
+  g.beginPath(); g.moveTo(bx - 4, base + R * 0.08); g.quadraticCurveTo(x, base - R * 0.1, bx + R * 6.6, base + R * 0.08); g.lineTo(bx + R * 6.6, by + R * 3); g.lineTo(bx - 4, by + R * 3); g.fill();
+  g.globalCompositeOperation = 'source-atop';
+  const belly = mixHex(mixHex(PAL.lavender, theme.shadeCol, 0.25), PAL.coral, warm * 0.1);
+  const ug = g.createLinearGradient(0, base - R * 0.75, 0, base);
+  ug.addColorStop(0, alpha(belly, 0)); ug.addColorStop(0.7, alpha(belly, 0.55)); ug.addColorStop(1, alpha(belly, 0.8));
+  g.fillStyle = ug; g.fillRect(bx, base - R * 0.8, R * 6.4, R * 0.9);
+  // atmosphere: low clouds sit deeper in the haze; weather greys them
+  g.globalAlpha = 0.1 + c.band * 0.22; g.fillStyle = PAL.haze || PAL.mist; g.fillRect(bx, by, R * 6.4, R * 2.9);
+  const storm = clamp((cloudy - 0.55) / 0.4);
+  if (storm > 0) { g.globalAlpha = storm * 0.5; g.fillStyle = mixHex(theme.shadeCol, '#7d8290', 0.4); g.fillRect(bx, by, R * 6.4, R * 2.9); }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  ctx.globalAlpha = fade;
+  ctx.drawImage(scratch, 0, 0, bw, bh, bx, by, bw / dpr, bh / dpr);
 }
 
 // ------------------------------------------------------------------ expedition panes: the same painted clouds, smaller
