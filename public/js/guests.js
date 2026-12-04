@@ -1186,6 +1186,7 @@ export function keepShownById(id) {
   return !!(owner && keepShown(owner));
 }
 
+const KEEP_LIT = {};
 export function keepsakeSpot(id) {
   if (id === 'cropCircle') return { x: 11.5, z: -3.8, y: 0.25, movable: false };
   if (id === 'lilyLamps') return { x: POND.x, z: POND.z, y: 0.25, movable: false };
@@ -1483,7 +1484,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
       add(sp.x, sp.z, (ctx) => {
         const q = Pc(sp.x, sp.z, 0);
         if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.75, PAL.gold, t);
-        inkWrap(ctx, q[0] - cam.ks, q[1] - cam.ks * 1.6, cam.ks * 2, cam.ks * 1.9, (g) => drawTinPupAt(g, q[0], q[1], cam.ks * 0.85, t, -1, false, true));
+        inkWrap(ctx, q[0] - cam.ks, q[1] - cam.ks * 1.6, cam.ks * 2, cam.ks * 1.9, (g) => drawTinPupAt(g, q[0], q[1], cam.ks * 0.85, t, -1, false, true), 1, 'tinpup');
         hit(q[0] - cam.ks * 0.5, q[1] - cam.ks, q[0] + cam.ks * 0.5, q[1], 'keep', id, tr('k.' + id));
       }, 0, keepsakeOcclusion(id, sp.x, sp.z, 1.15, 1.5));
       continue;
@@ -1491,7 +1492,13 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
     add(sp.x, sp.z, (ctx) => {
       const q = Pc(sp.x, sp.z, 0);
       if (isHover?.(id)) hoverRing?.(ctx, q[0], q[1], cam.ks * 0.9, PAL.gold, t);
-      inkWrap(ctx, q[0] - cam.ks * 1.6, q[1] - cam.ks * 3.2, cam.ks * 3.2, cam.ks * 3.5, (g) => drawKeepsake(id, g, q[0], q[1], cam.ks, t, night, light));
+      // a cached frame skips the painter, so the keepsake's own lights are recorded (relative to it) and replayed
+      const lit = KEEP_LIT[id] ||= [];
+      const built = inkWrap(ctx, q[0] - cam.ks * 1.6, q[1] - cam.ks * 3.2, cam.ks * 3.2, cam.ks * 3.5, (g) => {
+        lit.length = 0;
+        drawKeepsake(id, g, q[0], q[1], cam.ks, t, night, light && ((x, y, ...r) => { lit.push([x - q[0], y - q[1], ...r]); light(x, y, ...r); }));
+      }, 1, 'keep:' + id);
+      if (!built && light) for (const [dx, dy, ...r] of lit) light(q[0] + dx, q[1] + dy, ...r);
       hit(q[0] - cam.ks * 0.7, q[1] - cam.ks * 2.0, q[0] + cam.ks * 0.7, q[1], 'keep', id, tr('k.' + id));
     }, 0, keepsakeOcclusion(id, sp.x, sp.z));
   }
@@ -1510,7 +1517,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
         // statues stand about two units tall and never wider than their plinth allows
         const k2 = Math.min((1.9 * s) / sp.c.height, (2.1 * s) / sp.c.width), w = sp.c.width * k2, h = sp.c.height * k2;
         g.drawImage(sp.c, q[0] - w / 2, q[1] - 0.66 * s - h, w, h);
-      });
+      }, 1, 'statue:' + i, 2);
       hit(q[0] - 0.7 * s, q[1] - 2.6 * s, q[0] + 0.7 * s, q[1], 'statue', k, tr('st.of', { who: tr('g.' + k) }));
     }, 0, { key: 'statue:' + i, cover: 'whole', bounds: () => worldBox(x, z, 1.4, 3.15) });
   });

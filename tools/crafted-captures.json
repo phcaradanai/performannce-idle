@@ -1,0 +1,313 @@
+{
+ "base": "http://localhost:7789",
+ "shots": [
+  {
+   "out": "docs/art/crafted/winter-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500,
+   "crops": [
+    {
+     "out": "docs/art/crafted/winter-bottom-living.png"
+    },
+    {
+     "out": "docs/art/crafted/winter-nearbank-living.png",
+     "x": 0,
+     "y": 120,
+     "w": 320,
+     "h": 110,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/winter-town-living.png",
+     "x": 280,
+     "y": 30,
+     "w": 480,
+     "h": 170,
+     "scale": 2
+    },
+    {
+     "out": "docs/art/crafted/winter-barrow-living.png",
+     "x": 900,
+     "y": 150,
+     "w": 200,
+     "h": 80,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/winter-east-living.png",
+     "x": 760,
+     "y": 30,
+     "w": 840,
+     "h": 170,
+     "scale": 1.5
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/night-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.93&edge=bottom",
+   "steps": 6,
+   "after": 3500,
+   "crops": [
+    {
+     "out": "docs/art/crafted/night-bottom-living.png"
+    },
+    {
+     "out": "docs/art/crafted/night-nearbank-living.png",
+     "x": 0,
+     "y": 120,
+     "w": 320,
+     "h": 110,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/night-town-living.png",
+     "x": 280,
+     "y": 30,
+     "w": 480,
+     "h": 170,
+     "scale": 2
+    },
+    {
+     "out": "docs/art/crafted/night-lantern-living.png",
+     "x": 540,
+     "y": 140,
+     "w": 180,
+     "h": 90,
+     "scale": 4
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/summer-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=1&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/left-day-living.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.45&edge=left",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/left-night-living.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.93&edge=left",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/concert-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.62&edge=bottom",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/crafted/concert-left-living.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=3&day=0.62&edge=left",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/crafted/regatta-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=living&season=1&day=0.5&edge=bottom",
+   "setup": "LAB.run('spectacles','balloonRegatta');",
+   "steps": 6,
+   "after": 16000,
+   "crops": [
+    {
+     "out": "docs/art/crafted/regatta-bottom-living.png"
+    },
+    {
+     "out": "docs/art/crafted/regatta-zoom-living.png",
+     "x": 0,
+     "y": 30,
+     "w": 800,
+     "h": 200,
+     "scale": 2
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/watercolor-bottom-living.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=watercolor&dir=living&season=3&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/winter-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500,
+   "crops": [
+    {
+     "out": "docs/art/crafted/winter-bottom-crafted.png"
+    },
+    {
+     "out": "docs/art/crafted/winter-nearbank-crafted.png",
+     "x": 0,
+     "y": 120,
+     "w": 320,
+     "h": 110,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/winter-town-crafted.png",
+     "x": 280,
+     "y": 30,
+     "w": 480,
+     "h": 170,
+     "scale": 2
+    },
+    {
+     "out": "docs/art/crafted/winter-barrow-crafted.png",
+     "x": 900,
+     "y": 150,
+     "w": 200,
+     "h": 80,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/winter-east-crafted.png",
+     "x": 760,
+     "y": 30,
+     "w": 840,
+     "h": 170,
+     "scale": 1.5
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/night-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.93&edge=bottom",
+   "steps": 6,
+   "after": 3500,
+   "crops": [
+    {
+     "out": "docs/art/crafted/night-bottom-crafted.png"
+    },
+    {
+     "out": "docs/art/crafted/night-nearbank-crafted.png",
+     "x": 0,
+     "y": 120,
+     "w": 320,
+     "h": 110,
+     "scale": 3
+    },
+    {
+     "out": "docs/art/crafted/night-town-crafted.png",
+     "x": 280,
+     "y": 30,
+     "w": 480,
+     "h": 170,
+     "scale": 2
+    },
+    {
+     "out": "docs/art/crafted/night-lantern-crafted.png",
+     "x": 540,
+     "y": 140,
+     "w": 180,
+     "h": 90,
+     "scale": 4
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/summer-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=1&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/left-day-crafted.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.45&edge=left",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/left-night-crafted.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.93&edge=left",
+   "steps": 6,
+   "after": 3500
+  },
+  {
+   "out": "docs/art/crafted/concert-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.62&edge=bottom",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/crafted/concert-left-crafted.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=3&day=0.62&edge=left",
+   "setup": "const f=await import('/js/focus.js'); const c=await import('/js/celebrations.js'); LAB.run('celebrations','concert'); f.focusWorldTarget({id:'celeb:concert', ...c.concertFocus()});",
+   "steps": 22,
+   "after": 4500
+  },
+  {
+   "out": "docs/art/crafted/regatta-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&dir=crafted&season=1&day=0.5&edge=bottom",
+   "setup": "LAB.run('spectacles','balloonRegatta');",
+   "steps": 6,
+   "after": 16000,
+   "crops": [
+    {
+     "out": "docs/art/crafted/regatta-bottom-crafted.png"
+    },
+    {
+     "out": "docs/art/crafted/regatta-zoom-crafted.png",
+     "x": 0,
+     "y": 30,
+     "w": 800,
+     "h": 200,
+     "scale": 2
+    }
+   ]
+  },
+  {
+   "out": "docs/art/crafted/watercolor-bottom-crafted.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=watercolor&dir=crafted&season=3&day=0.45&edge=bottom",
+   "steps": 6,
+   "after": 3500
+  }
+ ]
+}

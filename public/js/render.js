@@ -37,7 +37,7 @@ import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
 import { SB, IW, CRAFT } from './artdir.js';
-import { craftFraming, framingLights, craftFence } from './craft-props.js';
+import { craftFraming, framingLights, framingGlow, craftFence } from './craft-props.js';
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFraming } from './iw-land.js';
 import { iwLaundry } from './iw-build.js';
 import { foregroundY } from './cam.js';
@@ -2265,6 +2265,7 @@ export function renderFrame(ctx, dt, t) {
       drawSpectacles(c, 'ground', t, night, fgLight);
     });
   }
+  if (CRAFT) framingGlow(ctx, night);
   if (fgLights.length) paintLights(ctx, fgLights, night, { snowy });
   const lateFrom = lights.length;
   screenSpace(ctx, () => { drawRain(ctx, t); Life.drawWeatherLife(ctx, t, night); });

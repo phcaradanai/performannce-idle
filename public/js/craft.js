@@ -259,16 +259,26 @@ function scratch(k, w, h) {
   if (c.width < w || c.height < h) { c.width = Math.max(c.width, w + 16); c.height = Math.max(c.height, h + 16); }
   return c;
 }
-export function inkWrap(ctx, x, y, w, h, draw, weight = 1) {
-  if (!CRAFT) { draw(ctx); return; }
+const WRAPS = new Map();
+// key: reuse the finished piece (ink, art and rims) for 1/hz s while only its position changes, so a live piece costs
+// one drawImage on most frames. Without a key it is rebuilt every call.
+export function inkWrap(ctx, x, y, w, h, draw, weight = 1, key = null, hz = 12) {
+  if (!CRAFT) { draw(ctx); return true; }
   const M = ctx.getTransform();
+  const ox = M.a * x + M.c * y + M.e, oy = M.b * x + M.d * y + M.f;
+  const now = performance.now();
+  let C = key && WRAPS.get(key);
+  if (C && now - C.at < 1000 / hz && C.a === M.a && C.b === M.b && C.c === M.c && C.d === M.d && C.w === w && C.h === h) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(C.cv, 0, 0, C.W, C.H, Math.round(ox + C.rx), Math.round(oy + C.ry), C.W, C.H); ctx.restore();
+    return false;
+  }
   const xs = [x, x + w], ys = [y, y + h];
   let X0 = Infinity, Y0 = Infinity, X1 = -Infinity, Y1 = -Infinity;
   for (const px of xs) for (const py of ys) { const X = M.a * px + M.c * py + M.e, Y = M.b * px + M.d * py + M.f; X0 = Math.min(X0, X); X1 = Math.max(X1, X); Y0 = Math.min(Y0, Y); Y1 = Math.max(Y1, Y); }
   const pad = 4;
   X0 = Math.floor(X0) - pad; Y0 = Math.floor(Y0) - pad;
   const W = Math.ceil(X1 - X0) + pad, H = Math.ceil(Y1 - Y0) + pad;
-  if (W < 4 || H < 4 || W > 2400 || H > 2400) { draw(ctx); return; }
+  if (W < 4 || H < 4 || W > 2400 || H > 2400) { draw(ctx); return true; }
   const a = scratch('a', W, H), ga = a.getContext('2d');
   ga.setTransform(1, 0, 0, 1, 0, 0); ga.globalCompositeOperation = 'source-over'; ga.globalAlpha = 1; ga.clearRect(0, 0, W + 2, H + 2);
   ga.setTransform(M.a, M.b, M.c, M.d, M.e - X0, M.f - Y0);
@@ -276,21 +286,28 @@ export function inkWrap(ctx, x, y, w, h, draw, weight = 1) {
   draw(ga);
   ga.setTransform(1, 0, 0, 1, 0, 0);
   const b = scratch('b', W, H), gb = b.getContext('2d');
+  // the finished piece goes into the key's own canvas (or a shared one), then down onto ctx in one draw
+  if (key && !C) { C = { cv: document.createElement('canvas') }; WRAPS.set(key, C); if (WRAPS.size > 256) WRAPS.delete(WRAPS.keys().next().value); }
+  const out = key ? C.cv : scratch('o', W, H);
+  if (out.width < W || out.height < H) { out.width = Math.max(out.width, W + 8); out.height = Math.max(out.height, H + 8); }
+  const go = out.getContext('2d');
+  go.setTransform(1, 0, 0, 1, 0, 0); go.globalCompositeOperation = 'source-over'; go.globalAlpha = 1; go.clearRect(0, 0, out.width, out.height);
   const scale = Math.hypot(M.a, M.b), r = Math.max(1, Math.round(scale * 0.9 * weight));
   // ink silhouette
   gb.setTransform(1, 0, 0, 1, 0, 0); gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = 1; gb.clearRect(0, 0, W + 2, H + 2);
   gb.drawImage(a, 0, 0);
   gb.globalCompositeOperation = 'source-in'; gb.fillStyle = inkCol(); gb.fillRect(0, 0, W, H);
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r], [0, r], [-r, -r], [r, r], [-r, r], [r, -r]]) ctx.drawImage(b, 0, 0, W, H, X0 + dx, Y0 + dy, W, H);
-  ctx.drawImage(a, 0, 0, W, H, X0, Y0, W, H);
+  for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r], [0, r], [-r, -r], [r, r], [-r, r], [r, -r]]) go.drawImage(b, 0, 0, W, H, dx, dy, W, H);
+  go.drawImage(a, 0, 0, W, H, 0, 0, W, H);
   // form light: the upper-left rim (where the shape is not covered by itself shifted down-right) takes the key
   const o = Math.max(1, Math.round(scale * 1.2));
   for (const [sx, col, k] of [[o, theme.key || '#fff4e0', 0.32], [-o, theme.shadeCol, 0.3]]) {
     gb.globalCompositeOperation = 'source-over'; gb.clearRect(0, 0, W + 2, H + 2); gb.drawImage(a, 0, 0);
     gb.globalCompositeOperation = 'destination-out'; gb.drawImage(a, sx, sx);
     gb.globalCompositeOperation = 'source-in'; gb.fillStyle = col; gb.fillRect(0, 0, W, H);
-    ctx.globalAlpha = k; ctx.drawImage(b, 0, 0, W, H, X0, Y0, W, H);
+    go.globalAlpha = k; go.drawImage(b, 0, 0, W, H, 0, 0, W, H); go.globalAlpha = 1;
   }
-  ctx.restore();
+  if (key) Object.assign(C, { at: now, a: M.a, b: M.b, c: M.c, d: M.d, w, h, W, H, rx: X0 - ox, ry: Y0 - oy });
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(out, 0, 0, W, H, X0, Y0, W, H); ctx.restore();
+  return true;
 }

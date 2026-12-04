@@ -276,15 +276,16 @@ the light, shadow and palette pull before touching the design.
 ## Art-direction versions
 
 A new direction is tried as a **named version** beside the earlier art, never in place of it. Versions live in
-`public/js/artdir.js`. **Living Ink** is the default (`DEFAULT_DIR`). A player can choose Living Ink, Inkwell or
-Original under **Settings > Drawing** (`PLAYER_DIRS`); the Lab can paint any version per frame (*Version* select, or
+`public/js/artdir.js`. **Crafted Ink** is the default (`DEFAULT_DIR`). A player can choose Crafted Ink, Living Ink,
+Inkwell or Original under **Settings > Drawing** (`PLAYER_DIRS`); the Lab can paint any version per frame (*Version* select, or
 `dir=` on a Lab frame). A version changes how things are painted, never where they
 are, what they do or how long they last, so the same scene and the same event can be compared frame for frame (the
 Lab's *Versions · docks · modes* preset, held and stepped together). Keep every version in the list once added.
 
 | Version | What distinguishes it |
 | --- | --- |
-| **Living Ink** (default) | Inkwell plus the model rebuild: a living forge fire, and every cameo and event character as a jointed 2.5D model that turns, bends and acts. See *Living Ink* at the end of this page. |
+| **Crafted Ink** (default) | Living Ink with every asset family held to one crafted standard: one light, a second face wherever there is depth, three ink weights, contact shadows and material marks. Props, clouds, ridges and landmarks rebuilt on a shared kit. See *Crafted Ink* at the end of this page. |
+| **Living Ink** | Inkwell plus the model rebuild: a living forge fire, and every cameo and event character as a jointed 2.5D model that turns, bends and acts. See *Living Ink* at the end of this page. |
 | **Inkwell** | The first redesign: hand-inked contours, cel shadows, picture-book folk, a staged concert. See *Inkwell* below. |
 | **Current** (shown to players as *Original*) | The first shipped look described in the pillars above: soft painted volumes, one warm light, no contour lines. |
 | **Storybook Ink** | An illustrated-scene read, taking *principles* (not designs) from hand-drawn hidden-object picture books such as Bit Egg's *Lost and Found Co.*: every figure carries a thin contour in the palette's ink (a tint, partly transparent, wider up close, none below 5 px) and a slight value lift inside it, so people separate from busy ground at dock size; trade tools and heads are a little larger and eyes appear sooner; the far landscape is quietened with a cream wash so the town leads the eye; each home tells a small story from its own seed (washing on a line, split firewood with the axe left in, a letter in the post box with the flag up, a bee skep; a cat, potted herbs, a broom and swept pile, a watering can at the door); and visitors get a staged moment (the bard: a golden plume and a pennant-hemmed motley half-cape, a deep bow with a pop of paper confetti on arrival, then a glint running up the lute's neck while playing). |
@@ -366,9 +367,9 @@ The focus suggestion frames the wagon at 0.382 and pushes in after the curtain.
 - `after-*-default` stills, taken with no `dir` while Inkwell was the default;
 - `concert-{bottom,left}.webm` (the event and its staging) and `ordinary-{bottom,left}.webm`.
 
-## Living Ink (the default: rebuilt fire and models)
+## Living Ink (rebuilt fire and models)
 
-Living Ink (`dir=living`, `DEFAULT_DIR`) keeps all of Inkwell and rebuilds the two things that read as flat at dock
+Living Ink (`dir=living`, the default before Crafted Ink) keeps all of Inkwell and rebuilds the two things that read as flat at dock
 size: **fire**, and every **cameo and event character**. The flat painters stay in the code as the comparison
 baseline (Inkwell and Original draw them; the Lab shows them beside the new models).
 
@@ -432,3 +433,111 @@ recoloured as bays, with each float's colour on the blanket.
 For a live check, use the Lab's **Models** tab (`lab.html#preset=versions&model=lumen`, see
 [VISUAL_LAB.md](VISUAL_LAB.md)). It shows the previous painting and the model side by side at the same scale, time and
 light, a strip at true game size, and the event in every version.
+
+## Crafted Ink (the default: one crafted standard)
+
+Crafted Ink (`dir=crafted`, `DEFAULT_DIR`) keeps all of Living Ink and holds every asset family to one standard. The
+audit started from the winter bottom dock. There the Inkwell cottages already had volume: a lit front, a shaded
+return wall and a contact shadow. Their neighbours did not. The wheelbarrow was a flat tray, the signposts were
+sticks with flat boards, and the lamp posts were lines. The cloud was a dark stamp. The fences, the clock tower and the
+Elder Oak each used a different line weight and level of detail. Crafted Ink takes the cottage as the bar and brings
+everything else up to it, so a wheelbarrow is built the way a landmark is. The standard is written once, in
+`public/js/craft.js`, and every rebuilt painter uses it.
+
+### The standard
+
+- **One light.** The light is warm and comes from the upper left, a little in front (`LIGHT`). A face turned to it takes
+  the palette's key light (`litC`, a `tint`). A face turned away takes the palette's own shadow hue (`sideC`, a `shade`
+  toward `theme.shadeCol`), never grey or black. Cast and contact shadows fall right and down. Winter, night and every
+  palette shift these colours with the theme, so nothing needs a seasonal copy.
+- **Show thickness where it matters.** Anything with depth shows a second face. Examples: the return wall of a building,
+  the edge of a signboard, the lip of a wheelbarrow tray, the tread of a wheel, the faces of the clock tower, the end
+  grain of a cut post. Values, relative to the front: top +0.14 lit, side 0.34 to 0.4, underside or inside 0.5 (`FACE`).
+- **Intentional edges.** There is one warm ink (`inkCol()`), in three weights. The silhouette is heaviest (`OUT`, 1.5 px).
+  Structure inside a form is lighter (`IN`, 1.05 px). Material marks are lightest and broken (`FINE`, 0.8 px). Never use
+  black, and never a hairline below one device pixel. Small things get lighter ink (see *Small at dock size*), so a
+  row of lanterns reads as light, not as beads.
+- **Grounded.** Everything that touches the ground sits in a contact shadow (`contact()`): a tight dark core where it
+  touches, and a soft pool offset away from the light. Posts, wheels, trunks, plinths and standing stones always get one.
+- **Material in a few marks.** Wood gets grain along its length and end grain on a cut. Iron gets one hard highlight.
+  Stone gets courses and a lit chipped edge. Cloth gets a fold shadow, glass gets one glint, and moss sits at the foot.
+  Marks, not texture: at dock size, three marks read and thirty become noise.
+- **Consistent perspective.** Buildings and props use the same slight high three-quarter view. The return face always
+  sits on the right, so nothing in the row seems to be viewed from a different spot.
+- **Skies with depth.** Clouds are overlapping puffs on one body. Each puff casts a soft shadow onto the ones behind it.
+  The base is flat and shaded, and the colour comes from the sky band (atmospheric haze), with darker cores in storms.
+  The far ridges get facets sized by each summit's relief, a lit lip on the sunny flank, and snow on the high crests.
+
+### The kit (`craft.js`)
+
+| Call | Makes |
+| --- | --- |
+| `contact(g, x, y, rx, ry, a)` | Contact shadow: core plus offset pool, in the palette's shadow hue. |
+| `post(g, x, yb, yt, r, col, px, {cap, lean})` | A turned post with a lit flank, a shaded flank, end grain or a knob, and its contact shadow. |
+| `board(g, pts, th, col, px)` | A flat board (sign, plank) with its thickness face toward the lower right and grain. |
+| `box3(g, x, yb, w, h, d, col, px)` | A box with front, return side and lid (crates, plinths, cases). |
+| `wheel(g, cx, cy, r, col, px)` | A wheel with tread, hub, spokes and ground contact. |
+| `rim(g, cx, cy, rx, ry, th, col, px)` | A rim with an inner wall (trays, wells, basins, bowls). |
+| `mass(g, p, cx, cy, rx, ry, col, px)` | A rounded mass (foliage, hay, pumpkins) lit from the upper left with a reflected-light edge. |
+| `snowCap`, `snowOn` | Pillowed snow with a shaded underside on boards and masses (winter only, from `PAL.snow`). |
+| `conform(canvas, dpr)` | A pixel pass that gives an unrebuilt cached sprite the standard ink contour, lit upper-left edge and shaded lower-right edge. |
+| `inkWrap(ctx, x, y, w, h, draw, weight, key, hz)` | The same edge and form light for things painted every frame (keepsakes, statues, spectacle props). With a `key`, the finished piece is reused for `1/hz` s while only its position changes, so it costs one `drawImage` on most frames. |
+
+### How each family meets it
+
+The audit table is in [INVENTORY.md](INVENTORY.md) §10. Families are met in one of three ways:
+
+1. **Rebuilt on the kit.** The screenshot set and the landmarks around it are rebuilt:
+   - the near-bank signpost, lantern post, wheelbarrow and ferns (`craft-props.js`, `craftFraming`);
+   - every fence style (`craftFence`);
+   - the village props: lamp, sign, crates, barrel, hay, logs, stones, ruin and well (`cfProp`);
+   - the rift's standing stones (`cfRiftFrame`);
+   - the clock tower, the Elder Oak, the library, the observatory, the sky harbour and the spire (`craft-landmarks.js`);
+   - the grand works: lantern runs, garden fronts, kites, lotus, arches, the moon ring and cobbles (`craft-works.js`);
+   - the clouds (`sky.js`, `drawCraftCloud`) and the far ridges (`iw-land.js`, `craftRidges`).
+2. **Conformed.** Cached sprites that already had volume but not the shared edge go through `conform()` when their
+   sprite is built (projects, spire floors, scaffolds, isles, plots, flowers, props, ornaments, provinces, the whale).
+   This costs nothing per frame.
+3. **Wrapped.** Live painters get `inkWrap()`, cached per piece: keepsakes, the tin pup, the statue walk (plinths now
+   have a shaded return), balloons, gliders, the star caravel and parade wagons.
+
+Cottages, houses, the castle, people, mobs and rigged models already met the standard through Inkwell and Living Ink.
+They were checked against it in the Lab's contact sheets and in the full scene, not redrawn.
+
+**Small at dock size.** Detail that helps up close turns to mud at 12 px. Below a size threshold the kit draws less:
+- a lantern under 3.6 px radius is a two-tone bead with a soft edge;
+- a post under 2.5 px wide gets 0.55-alpha ink;
+- finials, arch beams and the moon ring lighten their ink in the vertical dock.
+
+Judge every rebuilt asset beside its neighbours at the normal dock size before looking at it up close.
+
+**Light at night.** The near-bank lantern sits in the cached overlook layer, which the night tint darkens with the rest
+of the scene. `framingGlow()` repaints its glass as a warm pane with a hot core after the tint, and `fgLight` adds the
+pool of light (the foreground is drawn after the main light pass). Anything that emits light must be lit after the
+tint like this, or it reads as grey glass.
+
+### Comparison captures
+
+`node tools/shoot.mjs tools/crafted-captures.json`, run from `core-defender/`, writes matched pairs to
+`docs/art/crafted/`. `*-living.png` is the previous default and `*-crafted.png` is the rebuild. Each pair has the
+same seed, camera, light, season and time, in Classic.
+
+| Capture | Shows |
+| --- | --- |
+| `winter-bottom-*` | The audit scene: the winter bottom dock at native size. |
+| `winter-nearbank-*`, `winter-barrow-*` | The signpost, lantern post, ferns and wheelbarrow (crops ×3). |
+| `winter-town-*`, `winter-east-*` | The town with the clock tower and Elder Oak, and the east side with the library, observatory, statues and rift (crops ×2 and ×1.5). |
+| `night-bottom-*`, `night-nearbank-*`, `night-town-*`, `night-lantern-*` | The same scene at night; the last is the lit lantern post (×4). |
+| `summer-bottom-*` | The same dock in summer. |
+| `left-day-*`, `left-night-*` | The 330×800 vertical dock (top view), day and night. |
+| `concert-bottom-*`, `concert-left-*` | The Starlight Concert in motion, in both docks. |
+| `regatta-bottom-*`, `regatta-zoom-*` | The balloon regatta (spectacle) crossing the bottom dock. |
+| `watercolor-bottom-*` | Watercolor, to check that the wash still works over the new art. |
+
+For a live check, open `lab.html#preset=craft&season=3` ([VISUAL_LAB.md](VISUAL_LAB.md)). It shows Living and Crafted
+side by side in Classic:
+- the bottom dock, day and night;
+- the left dock, day and night;
+- the Starlight Concert, staged in both frames together.
+
+▶ Run all starts them together. With *Version* set to Crafted Ink, the Lab's contact sheets (buildings, props, trees) show the rebuilt pieces at game size.

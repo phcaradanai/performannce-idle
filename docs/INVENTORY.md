@@ -242,7 +242,44 @@ Bible §9). The previous flat painters remain for Inkwell and Original and for t
 | All catalog items | — | `LAB.sweep` in Living Ink, bottom dock (Normal), after the renderer speedup: `416/416`, `0` errors |
 | Renderer cost (`rig.js`) | Exact ellipse and capsule outlines, size-based cylinder detail, tiny parts left unshaded | Mean about 0.19 ms per model at game scale, against 0.02–0.1 ms for the old painters (Model Bible §9) |
 
-## 10. Open issues
+## 10. Crafted Ink pass (2026-12-04)
+
+Crafted Ink (`dir=crafted`) is now the default look. Settings > Drawing offers Crafted Ink, Living Ink, Inkwell and
+Original. The audit started from the winter bottom dock (`season=3`) and covered every family against the standard
+in the Art Bible's *Crafted Ink* section: one light, a second face where there is depth, three ink weights, contact
+shadows and material marks. Three outcomes are recorded:
+- **Rebuilt**: new painter on the `craft.js` kit;
+- **Conformed**: the cached sprite goes through `conform()`;
+- **Wrapped**: a live painter goes through `inkWrap()`.
+
+**Met** means the family already met the standard and was checked, not redrawn.
+
+| Family | Before (Living Ink) | Crafted Ink | Verification |
+| --- | --- | --- | --- |
+| Near-bank framing: signpost, lantern post, wheelbarrow, ferns | Flat boards on sticks, a line lamp post, a flat tray, untouched fronds | **Rebuilt.** Post with end grain and two arrow boards with thickness and nails. Lantern on a stone footing with a scroll bracket, glass that is relit after the night tint (`framingGlow`) and its own light pool (`fgLight`). Tray with lip, inner wall, pumpkin load, legs and a treaded wheel. Ferns with snow. All in contact shadows | `winter-nearbank-*`, `winter-barrow-*`, `night-lantern-*` |
+| Clouds | One flat stamp; dark in winter | **Rebuilt.** Overlapping puffs on one body, each casting a soft shadow on the ones behind it, a flat shaded base and haze from the sky band | Bottom dock in every season and at night |
+| Far ridges | Flat bands with vertical slab cuts | **Rebuilt.** Facets sized by each summit's relief, a lit lip on the sunny flank, snow on high crests in winter | `winter-bottom-*`, `summer-bottom-*` |
+| Fences (all six styles) | Mixed weights, no posts in shadow | **Rebuilt** (`craftFence`): posts with contact, rails with a lit top edge, per-style materials | Bottom and left docks |
+| Clock tower | Flat faces | **Rebuilt** (`cfBellTower`): quoins, a clock bezel, a cornice board, an open belfry and a cone roof; meta kept | `winter-town-*` |
+| Elder Oak | Even blobs, flat trunk | **Rebuilt** (`cfElderOak`): scalloped lobes shadowing the lobes behind, a lived-in trunk with door, window and step, lantern strings | `winter-town-*` |
+| Library, observatory, sky harbour, spire | Flat masonry | **Rebuilt**: stone blocks, arched windows with reveals, return walls; spire floors with a shaded return | `winter-east-*`, buildings contact sheet |
+| Village props: lamp, sign, crates, barrel, hay, logs, stones, ruin, well | Mixed | **Rebuilt** (`cfProp`, default style only) | Props contact sheet; scene |
+| Grand works: lantern runs, garden fronts, kites, lotus, arches, moon ring, cobbles | Mixed | **Rebuilt** (`craft-works.js`), with small-size rules for the vertical dock | `left-day-*`, `left-night-*` |
+| Rift standing stones | Soft lavender pebbles | **Rebuilt** (`cfRiftFrame`): tapered menhirs with a broken lit crown, a shaded return, a carved rune and moss | `winter-east-*` |
+| Keepsakes (19), the tin pup | No shared edge | **Wrapped** (cached per keepsake at 12 Hz; their lights are replayed on cached frames) | `winter-east-*`, lab scene |
+| Statue walk | Flat plinths | **Wrapped**, and the plinth gains a shaded return (cached at 2 Hz) | `winter-east-*` |
+| Spectacle props: balloons, gliders, star caravel, parade wagons | Flat, no ink | **Wrapped** (rebuilt every frame; only a few are on screen at once) | `regatta-*`; parade and visitors in a scratch check |
+| Projects and grand projects (market, fountain, conservatory, amphitheatre, gardens, wards…), scaffolds, plots, flowers, garden ornaments, cosmetic prop variants, isles, provinces, the whale | Volume already, mixed edges | **Conformed** | Buildings and props contact sheets; scene |
+| Cottages, houses, castle, mill, forge, barn, towers | Inkwell already met the standard (the bar) | **Met** | Buildings contact sheet, both views |
+| Villagers, guests, mobs, bosses, companions, animals, rigged cameos and event characters | Inkwell folk and Living Ink models: ink, cel shade, contact | **Met** | Contact sheets; concert in both docks |
+| Trees, groves, pines | Inkwell scallop foliage with ink | **Met** | Trees contact sheet |
+
+| All catalog items | — | — | `LAB.sweep` in Crafted Ink, winter bottom dock (Classic): `416/416`, `0` errors |
+
+**Cost.** Rebuilt and conformed sprites are cached, so they cost nothing per frame once built. A keyed `inkWrap` costs
+about 0.003 ms on a cached frame and 0.07 ms when it rebuilds (measured in the browser).
+
+## 11. Open issues
 
 Observed but not changed:
 
@@ -275,6 +312,12 @@ Observed but not changed:
   turns. Compare them at the *Game angle*.
 - **Brute gradient error.** `art.js:3187` occasionally logs a non-finite `createRadialGradient` for the brute foe.
   It predates Living Ink and is unrelated to it.
+- **Crafted Ink, conformed families.** Projects, ornaments, cosmetic prop variants and provinces get only the
+  shared edge and form light, not a redraw. They read with the rest at dock size, but up close they keep their older
+  drawing. Cosmetic variants of the lamp and well fall back to the classic painter plus `conform()`.
+- **Crafted Ink, the rift's carved runes** are lost at dock size; the menhir shapes carry the read.
+- **Crafted Ink, cobbles in the top view** stay inside the road's polygon. Living Ink's setts spilled past it, so the
+  road reads narrower in a square or vertical window. The layout is the same.
 - **Model-file edits replace the file.** *Save to file* writes the whole model as JSON, so hand comments inside a
   model file are not kept. Only the header line is written back.
 

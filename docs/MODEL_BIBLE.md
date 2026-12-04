@@ -279,3 +279,48 @@ scale (one model per draw, best of five): a mean of about 0.19 ms per model, 0.1
 Cameos are brief crossings, and event characters appear only during their event. Keep a cameo under about 50
 parts. Hide what the camera never sees rather than adding detail there, and measure a new model with the snippet in
 [VISUAL_LAB.md](VISUAL_LAB.md).
+
+## 10. Crafted models (Crafted Ink)
+
+Crafted Ink holds props, buildings and landmarks to the standard in the Art Bible's *Crafted Ink* section. A crafted
+model is a cached `sprite()` painter built from the kit in `public/js/craft.js`. It keeps the classic painter's sprite
+box, anchors and `meta` (light points, the clock face, lantern hooks, the bell), so the scene, hit targets and saved
+layouts do not notice the swap. The classic painter stays in the code, and Living Ink, Inkwell and Original still draw it.
+
+### Building one
+
+1. **Name its parts as solids.** Say what the thing is made of and where it has depth. A wheelbarrow is a tray with a
+   lip, a load, two handles, two legs and a wheel. A signpost is a post and two boards. A clock tower is a stone shaft
+   with quoins, a clock bezel, a cornice board, an open belfry and a cone roof.
+2. **Draw back to front, each solid with two faces.** First the return face: `sideC()`, toward the lower right. Then the
+   front face. Then a lit top or lip, `litC()`, wherever the solid has a top. Use `box3`, `board`, `post`, `wheel`,
+   `rim` and `mass` rather than writing faces by hand; they already agree on light and offsets.
+3. **Ink by tier.** Use `lw(px,'out')` for the outline of each solid, `'in'` for joins inside it, and `'fine'` for
+   material marks (grain, seams, nails). Every width is a multiple of `px`, so the same code works in a sprite or on
+   screen.
+4. **Ground it.** Call `contact()` under every foot, post, wheel and trunk before drawing the solid.
+5. **Say the material** with two or three marks: grain along a board, end grain on a cut, coursed stone, one glint on
+   glass or iron, and moss at the foot of old stone.
+6. **Winter.** Add `snowCap` on boards and ledges and `snowOn` on rounded masses, both guarded by `PAL.snow`. Run
+   `snowOn` right after the mass it sits on, so it never paints over a nearer solid.
+7. **Small sizes.** Below about 3 px, drop the inner detail and lighten the ink (the lantern-bead and post rules in
+   `craft-works.js`). Something that is mostly ink at dock size reads as a dark blot.
+8. **Wire it in** behind `if (CRAFT)` at the top of the classic painter (`projectSprite`, `propSprite`,
+   `elderOakSprite`, `spireSprite`, `riftFrameSprite`), returning a sprite under a new key (`cf…`), so both versions
+   can be cached side by side.
+
+### When not to rebuild
+
+If a family already has volume and only its edge is off, add its sprite key to `CONFORM` in `art.js` instead. The edge
+pass costs nothing per frame. For a live painter, wrap the call in `inkWrap(ctx, box, draw, 1, key, hz)`. Give it a
+`key`, so it is rebuilt at `hz` rather than every frame. Record and replay any `light()` calls it makes, as the
+keepsakes do.
+
+### Checking one
+
+In the Lab, set *Version* to Crafted Ink:
+1. Open the family's contact sheet at game size and at 3×, in both views.
+2. Open `lab.html#preset=craft&season=3` and judge the asset in the full scene beside its neighbours: bottom and left
+   docks, day and night.
+3. Check it once in Watercolor.
+4. Add a matched shot to `tools/crafted-captures.json` if it is a family's benchmark.

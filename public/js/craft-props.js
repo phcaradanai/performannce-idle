@@ -14,6 +14,23 @@ import { box3, rim } from './craft.js';
 
 // where the lantern hangs (screen px), so the renderer can light it at night
 export const framingLights = [];
+// At night the cached overlook is tinted down with the scene, so the lantern's glass is lit again on top: a warm pane
+// with a hot core, drawn after the night tint and before the foreground light pass.
+export function framingGlow(ctx, night) {
+  if (night <= 0.15) return;
+  const k = Math.min(1, (night - 0.15) / 0.5);
+  for (const [x, y, sz, q] of framingLights) {
+    if (!q) continue;
+    ctx.save();
+    ctx.beginPath(); q.forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.closePath();
+    ctx.globalAlpha = 0.85 * k; ctx.fillStyle = PAL.ember; ctx.fill();
+    ctx.clip();
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, sz * 0.14);
+    gr.addColorStop(0, tint(PAL.emberHot, 0.6)); gr.addColorStop(0.5, PAL.emberHot); gr.addColorStop(1, alpha(PAL.emberHot, 0));
+    ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fillRect(x - sz, y - sz, sz * 2, sz * 2);
+    ctx.restore();
+  }
+}
 
 const iron = () => mixHex(PAL.stoneDark, inkCol(), 0.45);
 
@@ -88,7 +105,7 @@ function lanternPost(g, x, y, sz, px) {
   fill(g, plate, ir); stroke(g, plate, lw(px, 'in'));
   glint(g, lx - lw2 * 0.55, ly + sz * 0.16, sz * 0.03, px);
   snowCap(g, lx - lw2 * 1.35, lx + lw2 * 1.35, ly + sz * 0.02, sz * 0.06, px, 8);
-  framingLights.push([lx, ly + lh * 0.6, sz]);
+  framingLights.push([lx, ly + lh * 0.6, sz, [[lx - lw2, ly + sz * 0.08], [lx + lw2, ly + sz * 0.08], [lx + lw2 * 0.82, ly + lh], [lx - lw2 * 0.82, ly + lh]]]);
 }
 
 function barrow(g, x, y, sz, px) {
