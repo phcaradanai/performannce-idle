@@ -235,7 +235,7 @@ export function castleDress(ctx, px, py, k, m, t, night, light) {
   const [c1, c2] = styleOf('dress').map(col), [bx0, bx1, by] = m.battlement;
   const w = mx(5, k * 0.8), h = mx(14, k * 2.8);
   for (const u of [0.18, 0.82]) {
-    const x = px + lerp(bx0, bx1, u) * k, y = py + by * k + 2, sw = Math.sin(t * 1.2 + u * 5) * w * 0.08;
+    const x = px + lerp(bx0, bx1, u) * k, y = py + lerp(by, m.battlement[3] ?? by, u) * k + 2, sw = Math.sin(t * 1.2 + u * 5) * w * 0.08;
     ctx.fillStyle = c1; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w / 2 + sw, y + h); ctx.lineTo(x + sw, y + h - w * 0.45); ctx.lineTo(x - w / 2 + sw, y + h); ctx.fill();
     ctx.strokeStyle = c2; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = c2; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, 2);

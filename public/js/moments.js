@@ -253,7 +253,7 @@ export function drawSkyLife(ctx, t, hy, light) {
     ctx.globalAlpha = fade(w.u, 0.08) * 0.85; A.blit(ctx, s, x, y, clamp(hy / (cam.ks * 7), 0.5, 1.3)); ctx.globalAlpha = 1;
   }
   // balloon (side view: far away, high in the sky)
-  if (M.balloon) drawBalloon(ctx, t, M.balloon, true);
+  if (M.balloon) drawBalloon(ctx, t, M.balloon, !cam.perspective);
 }
 function drawBalloon(ctx, t, b, sky) {
   const x = lerp(-8, 108, b.u);
@@ -306,6 +306,17 @@ function hazedSprite(s, col, amt) {
 }
 export function drawSkyIsles(ctx, t, hy, light, haze) {
   if (cam.view !== 'side' || hy < 28) return;
+  if (cam.perspective) {
+    for (const [v, x, z, y] of [[1, 13, 20, 9.5], [2, 75, 14, 12.0]]) {
+      const [sx, sy] = Pc(x + 0.72 * Math.sin(t * 0.022 + v), z, y + 0.27 * Math.sin(t * 0.36 + v));
+      if (sx < -cam.ks * 4 || sx > cam.W + cam.ks * 4 || sy < 0 || sy > cam.H + cam.ks * 5) continue;
+      const s = A.skyIsleSprite(v), k = 0.63, u = cam.ks * k;
+      ctx.drawImage(hazedSprite(s, haze, 0.22), sx - s.ax * k, sy - s.ay * k, s.w * k, s.h * k);
+      light(sx + s.meta.shard[0] * u, sy + s.meta.shard[1] * u, u * 1.3, PAL.core, 0.4);
+      apiHitBack?.(sx - s.ax * k, sy - s.ay * k, sx + s.ax * k, sy, 'info', 'isle', tr('lbl.isle'));
+    }
+    return;
+  }
   const par = -(cam.x - 46) * cam.k * 0.06;
   const span = Math.max(cam.W, 900);
   for (const [v, fx, fy, sp, sz] of [[1, 0.24, 0.26, 0.011, 0.42], [2, 0.82, 0.32, 0.008, 0.34]]) {

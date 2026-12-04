@@ -4,7 +4,7 @@ import { tele, connectLive, updateTelemetry } from './telemetry.js';
 import { cam, configure, updateCam, panByScreenDelta, zoomAtScreen, setOverview, setCameraPose } from './cam.js';
 import * as W from './world.js';
 import { offerLegacySave, transferInProgress } from './save-transfer.js';
-import { renderFrame, hitTest, hover, invalidateStatic } from './render.js';
+import { renderFrame, hitTest, inspectAt, hover, invalidateStatic } from './render.js';
 import { clearSprites } from './art.js';
 import * as UI from './ui.js';
 import { sfx } from './audio.js';
@@ -27,7 +27,7 @@ import { updateCelebrations, celebrationDebug, concertStageNow, concertFocus } f
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
-import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot, setFocusSpot, releaseFocusForManualPan, adjustFollowZoom } from './focus.js';
+import { activeCustomFocus, bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot, setFocusSpot, releaseFocusForManualPan, adjustFollowZoom } from './focus.js';
 import './focus-places.js';
 import { bindFollowWorld, updateTour, holdTour, followDebug, followCart } from './focus-follow.js';
 import { updateSocial } from './social.js';
@@ -234,7 +234,7 @@ function fitKingdom(force) {
   if (!force && key === splitKey) return;
   splitKey = key;
   const nextView = STAGE.vertical ? 'top' : 'side';
-  configure(nextView, kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right', edge);
+  configure(nextView, kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right', edge, LAB && params.get('camera') === 'baseline');
   if (nextView !== prevCamView || STAGE.dpr !== prevCamDpr) {
     prevCamView = nextView;
     prevCamDpr = STAGE.dpr;
@@ -446,6 +446,11 @@ addEventListener('pointerup', (ev) => {
   if (!d || d.moved || ev.target !== cv || isArranging()) return;
   const [x, y] = localXY(ev);
   holdTour(14);   // tapping anything while the tour runs means: stay a while
+  if (cam.perspective && ev.altKey) {
+    const h = inspectAt(x, y, activeCustomFocus()?.id);
+    if (h) UI.inspectWorld(h);
+    return;
+  }
   UI.clickWorld(ev.clientX, ev.clientY, sceneHit(x, y));
 });
 cv.addEventListener('pointercancel', () => { drag = null; });

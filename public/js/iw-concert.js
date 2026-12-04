@@ -5,6 +5,7 @@
 // gown, a hand to the heart. Folk walk in to watch, cheer on the high notes, and she bows as the evening ends.
 // Every beat is keyed from when the concert began (never stored), so a reload lands in the same moment.
 import { cam, Pc, onScreenX, sceneryScale } from './cam.js';
+import { AX, BX, concertCourt } from './perspective.js';
 import * as A from './art.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU, H as hx } from './util.js';
 import { inkCol } from './inkwell.js';
@@ -21,7 +22,7 @@ export const STAGE_X = 24.5;
 // the old spot beside the road.
 const SIDE_STAGE = WORKSHOP ? { x: 31.2, z: -6.6 } : { x: STAGE_X, z: -5.7 };
 // Workshop Ink parks the stage clear of the forge in both views (the old spot put the wagon over the forge's chimney)
-export const stageX = () => (cam.view === 'top' && !WORKSHOP ? STAGE_X : SIDE_STAGE.x);
+export const stageX = () => cam.perspective ? concertCourt.x : (cam.view === 'top' && !WORKSHOP ? STAGE_X : SIDE_STAGE.x);
 const SC = 1.4;   // the touring troupe is drawn larger than life: the wagon reads as a landmark, Lumen stands over the folk
 const DUR = 220;
 const ROLL = 6.5, UNFOLD = 2.5, CURTAIN = 1.6, STEP = 1.6;
@@ -40,11 +41,14 @@ export function concertState(act, S, roadZ, safeZ) {
   const top = cam.view === 'top';
   // side view: on the open front green before the forge (negative z is toward the viewer), clear of every roof;
   // the vertical dock: beside the road
-  const X = stageX(), cz = top ? safeZ(X, roadZ(X) - 2.4) : SIDE_STAGE.z;
+  const X = stageX(), cz = cam.perspective ? concertCourt.z : top ? safeZ(X, roadZ(X) - 2.4) : SIDE_STAGE.z;
   let x = X, z = cz;
   const u = easeOut(e / ROLL);
   if (top) z = lerp(cz - 5.5, cz, u);   // the vertical dock: it rolls in across the strip
-  else x = lerp(X - 11, X, u);   // across the front green from the west, along its own lane
+  else {
+    x = lerp(X - (cam.perspective ? 6.8 : 11), X, u);
+    if (cam.perspective) z = lerp(cz + 3.2, cz, u);
+  }
   const st = { e, left, x, z, cz, moving: e < ROLL, roll: 0, q: ease((e - T_UNFOLD) / UNFOLD), c: ease((e - T_CURTAIN) / CURTAIN) };
   st.roll = top ? (z - (cz - 5.5)) : (x - (X - 11));
   st.reveal = clamp((e - T_CURTAIN) / (CURTAIN + STEP));
@@ -85,14 +89,22 @@ export function collectConcertIW(api, t, night, act, h) {
   const X = stageX(), p0 = Pc(top ? st.x : X - 11, top ? st.cz - 5.5 : st.cz, 0), p1 = Pc(X, st.cz, 0);
   const dir = p1[0] >= p0[0] ? 1 : -1;
   if (onScreenX(st.x, 7)) add(st.x, st.z, (ctx) => {
-    const p = Pc(st.x, st.z, 0), s = cam.ks * sceneryScale(st.x, st.z) * SC;
+    const p = Pc(st.x, st.z, 0), s = cam.ks * sceneryScale(st.x, st.z) * (cam.perspective ? 1.23 : SC);
     if (isHover?.('concert')) hoverRing?.(ctx, p[0], p[1], s * 2.6, PAL.lavender, t);
-    drawShow(ctx, p[0], p[1], s, dir, st, t, night, light);
-    hit(p[0] - 2.3 * s, p[1] - 4.0 * s, p[0] + 2.3 * s, p[1] + 2, 'celeb', 'concert', tr('celeb.stageTip'));
-  }, 0, h.eventActor(act, 0, st.x, st.z, 7.6, 7.4, 1.4));
+    if (cam.perspective) {
+      const [x, y] = p;
+      ctx.save();
+      ctx.transform(AX, BX, 0, 1, x * (1 - AX), -x * BX);
+      drawShow(ctx, x, y, s, dir, st, t, night, (sx, sy, ...rest) => light(x + (sx - x) * AX, sy + (sx - x) * BX, ...rest));
+      ctx.restore();
+    } else drawShow(ctx, p[0], p[1], s, dir, st, t, night, light);
+    hit(p[0] - 2.3 * s, p[1] - (cam.perspective ? 4.9 : 4.0) * s,
+      p[0] + 2.3 * s, p[1] + (cam.perspective ? s : 2), 'celeb', 'concert', tr('celeb.stageTip'));
+  }, 0, h.eventActor(act, 0, st.x, st.z, 7.6, 7.4, cam.perspective ? 3.4 : 1.4));
   // the audience: walks in during the arrival, then watches, sways, and cheers the high notes
   CROWD.forEach((c, i) => {
-    const dx = top ? c.dz * 0.6 : c.dx * dir, dz = top ? c.dx * 0.35 : c.dz;
+    const dx = top ? c.dz * 0.6 : c.dx * dir * (cam.perspective ? 0.68 : 1);
+    const dz = top ? c.dx * 0.35 : cam.perspective ? Math.min(c.dz, -0.58) - (i % 3) * 0.46 : c.dz;
     const hx2 = X + (top ? c.dz * 0.9 : dx), hz = h.safeZ(X, st.cz + (top ? dx : dz));
     const arrive = clamp((st.e - c.at) / 4.5);
     const fromX = hx2 + (top ? 0 : c.from * dir), fromZ = hz + (top ? c.from * 0.5 : 0);

@@ -9,6 +9,11 @@ coverage matrix when you add a family or inspect something new.
 
 *Last full pass: 2026-12-03.*
 
+**Fullscreen pass, 2026-12-04.** The four home styles, keep, gate, barn, forge, granary and market use projected
+building art. The lower court stages the concert at its playing scale. Market stalls, crops, paths, the concert
+audience, the castle and pond, and the Rift approach were checked in situ. The [Perspective Bible](PERSPECTIVE_BIBLE.md)
+links to the baseline and the individual checks. The side and top contact sheets continue to cover the dock painters.
+
 ## 1. Family specs
 
 Each row is the standard for every item in that family. **Layer** names the zones from *Depth and layers*, and **Size**

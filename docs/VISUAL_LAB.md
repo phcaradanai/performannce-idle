@@ -61,6 +61,15 @@ The Workshop Ink fixes (see the Art Bible's *Workshop Ink*), each live:
 | **Inventory** | The live registry listing, as Markdown, for `docs/INVENTORY.md`. |
 | **Copy link** | The URL hash reproduces the view: `lab.html#preset=palettes&day=0.8&season=3&weather=storm`. `&sheet=mobs&ks=40&view=top` opens a contact sheet; `&bare=1` hides the controls for screenshots; `&gallery=cameos` opens the Gallery and captures that group; `#preset=versions&model=lumen` opens the model workspace on Lumen over one frame per version. |
 
+## Fullscreen perspective checks
+
+Use [Market at playing size](http://localhost:7788/lab.html#preset=perspectiveMarket) for widescreen, square and
+the previous camera. The [concert](http://localhost:7788/lab.html#preset=perspectiveEvent), [Overview and ends](http://localhost:7788/lab.html#preset=perspectiveMap)
+and [local inspection](http://localhost:7788/lab.html#preset=perspectiveInspect) presets reproduce the remaining checks.
+Direct sandbox frames accept `shot=market|castle|rift|overview|hidden` and `camera=baseline`. For `shot=hidden`, use
+`inspect=0` to start with the forge opaque. Alt-click at the worker behind the forge to make the overlapping part
+of the building fade. `LAB.occlusion()` reports the active subject and its covers.
+
 ## Console API (inside any frame)
 
 A frame is `index.html?lab=1&embed=1&edge=showcase|bottom|top|left|right` plus `art`, `pal`, `day`, `season`,

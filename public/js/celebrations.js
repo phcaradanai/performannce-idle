@@ -1,3 +1,4 @@
+import { concertCourt } from './perspective.js';
 import { worldBox } from './focus-occlusion.js';
 // Repeatable, world-visible kingdom celebrations: fireworks, flower festival, night market,
 // royal dance, meadow tourney, starlight concert, harvest fair, and masquerade carnival.
@@ -208,8 +209,10 @@ export function updateCelebrations(dt) {
     noteCd -= dt;
     if (noteCd <= 0) {
       noteCd = rand(0.45, 0.95);
-      const bx = act.id === 'concert' ? (IW ? stageX() : 24.5) : act.id === 'dance' ? 20.5 : 26;
-      airNotes.push({ x: bx + rand(-2.2, 2.2), z: -1.4, y: 1.5, vy: rand(0.9, 1.4), t: 0, life: 2.5, col: pick(FW_COLS) });
+      const concert = act.id === 'concert';
+      const bx = concert ? (IW ? stageX() : 24.5) : act.id === 'dance' ? 20.5 : 26;
+      const z = concert && IW && cam.perspective ? concertCourt.z : -1.4;
+      airNotes.push({ x: bx + rand(-2.2, 2.2), z, y: 1.5, vy: rand(0.9, 1.4), t: 0, life: 2.5, col: pick(FW_COLS) });
     }
   }
   if (act.id === 'flowers' || act.id === 'carnival') {

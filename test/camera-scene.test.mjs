@@ -12,10 +12,14 @@ globalThis.document = globalThis.document || {
 };
 
 const {
-  cam, P, Pc, screenToWorld, configure, setCameraPose,
+  cam, P, Pc, screenToWorld, configure: configureCamera, setCameraPose,
   panByScreenDelta, zoomAtScreen, setOverview, updateCam, setCameraTarget, setCamInsets, WORLD,
 } = await import('../public/js/cam.js');
 const { siteAt, mineRail } = await import('../public/js/world.js');
+// This suite captures the inherited dock and pre-rebuild Lab baseline.
+const configure = (view, w, h, dpr, showcase, mirror, edge) =>
+  configureCamera(view, w, h, dpr, showcase, mirror, edge, true);
+
 
 beforeEach(() => {
   cam.inited = false;

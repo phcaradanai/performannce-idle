@@ -35,7 +35,8 @@ import { WORKSHOP } from './artdir.js';
 import { setMode as setUiMode, MODES as UI_MODES } from './scenic.js';
 import { setLang } from './i18n.js';
 import * as UI from './ui.js';
-import { invalidateStatic } from './render.js';
+import { occlusionSnapshot } from './focus-occlusion.js';
+import { hits, invalidateStatic } from './render.js';
 import { DIR } from './artdir.js';
 import * as LA from './lab-assets.js';
 import { TRACE, traceReset } from './lab-trace.js';
@@ -240,8 +241,10 @@ function mob(kind) {
 // Contact sheet: every item drawn by its production painter, cropped to what it actually paints, laid out in rows on one
 // ground line per row. o.view ('side' | 'top') draws the vertical-dock variants; o.ks = px per world unit (gameplay is 8-16).
 function withView(view, fn) {
-  const v0 = cam.view; if (view && view !== v0) cam.view = view;
-  try { return fn(cam.view === 'top'); } finally { cam.view = v0; }
+  const previous = { view: cam.view, showcase: cam.showcase, perspective: cam.perspective };
+  cam.view = view || cam.view;
+  cam.showcase = cam.perspective = false;
+  try { return fn(cam.view === 'top'); } finally { Object.assign(cam, previous); }
 }
 function paintItem(it, ks, t, top, dpr) {
   // draw onto a roomy scratch canvas, then keep only the painted box
@@ -765,7 +768,14 @@ export function shot(name, arg) {
     focusWorldTarget({ id: 'mine', anchor: () => { const b = W.mineYard().box; return [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 1.2]; }, label: 'mine yard', zoom: near, half: [(y.box.x1 - y.box.x0) / 2 + 0.6, (y.box.z1 - y.box.z0) / 2 + 0.4], rise: 3 });
     return true;
   }
-  if (name === 'event') { at(arg ?? 26); return true; }
+  if (name === 'market' || name === 'hidden') { at(25, -0.9); return true; }
+  if (name === 'event') { at(arg ?? 26, cam.perspective ? -1.5 : undefined); return true; }
+  if (cam.perspective && (name === 'castle' || name === 'rift')) {
+    const west = name === 'castle';
+    setCameraPose({ ...p, x: west ? 5 : W.RIFT_X, z: 0, y: west ? 4 : 2.6 });
+    panByScreenDelta(west ? 1e5 : -1e5, 0);
+    return true;
+  }
   if (name === 'castle') {
     // pan toward the castle end as far as the camera allows, then up or down until castle and pond are both in frame
     at(30, undefined, Math.max(minZoom() * 1.25, p.zoom * 0.85));
@@ -791,6 +801,41 @@ export function playEvent(group, id, age = 16) {
   return r;
 }
 
+function stageMarket(hidden) {
+  hold(true);
+  advance(0.1);  // populate ambient workers before placing them at their normal stations
+  lifeDebug.start('caravan');
+  advance(0.2);
+  if (lifeDebug.M.caravan) Object.assign(lifeDebug.M.caravan, { x: 31.4, state: 'stop', wait: 28 });
+  const market = W.projSpot(W.projDef('market')), forge = W.siteAt('forge'), well = W.siteAt('well');
+  const place = (person, x, z, pose = {}) => {
+    if (person) Object.assign(person, { x, z, tx: x, tz: z, moving: false, emerge: 0, visible: true, action: null, carry: null, ...pose });
+    return person;
+  };
+  const farmers = W.live.villagers.filter(v => v.role === 'farmer');
+  const townsfolk = W.live.villagers.filter(v => v.role === 'townsfolk');
+  const wood = W.live.villagers.filter(v => v.role === 'woodcutter');
+  const smith = W.live.villagers.find(v => v.role === 'smith');
+  place(smith, forge.x + 1.8, forge.z - 0.8, { action: 'hammer', actT: 0.83, facing: -1 });
+  place(farmers[0], 12.8, -3.0, { action: 'hoe', actT: 0.92 });
+  place(farmers[1], 31.3, -4.6, { action: 'hoe', actT: 0.28 });
+  place(farmers[2], market.x - 1.0, market.z - 0.86, { hat: 'straw', carry: 'sack' });
+  place(farmers[3], market.x + 2.0, market.z - 0.96, { carry: 'sack', facing: -1 });
+  place(farmers[4], 20.0, -9.7, { hat: 'straw', carry: 'sack' });
+  place(wood[0], 23.6, -2.0, { carry: 'log' });
+  place(townsfolk[0], market.x + 0.64, market.z - 1.15, { cloth: 'rose' });
+  place(townsfolk[1], well.x + 0.9, well.z - 0.82, { cloth: 'lavender', facing: -1 });
+  place(townsfolk[2], 15.1, -11.4, { cloth: 'teal' });
+  place(townsfolk[3], 12.4, 9.1, { cloth: 'mustard' });
+  W.live.bubbles.length = 0;
+  if (hidden) {
+    const behind = place(townsfolk[4] || wood[1], forge.x + 0.48, forge.z + 1.34,
+      { cloth: 'coral', hat: 'cap', carry: 'log', facing: -1 });
+    return behind?.id;
+  }
+  return null;
+}
+
 export function install(ctx) {
   hook.fitKingdom = ctx.fitKingdom; hook.advance = ctx.advance;
   setInterval(calmTick, 100);
@@ -798,15 +843,32 @@ export function install(ctx) {
   look({ art: p.get('art') || undefined, pal: p.get('pal') || undefined, season: p.get('season') ?? undefined, day: p.get('day') ?? undefined,
     weather: p.get('weather') || undefined, loc: p.get('loc') || undefined, ui: p.get('ui') || undefined, calm: p.get('calm') !== '0' });
   if (p.get('freeze') === '0') LS.day = null;
-  if (p.get('hold') === '1') hold(true);
+  const shotId = p.get('shot');
+  if (p.get('hold') === '1' || shotId === 'market' || shotId === 'hidden') hold(true);
   if (p.get('shot') === 'overview') setOverview(true);
   if (p.get('shot') === 'overlook') setCameraPose({ ...cam, x: 32, y: 2, z: -6.8, zoom: 2.45 });
   // direct views: &vital=gpu:high · &shot=forge|mine|castle · &play=concert (an event at playing size)
   if (p.get('vital')) { const [k, l] = p.get('vital').split(':'); vital(k, l); }
   // (applied again once the frame has its final size)
-  if (['forge', 'mine', 'castle'].includes(p.get('shot'))) for (const ms of [400, 1800]) setTimeout(() => shot(p.get('shot')), ms);
-  if (p.get('play')) { setTimeout(() => playEvent('celebrations', p.get('play')), 600); setTimeout(() => shot('event', W.S.celeb?.active ? celebFocusX() : 26), 1800); }
-  window.LAB = { rig: RIG_API, look, state, hold, advance, run, vital, shot, playEvent, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), assets: ASSETS, W, cam };
+  if (['forge', 'mine', 'castle', 'rift', 'market', 'hidden'].includes(shotId)) {
+    let subject = null;
+    setTimeout(() => {
+      shot(shotId);
+      if (shotId === 'market' || shotId === 'hidden') subject = stageMarket(shotId === 'hidden');
+      document.documentElement.dataset.labShot = shotId;
+      if (subject != null) document.documentElement.dataset.labSubject = 'v' + subject;
+    }, 300);
+    if (shotId === 'hidden' && p.get('inspect') !== '0') setTimeout(() => {
+      const h = hits.find(h => h.inspect?.id === 'v' + subject);
+      if (h) UI.inspectWorld(h);
+    }, 480);
+  }
+  if (p.get('play')) setTimeout(() => {
+    playEvent('celebrations', p.get('play'));
+    if (p.get('hold') === '1') { advance(1.35); hold(true); }
+    document.documentElement.dataset.labShot = p.get('play');
+  }, 620);
+  window.LAB = { rig: RIG_API, look, state, hold, advance, run, vital, shot, playEvent, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), assets: ASSETS, W, cam, occlusion: occlusionSnapshot };
   document.documentElement.dataset.lab = 'ready';
   window.parent?.postMessage?.({ lab: 'ready' }, location.origin);
 }

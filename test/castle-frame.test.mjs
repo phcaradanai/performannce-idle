@@ -1,4 +1,4 @@
-// Showcase and fullscreen can pan far enough toward the castle end to see the whole castle and the duck pond together,
+// The pre-rebuild Showcase comparison can pan far enough toward the castle end to see the whole castle and the duck pond together,
 // from the widest zoom to the closest (cam.js clampPose, LANDMARKS).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ function panToCastleEnd(W, H) {
 for (const [W, H, name] of [[1440, 820, 'Showcase'], [1280, 720, 'Showcase 720p'], [1920, 1080, 'fullscreen 1080p'], [2560, 1440, 'fullscreen 1440p']]) {
   test(`${name}: castle and pond reachable together from just above the widest zoom to the closest`, () => {
     cam.inited = false; cam.userMoved = false; cam.overview = false; cam.followActive = false;
-    C.configure('side', W, H, 1, true, false, 'showcase');
+    C.configure('side', W, H, 1, true, false, 'showcase', true);
     const lo = C.minZoom(), hi = C.maxZoom();
     for (const zoom of [lo * 1.12, (lo + hi) / 2, Math.max(lo * 1.12, 2.4), hi]) {
       C.setCameraPose({ x: 30, z: -1, y: 2.8, zoom, fx: 0.5 });
@@ -53,7 +53,7 @@ for (const [W, H, name] of [[1440, 820, 'Showcase'], [1280, 720, 'Showcase 720p'
 
 test('the widest Showcase frame keeps the world edge on every row (the authored framing)', () => {
   cam.inited = false; cam.userMoved = false; cam.overview = false; cam.followActive = false;
-  C.configure('side', 1440, 820, 1, true, false, 'showcase');
+  C.configure('side', 1440, 820, 1, true, false, 'showcase', true);
   C.setCameraPose({ x: 30, z: -1, y: 2.8, zoom: C.minZoom(), fx: 0.5 });
   for (let i = 0; i < 40; i++) C.panByScreenDelta(600, 0);
   for (const sy of [0, 820]) assert.ok(C.screenToWorld(0, sy)[0] >= C.WORLD.minX - 0.001);

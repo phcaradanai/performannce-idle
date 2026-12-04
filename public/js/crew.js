@@ -90,7 +90,7 @@ function place(v) {
   const a = ARCH[v.job.arch], s = v.slot || 0, S = W.siteAt, rz = (x) => W.roadZ(x);
   const lane = (x, k) => [x, rz(x) + (k % 2 ? 0.95 : -0.95)];
   switch (a.spot) {
-    case 'forge': { const f = S('forge'); return [f.x - 1.1 - s * 0.7, f.z + 0.75]; }
+    case 'forge': { const f = S('forge'); return [f.x - 1.1 - s * 0.7, f.z - 0.88]; }
     case 'elder': { const e = S('elder'); return [e.x - 1.5 - s * 0.9, e.z - 1.1]; }
     case 'well': { const w = S('well'); return [w.x + 1.0 + s * 0.8, w.z + 0.5]; }
     case 'mill': { const m = S('mill'); return [m.x - 2.2 - s * 0.9, m.z - 0.9]; }

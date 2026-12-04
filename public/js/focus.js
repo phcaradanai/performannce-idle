@@ -1,3 +1,4 @@
+import { AX, AZ, BX, BZ } from './perspective.js';
 import { reduceFocusMotion } from './focus-occlusion.js';
 // Extensible Point-Focus & Local Area Inspection System.
 // Provides smooth framed camera focus on notable kingdom areas plus lightweight
@@ -268,8 +269,9 @@ function targetZoomFor(sp) {
   const zv = typeof sp.zoom === 'function' ? sp.zoom() : sp.zoom;
   const base = typeof zv === 'number' ? zv : (zv?.[key] || 2.05);
   const [hx, hz] = sp.half || [3.5, 2.2], rise = sp.rise ?? 2.4, top = cam.view === 'top';
-  const wNeed = (top ? 2 * hz : 2 * hx) * BASE_UNIT;
-  const hNeed = (2 * (top ? hx : hz) * cam.depthF + rise * cam.heightF + (top ? 0 : 0.8)) * BASE_UNIT;
+  const wNeed = (cam.perspective ? 2 * (AX * hx + AZ * hz) : top ? 2 * hz : 2 * hx) * BASE_UNIT;
+  const depth = cam.perspective ? BX * hx - BZ * hz : (top ? hx : hz) * cam.depthF;
+  const hNeed = (2 * depth + rise * cam.heightF + (top ? 0 : 0.8)) * BASE_UNIT;
   const fit = Math.min((cam.W * 0.88) / Math.max(8, wNeed), (Math.max(60, frame().h) * 0.9) / Math.max(8, hNeed));
   return clamp(Math.min(fit, base * 1.25), 1.35, 3.0);
 }
@@ -304,7 +306,9 @@ export function updateFocus(dt) {
 
   if (F.activeId && sp) {
     const a = sp.anchor();
-    if (a) {
+    if (F.custom?.holdFrame) {
+      setCameraTarget(cam.tx, cam.tz, cam.ty, F.lockedZoom, { fx: cam.tfx, immediate: reduced });
+    } else if (a) {
       const zTarget = F.lockedZoom ?? targetZoomFor(sp);
       const yTarget = cam.view === 'top' ? 0 : clamp((a[2] || 0.7) * 0.55, 0.25, 1.8);
       const fv = sp && cam.view !== 'top' ? (typeof sp.frameX === 'function' ? sp.frameX() : sp.frameX) : null;
@@ -687,6 +691,7 @@ function drawFollowRing(ctx, t) {
 export function drawFocusOverlay(ctx, t) {
   if (F.mix <= 0.03) return;
   const eMix = smooth(clamp(F.mix));
+  if (F.custom?.holdFrame) return;
   // Soft storybook vignette border around focused view
   ctx.save();
   const rInner = Math.min(cam.W, cam.H) * 0.34;

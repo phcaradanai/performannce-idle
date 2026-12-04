@@ -1,6 +1,7 @@
 // Painterly procedural art. Static things (buildings, trees, props) are painted
 // once into offscreen canvases per view + zoom and then blitted; living things
 // (people, creatures, effects) are drawn each frame with cheap vector strokes.
+import { paintPerspectiveHouse, paintPerspectiveMarket, paintPerspectiveKeep, paintPerspectiveGate } from './perspective-buildings.js';
 import { MOBS } from './mobs.js';
 import { TRACE } from './lab-trace.js';
 import { cam, sceneryScale } from './cam.js';
@@ -30,11 +31,11 @@ const MAX_SPRITES = 260;
 
 // classic painters that Crafted Ink keeps but conforms (rebuilt ones use their own keys, starting with cf)
 const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornament:|riftframe|province:|whale)/;
-export function sprite(key, wU, hU, painter) {
+export function sprite(key, wU, hU, painter, foot = 0) {
   if (TRACE.on) TRACE.sprites.add(key);
   const dpr = cam.dpr;
   const bakeKs = SPRITE_LODS.find((b) => b >= cam.ks * 0.9) || SPRITE_LODS[SPRITE_LODS.length - 1];
-  const view = VALLEY && cam.showcase ? 'showcase' : cam.view;
+  const view = cam.perspective ? 'perspective' : VALLEY && cam.showcase ? 'showcase' : cam.view;
   const fk = key + '|' + view + '|' + bakeKs + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
   let s = spriteCache.get(fk);
   if (s) {
@@ -44,7 +45,7 @@ export function sprite(key, wU, hU, painter) {
   }
   const pad = 0.7;
   const cw = Math.max(2, Math.ceil((wU + pad * 2) * bakeKs * dpr));
-  const ch = Math.max(2, Math.ceil((hU + pad * 2) * bakeKs * dpr));
+  const ch = Math.max(2, Math.ceil((hU + foot + pad * 2) * bakeKs * dpr));
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const g = c.getContext('2d');
@@ -681,7 +682,24 @@ function homeStory(g, o, meta, hw, px, top) {
 
 // Every plot has its own architecture so the street never repeats itself:
 // timber cottage, tall townhouse, round tower-hut, thatched longhouse.
+function perspectiveBuilding(kind, o = {}) {
+  const bs = equipped('buildingStyle'), rf = equipped('roof'), door = equipped('door'), windows = equipped('window');
+  const wall = cosWallColor(PAL[o.wall || 'plaster'], bs);
+  const roof = cosRoofColor(PAL[o.roof || 'roofRed'], rf);
+  return sprite(`perspective:${kind}:${o.seed}:${o.lvl}:${wall}:${roof}:${door}:${windows}`, 7.2, 5.2,
+    (g, _view, px) => paintPerspectiveHouse(g, px, {
+      kind, wall, roof, seed: o.seed || 0,
+      paintDoor: (w, h) => cosDoor(g, 0, 0, w, h, door, px),
+      paintWindow: (w, h, frame) => cosWindow(g, 0, 0, w, h, frame, windows, px),
+    }), 0.68);
+}
+
+export function perspectiveBarnSprite(lvl) {
+  return perspectiveBuilding('barn', { lvl, wall: 'coral', roof: lvl > 1 ? 'roofBlue' : 'roofMoss' });
+}
+
 export function houseSprite(o) {
+  if (cam.perspective) return perspectiveBuilding(o.style || 'cottage', o);
   if (IW) return iwHouseSprite(o);
   if (o.style === 'tall') return tallHouseSprite(o);
   if (o.style === 'round') return roundHouseSprite(o);
@@ -924,6 +942,8 @@ function thatchHouseSprite(o) {
 
 // ------------------------------------------------------------------ kingdom projects
 export function projectSprite(k, lvl = 1) {
+  if (cam.perspective && k === 'market') return sprite('perspective:market:' + lvl, 7.2, 3.7,
+    (g, _view, px) => paintPerspectiveMarket(g, px, lvl), 0.7);
   if (k === 'spire') return spireSprite(lvl);
   if (CRAFT) { const cf = k === 'bell' ? cfBellTower(lvl) : k === 'library' ? cfLibrary(lvl) : k === 'observatory' ? cfObservatory(lvl) : k === 'skyharbor' ? cfSkyHarbor(lvl) : null; if (cf) return cf; }
   const top = cam.view === 'top', f = top ? 0.65 : 1, t2 = lvl >= 2, t3 = lvl >= 3;
@@ -1321,6 +1341,8 @@ export function skyIsleSprite(v) {
 }
 
 export function castleSprite(lvl) {
+  if (cam.perspective) return sprite('perspective:keep:' + lvl, 12.5, 13,
+    (g, _view, px) => paintPerspectiveKeep(g, px, lvl), 2.0);
   if (IW) return iwCastle(lvl);
   const top = cam.view === 'top';
   const w = top ? 9.2 : 8.6, wallH = top ? 2.4 : 4.2, keepH = top ? 3.6 : 6.2;
@@ -1493,6 +1515,7 @@ export function windmillSprite() {
 }
 
 export function granarySprite() {
+  if (cam.perspective) return perspectiveBuilding('granary', { wall: 'wood', roof: 'roofMoss' });
   if (IW) return iwGranary();
   const top = cam.view === 'top';
   const wallH = top ? 1.3 : 2.2, roofH = top ? 2.2 : 1.5, w = 3.6;
@@ -1548,6 +1571,7 @@ export function granarySprite() {
 }
 
 export function forgeSprite() {
+  if (cam.perspective) return perspectiveBuilding('forge', { wall: 'stone2', roof: 'roofPlum' });
   if (IW) return iwForge();
   const top = cam.view === 'top';
   const wallH = top ? 1.1 : 1.7, roofH = top ? 1.9 : 1.1, w = 3.0;
@@ -1630,7 +1654,12 @@ export function mineSprite() {
   });
 }
 
-export function gateSprite(lvl, shore = false) {
+export function gateSprite(lvl, shore = false, hp = 1) {
+  if (cam.perspective) {
+    const damage = Math.round((1 - clamp(hp)) * 4) / 4, open = hp <= 0;
+    return sprite(`perspective:gate:${lvl}:${damage}:${open}`, 6.4, 5.8,
+      (g, _view, px) => paintPerspectiveGate(g, px, lvl, damage, open), 1.35);
+  }
   if (IW && cam.view !== 'top') return iwGate(lvl);
   const top = cam.view === 'top';
   const stone = lvl >= 2;

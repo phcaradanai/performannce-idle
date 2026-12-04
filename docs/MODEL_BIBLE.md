@@ -2,11 +2,11 @@
 
 How every model in the game is built: characters, foes, guardians, animals, pets, visitors, vehicles, buildings, props and
 plants. [ART_BIBLE.md](ART_BIBLE.md) sets the world's look (palette, light, depth, scale, placement); this page sets the
-craft of a single model. [INVENTORY.md](INVENTORY.md) records which models have been checked against it.
+craft of a single model. [PERSPECTIVE_BIBLE.md](PERSPECTIVE_BIBLE.md) gives the fullscreen camera and placement rules.
+[INVENTORY.md](INVENTORY.md) records which models have been checked against it.
 
 Check every model in the [Visual Lab](VISUAL_LAB.md) under *Contact sheets*. Use **View** to see Side and Top, and
-**Game size** to see it at the pixels per unit players actually get. The strip and showcase run at about 12 px per unit,
-the 330 px vertical dock at about 8.4, and focus close-ups go higher.
+**Game size** to see it at the pixels per unit players actually get. The strip and vertical dock have their own scale. Fullscreen at a 1440×900 window starts at about 31 px per unit.
 
 ## 1. The recipe
 
@@ -125,8 +125,8 @@ painters exported from the same file. Judge them on the `critters` sheet at `ks`
 
 | View | Where | What changes |
 | --- | --- | --- |
-| **Side** | Horizontal docks (top, bottom, showcase); the expedition pane; Lab sheets by default | The designed pose: a three-quarter elevation, camera a little above eye level, facing ±x |
-| **Showcase** | Fullscreen | An oblique ground projection with more space between rows. Valley Ink houses and the Barn show deeper roof faces. Models and their hit regions share the same world anchor. |
+| **Side** | Horizontal docks (top and bottom); the expedition pane; Lab sheets by default | The designed pose: a three-quarter elevation, camera a little above eye level, facing ±x |
+| **Showcase** | Fullscreen | 30° yaw, 54° elevation. Project the footprint, roof, door, shadow and hit region from the same world anchor. Preserve upright silhouettes at playing size. |
 | **Top** | Vertical docks (left, right) | The camera is high. Show *more top and less side*: shorter walls and taller roofs on buildings, shorter trunks on trees. Animals and the cat get shorter legs (×0.55), a deeper back (×1.22) and a rounder contact shadow. |
 | Screen | Glass moments, the HUD | Drawn on the glass, not in the world |
 

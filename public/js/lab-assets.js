@@ -400,10 +400,10 @@ let SCR = null;
 const scratch = (w, h) => { if (!SCR) SCR = document.createElement('canvas'); if (SCR.width < w || SCR.height < h) { SCR.width = Math.max(SCR.width, w); SCR.height = Math.max(SCR.height, h); } return SCR; };
 const themeKey = () => PAL.grass + PAL.roofRed;
 function withView(top, fn) {
-  const { view, showcase } = cam;
+  const { view, showcase, perspective } = cam;
   cam.view = top ? 'top' : 'side';
-  cam.showcase = false;
-  try { return fn(); } finally { cam.view = view; cam.showcase = showcase; }
+  cam.showcase = cam.perspective = false;
+  try { return fn(); } finally { Object.assign(cam, { view, showcase, perspective }); }
 }
 
 // ------------------------------------------------------------------ reveal it in the playable scene

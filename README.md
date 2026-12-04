@@ -18,7 +18,7 @@ only while foes are on the road. The HUD fades away while you work.
 
 Press **V** or use the fullscreen button to explore the kingdom at a higher
 three-quarter angle. Drag the canvas to pan, scroll to zoom and press **0**
-for the kingdom overview. **H** cycles the display modes. In fullscreen
+for the kingdom overview. Alt-click an overlapping subject to inspect it. **H** cycles the display modes. In fullscreen
 Scenic, move the pointer to the top edge to bring the controls back. Press
 **V** again to return to the dock. The Barn opens its farm page when clicked,
 and clicking an Igloo in Frostmere brings it into close view.

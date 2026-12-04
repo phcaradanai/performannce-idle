@@ -558,7 +558,7 @@ function drawPirateVesselSide(ctx, x, y, s, dir, sh, t, night) {
 
 export function drawSkyEventTopSea(ctx, t, Pfn) {
   const fl = E.pirates.fleet;
-  if (!fl || location() !== 'coast' || cam.view !== 'top') return;
+  if (!fl || location() !== 'coast' || (cam.view !== 'top' && !cam.perspective)) return;
   const env = Math.min(1, fl.u * 7, (1 - fl.u) * 7);
   const s = cam.ks * 0.9;
   ctx.save();

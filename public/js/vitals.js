@@ -76,7 +76,7 @@ const tag = (hit, k, x0, y0, x1, y1) => hit && hit(x0, y0, x1, y1, 'vital', k, v
 
 // ------------------------------------------------------------------ GPU: the forge
 function forge(add, light, hit, t, dt) {
-  if (WORKSHOP) return forgeSmoke(add, hit);
+  if (cam.perspective || WORKSHOP) return forgeSmoke(add, hit);
   const f = siteAt('forge'), g = smooth(clamp(V.gpu)), tier = V.tier.gpu, s0 = A.forgeSprite();
   const cx = f.x + s0.meta.chimney[0], cy = -s0.meta.chimney[1];
   const rate = tier === 0 ? 0 : tier === 1 ? 10 + g * 30 : 60 + g * 80;
@@ -86,7 +86,7 @@ function forge(add, light, hit, t, dt) {
   for (const p of V.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 4.5 * dt; }
   if (!onScreenX(f.x, 6)) return;
   add(f.x, f.z, (ctx) => {
-    const k = cam.ks, top = cam.view === 'top', base = P(cx, f.z, cy), bx = base[0], by = base[1];
+    const k = cam.ks, top = cam.view === 'top', [bx, by] = P(cx, f.z, cy);
     const H = tier === 0 ? 0 : (tier === 1 ? 1.1 + g * 2 : 2.6 + g * 3.4) * k * (top ? 0.6 : 1);
     if (tier === 0) {
       // quiet: a lazy soft smoke puff and a dull ember in the door
@@ -154,7 +154,9 @@ function forgeSmoke(add, hit) {
   while (sm.length && sm[0].t >= sm[0].life) sm.shift();
   if (!onScreenX(f.x, 6)) return;
   add(f.x, f.z, (ctx) => {
-    const k = cam.ks, top = cam.view === 'top', base = P(cx, f.z, cy), bx = base[0], by = base[1];
+    const k = cam.ks, top = cam.view === 'top';
+    const [px, py] = s0.meta.projected ? Pc(f.x, f.z) : Pc(cx, f.z, cy);
+    const [bx, by] = s0.meta.projected ? [px + s0.meta.chimney[0] * k, py + s0.meta.chimney[1] * k] : [px, py];
     // a billow is drawn like the rest of the town: a lit body, its own shade on the underside away from the sun, and a
     // faint palette-charcoal rim, so even a single wisp reads against the light roofs and the road behind the forge
     const lit = mixHex(PAL.stone2, PAL.cream, 0.62), shadeC = mixHex(mixHex(PAL.stone2, PAL.lavender, 0.45), PAL.ink, 0.12);

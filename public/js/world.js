@@ -884,12 +884,12 @@ function minerAI(v, dt) {
 }
 function smithAI(v, dt) {
   const f = siteAt('forge');
-  if (v.state === 'idle') { v.state = 'go'; pathTo(v, f.x + 1.6, f.z + 0.4); }
+  if (v.state === 'idle') { v.state = 'go'; pathTo(v, f.x + 1.8, f.z - 0.75); }
   else if (v.state === 'go') { if (followPath(v, dt)) { v.state = 'work'; v.action = 'hammer'; v.facing = -1; } }
   else if (v.state === 'work') {
     // GPU drives the forge: faster hammering + sparks (cosmetic)
     v.actT += dt * tele.s.gpu * 1.5;
-    if (Math.sin(v.actT * 9) > 0.97) { burst(f.x + 1.05, f.z + 0.3, 0.7, 2 + Math.round(tele.s.gpu * 5), 'spark', PAL.emberHot); }
+    if (Math.sin(v.actT * 9) > 0.97) { burst(f.x + 1.15, f.z - 0.56, 0.6, 2 + Math.round(tele.s.gpu * 5), 'spark', PAL.emberHot); }
     if (Math.random() < dt * 0.02) { v.state = 'idle'; v.action = null; }
   }
 }
@@ -906,8 +906,9 @@ function lampAI(v, dt, night) {
   folkAI(v, dt, night);
 }
 const SPOTS = () => {
-  const gr = siteAt('granary'), wl = siteAt('well');
-  return [
+  const gr = siteAt('granary'), wl = siteAt('well'), market = projSpot(projDef('market'));
+  const stalls = projLvl('market') > 0 ? [[market.x - 1.35, market.z - 0.89], [market.x + 1.35, market.z - 0.92]] : [];
+  return [ ...stalls,
     [wl.x + 0.9, wl.z + 0.2], [wl.x - 1.0, wl.z - 0.1], [22.5, -0.9], [14, -1.0], [29, 1.2],
     [CORE_X + 6, -1.2], [gr.x - 1.5, gr.z - 1.2], [37, -1.1], [43.5, -1.5],
   ];

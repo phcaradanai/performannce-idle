@@ -3,6 +3,7 @@ import { addText } from './i18n.js';
 
 addText({
   'hud.focus': 'Inspect area (F)',
+  'hud.angledInspect': 'Focus (F) · Alt-click scenery to inspect subjects behind it',
   'hud.overview': 'Kingdom overview (0)',
   'hud.fullscreen': 'Fullscreen view (V)',
   'hud.returnDock': 'Return to dock (V)',
@@ -34,6 +35,7 @@ addText({
   'tip.ecoCritter': 'Click to interact',
 }, {
   'hud.focus': 'ส่องดูพื้นที่ใกล้ ๆ (F)',
+  'hud.angledInspect': 'ซูมดูใกล้ (F) · กด Alt ค้างแล้วคลิกเพื่อดูสิ่งที่อยู่หลังฉาก',
   'hud.overview': 'ภาพรวมทั้งอาณาจักร (0)',
   'hud.fullscreen': 'มุมมองเต็มจอ (V)',
   'hud.returnDock': 'กลับสู่แถบขอบจอ (V)',

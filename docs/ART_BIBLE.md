@@ -125,55 +125,15 @@ clipping, and text sits on opaque cream for readability over any scene.
 
 ### The Showcase composition
 
-Fullscreen Scenic opens at a higher three-quarter view. The ground has more
-visible depth and the rows drift gently right as they recede. Cottages use
-shorter front walls and deeper roof returns in this view. The game projects
-the road, ground art, props and hit targets together. Use the same location
-anchors in every view.
+Fullscreen opens at a high three-quarter angle. The market, forge, farm and back lanes share a diagonal street and
+their own courtyards. The roofs, ground contacts, roads and click targets project from one world. Follow the
+[Perspective Bible](PERSPECTIVE_BIBLE.md) for the camera, scale, framing and placement rules.
 
-At the widest setting, fit a deliberate vertical composition between the upper sky, the town and the near slope.
-The projected height budget is 36 world units, from −14 at the near lip to +22 at the far edge. The zoom floor is
-the larger of the scale needed for that height and the scale needed to keep the sheared ground footprint
-inside x = −4 to 103. Use the drawable canvas for both. A portrait window sees one section at a time. Leave room
-to pan to the castle and Rift and keep the chosen view steady through valid resizes and dock changes.
-
-The castle and pond mark the west entrance, the well and Barn open up the
-farm and market, and the mine court pulls the eye toward the gate. The ridge
-steps connect the near trail to the town and to the Rift approach. Keep
-these junctions open. Use a few flat paving stones and let lantern pools,
-the forge and the mill sails lead the eye. The far trees and cloud bellies
-can stay quiet so a person moving through the town remains easy to spot.
-
-Judge the scene in Classic before looking at the wash. At game size a
-silhouette should read first, a joint or seam next, and a scratch or shingle
-last. Timber has a visible lip and intermittent grain. Snow carries cool
-blue into its underside and takes lighter, bowed joints. Stone has broken
-courses and a shaded return. Cloth needs broad folds and a clear gesture.
-Clouds keep the edge soft and build volume through overlapping lobes.
-Classic is the art mode. Valley Ink and Crafted Ink are drawing versions
-that can both use it.
-
-During the Starlight Concert, the colored end panel gives the wagon a
-return face. Keep the brightest shapes away from Lumen's face and hands.
-The camera can follow the approach and push in once the curtain opens. Use
-the approach, reveal, high note and bow to check that the gesture survives
-the scene grade.
-
-Use the Lab's **Overlook vs Valley** presets to compare the widest view and a close-up at the same hour, camera and
-event time. Bit Egg's reference shows how
-several readable activity pockets can share one scene, with clear paths and
-enough space around the action. [Official Steam screenshots](https://store.steampowered.com/app/2101390/Lost_and_Found_Co/) · [Launch trailer](https://www.youtube.com/watch?v=I6fk7ZJqnp4)
-
-[Classic showcase](art/valley/vale-day.jpg) · [Matched Barn](art/valley/barn-matched.jpg) ·
-[Matched Igloo](art/valley/igloo-matched.jpg) · [Matched concert high note](art/valley/concert-matched.jpg)
-
-The camera bounds are measured by projecting the viewport corners back
-onto the ground. While the road fits across the frame, its visible extent
-stays between x = −4 and x = 103. At an overview scale with spare room,
-the frame divides that room between the two ends. The depth limits allow
-room for sky, overlook and shoreline. Dragging, wheel zoom, follow and
-easing all use the bounds. A resize holds the chosen zoom and look-at
-where the new footprint permits it.
+Judge the scene in Classic. Read the silhouette first, the roof and front wall next, and the texture after that.
+The west approach frames the castle with its duck pond. The lower court leaves room to watch the Starlight Concert.
+The [market comparison](http://localhost:7788/lab.html#preset=perspectiveMarket) pairs the playable camera with the
+earlier Showcase under matching light and activity. Earlier studies remain available. [Valley Showcase](art/valley/vale-day.jpg) ·
+[Barn](art/valley/barn-matched.jpg) · [Igloo](art/valley/igloo-matched.jpg) · [Concert](art/valley/concert-matched.jpg)
 
 Read the world as five zones, far to near, and keep each in its place:
 

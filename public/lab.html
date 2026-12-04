@@ -257,6 +257,20 @@ const PRESETS = {
     [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', vital: 'gpu:high', shot: 'forge', day: '0.55' }])],
   mineDisk: ['Mine yard · storage low, medium, high', ['low', 'medium', 'high'].map((l) =>
     ['storage ' + l, 'showcase', 760, 428, { dir: 'workshop', art: 'classic', vital: 'disk:' + l, shot: 'mine', day: '0.5' }])],
+  perspectiveMarket: ['Market at playing size', [
+    ['New camera · 1440×900', 'showcase', 1440, 900, { art: 'classic', day: '0.49', shot: 'market' }],
+    ['New camera · square', 'showcase', 900, 900, { art: 'classic', day: '0.49', shot: 'market' }],
+    ['Previous camera · 1440×900', 'showcase', 1440, 900, { art: 'classic', day: '0.49', shot: 'market', camera: 'baseline' }]]],
+  perspectiveEvent: ['Starlight Concert at playing size', [
+    ['Concert · 1440×900', 'showcase', 1440, 900, { art: 'classic', day: '0.76', play: 'concert', hold: '1' }],
+    ['Concert · square', 'showcase', 900, 900, { art: 'classic', day: '0.76', play: 'concert', hold: '1' }]]],
+  perspectiveMap: ['Overview and both ends', [
+    ['Whole kingdom · square', 'showcase', 900, 900, { art: 'classic', shot: 'overview' }],
+    ['Castle and duck pond · square', 'showcase', 900, 900, { art: 'classic', shot: 'castle' }],
+    ['Rift approach · square', 'showcase', 900, 900, { art: 'classic', shot: 'rift' }]]],
+  perspectiveInspect: ['Local inspection in the market', [
+    ['Worker behind the forge', 'showcase', 900, 900, { art: 'classic', day: '0.49', shot: 'hidden', inspect: '0' }],
+    ['Worker revealed', 'showcase', 900, 900, { art: 'classic', day: '0.49', shot: 'hidden' }]]],
   castleEnd:['Castle and pond · panned to the castle end', [['Showcase 1440×820', 'showcase', 1440, 820, { art: 'classic', shot: 'castle' }],
     ['fullscreen 1920×1080', 'showcase', 1920, 1080, { art: 'classic', shot: 'castle' }], ['Showcase 1280×720', 'showcase', 1280, 720, { art: 'classic', shot: 'castle' }]]],
   forgeEvents: ['Events at the forge · playing size', ['concert', 'carnival', 'nightMarket', 'dance', 'fireworks', 'fair'].map((ev) =>
@@ -292,6 +306,8 @@ function build() {
     const o = { ...s, ...over };
     const q = new URLSearchParams({ lab: '1', embed: '1', edge, hold: o.hold || '0', dir: o.dir, art: o.art, pal: o.pal, day: o.day, season: o.season, weather: o.weather, loc: o.loc, ui: o.ui, fixture: o.fixture, calm: o.calm, qa: 'lang:' + o.lang });
     if (o.shot) q.set('shot', o.shot);
+    if (o.camera) q.set('camera', o.camera);
+    if (o.inspect) q.set('inspect', o.inspect);
     if (o.vital) q.set('vital', o.vital);
     if (o.play) q.set('play', o.play);
     const fig = document.createElement('figure'), cap = document.createElement('figcaption'), clip = document.createElement('div'), fr = document.createElement('iframe');
@@ -584,9 +600,14 @@ $('inModel').onclick = () => { MD.openModel(IN.entry.model); };
 $('inSave').onclick = () => { for (const f of frames) for (const c of [f.inViews?.still, f.inViews?.scene].filter(Boolean)) { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = IN.id.replace(/[:#]/g, '-') + '-' + f.name.replace(/\W+/g, '-') + (c === f.inViews.still ? '' : '-scene') + '.png'; a.click(); } };
 $('inLink').onclick = () => { navigator.clipboard?.writeText(location.href); log('link copied: ' + location.href); };
 $('inClose').onclick = () => { $('insp').hidden = true; cancelAnimationFrame(IN.raf); IN.id = null; delHash('asset'); delHash('variant'); for (const b of document.querySelectorAll('.assets button.on')) b.classList.remove('on'); };
-// a pasted or edited link (#asset=barn&variant=3) opens that asset without a reload
+// A direct Lab link can change the scene preset or the inspected asset.
 addEventListener('hashchange', () => {
   const h = new URLSearchParams(location.hash.slice(1)), id = h.get('asset');
+  const preset = h.get('preset');
+  if (Object.hasOwn(PRESETS, preset) && preset !== $('preset').value) {
+    $('preset').value = preset;
+    build();
+  }
   if (id && (id !== IN.id || (h.get('variant') && h.get('variant') !== IN.variant))) openAsset(id, h.get('variant'));
 });
 const tabs = { tabScene: 'scene', tabModel: 'model', tabSheet: 'sheet', tabGal: 'gal', tabInv: 'inv' };

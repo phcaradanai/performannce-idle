@@ -1,7 +1,9 @@
 // Scene renderer: sky + painted ground, depth-sorted diorama, a darkening layer
 // for day/night, additive lights, weather, then readable overlays on top.
+import { buildPerspectiveLand, paintPerspectiveLand, collectPerspectiveLand, invalidatePerspectiveLand } from './perspective-land.js';
+import { AX, AZ, BX, BZ, groundToView } from './perspective.js';
 import { cam, P, Pc, depthKey, onScreenX, horizonY, sceneryScale, screenToWorld, topShoreZ, inView, DEPTH_SIDE, DEPTH_TOP, overlookRidgeZ, OVERLOOK_CONNECTIONS, setLandmarkExtent } from './cam.js';
-export function invalidateStatic() { worldGroundKey = ''; worldOverlookKey = ''; }
+export function invalidateStatic() { worldGroundKey = ''; worldOverlookKey = ''; invalidatePerspectiveLand(); }
 import { S, live, season, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ, mineHome, mineYard } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
@@ -1106,7 +1108,29 @@ let items = [];
 let foreground = [];
 function add(x, z, fn, bias = 0, occlusion = null) {
   if (TRACE.on && occlusion) { const k = occlusion.key; TRACE.items.add(typeof k === 'string' ? k : (occlusion.id || k?.kind || 'object')); }
+  if (cam.perspective && occlusion) {
+    const paint = fn;
+    const id = occlusion.id || inspectionId(occlusion.key);
+    const figure = occlusion.figure;
+    occlusion = { ...occlusion, id };
+    fn = (ctx) => {
+      const first = hits.length;
+      paint(ctx);
+      for (let i = first; i < hits.length; i++) {
+        const h = hits[i];
+        h.inspect = { id, x, z, figure };
+      }
+    };
+  }
   items.push({ k: depthKey(x, z) + bias, fn, occlusion });
+}
+
+const inspectionIds = new WeakMap();
+let nextInspectionId = 1;
+function inspectionId(key) {
+  if (!key || typeof key !== 'object') return 'scenery:' + key;
+  if (!inspectionIds.has(key)) inspectionIds.set(key, 'scenery:' + nextInspectionId++);
+  return inspectionIds.get(key);
 }
 function solid(key, x, z, half, rise, cover = 'local', id = null, drop = 1) {
   return { key, id, cover, bounds: () => worldBox(x, z, half, rise, drop) };
@@ -1116,7 +1140,27 @@ function treeLimits(o) {
 }
 function hit(x0, y0, x1, y1, kind, ref, label) { if (TRACE.on) TRACE.hits.add(typeof ref === 'string' ? kind + ':' + ref : kind); hits.push({ x0, y0, x1, y1, kind, ref, label }); }
 
-function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
+function spriteHit(s, sx, sy, kind, ref, label, scale = 1) {
+  const left = sx - s.ax * scale, top = sy - s.ay * scale;
+  const right = left + s.w * scale;
+  hit(left, top, right, cam.perspective ? top + s.h * scale : sy, kind, ref, label);
+  if (cam.perspective) hits.at(-1).sprite = s;
+}
+
+const hitMasks = new WeakMap();
+function onSprite(h, x, y) {
+  let mask = hitMasks.get(h.sprite);
+  if (!mask) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 80;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(h.sprite.c, 0, 0, 80, 80);
+    mask = g.getImageData(0, 0, 80, 80).data;
+    hitMasks.set(h.sprite, mask);
+  }
+  const ix = Math.floor((x - h.x0) / (h.x1 - h.x0) * 80), iy = Math.floor((y - h.y0) / (h.y1 - h.y0) * 80);
+  return ix >= 0 && ix < 80 && iy >= 0 && iy < 80 && mask[(iy * 80 + ix) * 4 + 3] >= 107;
+}
 // Directional palette-tinted cast shadow on the ground plane, driven by the warm upper-left sun.
 // Lengthens gently at golden hour, softens under cloud and night, and stays crisp without harsh black.
 function castShadow(ctx, sx, sy, wU, hU, sc = 1, night = 0) {
@@ -1126,8 +1170,8 @@ function castShadow(ctx, sx, sy, wU, hU, sc = 1, night = 0) {
   const top = cam.view === 'top';
   const golden = Math.max(0, 1 - Math.abs(S.day - 0.78) / 0.1) + Math.max(0, 1 - Math.abs(S.day - 0.26) / 0.09);
   const reach = hU * k * (top ? 0.44 : 0.42) * (1 + golden * 0.36);
-  const dx = reach * (top ? 0.92 : 1.0);
-  const dy = reach * (top ? 0.48 : clamp(cam.depthF * 1.15, 0.22, 0.42));
+  const [dx, dy] = cam.perspective ? groundToView(reach * 0.98, -reach * 0.48)
+    : [reach * (top ? 0.92 : 1.0), reach * (top ? 0.48 : clamp(cam.depthF * 1.15, 0.22, 0.42))];
   const halfW = wU * k * 0.46;
   const baseD = wU * k * (top ? 0.22 : 0.14);
   const gr = ctx.createLinearGradient(sx, sy, sx + dx + halfW * 0.45, sy + dy);
@@ -1456,6 +1500,7 @@ function collect(t) {
   fgLights.length = 0;
   const night = 1 - daylight();
   const top = cam.view === 'top';
+  if (cam.perspective) collectPerspectiveLand({ add, solid, light }, Rf.location(), night);
   projectItems(t, night);
   // Crafted Ink: the near bank's lantern burns from dusk to dawn
   if (CRAFT && night > 0.15) for (const L of framingLights) {
@@ -1475,22 +1520,24 @@ function collect(t) {
   collectAdventure({ add, hit }, t);
   collectCommissions({ add }, t, night);
   collectCelebrations({ add, light, hit, isHover, hoverRing }, t, night);
-  collectPasture({ add, light, hit, isHover, hoverRing }, t, night);
+  collectPasture({ add, light, hit, spriteHit, isHover, hoverRing }, t, night);
   collectLayoutProps({ add, light, hit }, t, night);
   // clickable castle pond area for point-focus inspection
   if (onScreenX(POND.x, 4)) {
     const pq = Pc(POND.x, POND.z, 0);
     const prx = Math.max(18, (top ? POND.rz * cam.kz : POND.rx * cam.k) * 0.98);
     const pry = Math.max(16, (top ? POND.rx * cam.k : POND.rz * cam.k * cam.depthF) * 1.35);
-    hit(pq[0] - prx, pq[1] - pry, pq[0] + prx, pq[1] + pry, 'spot', 'pond', tr('focus.pond'));
+    const box = cam.perspective ? boundsOf(pondPts(POND.rx + 0.35, POND.rz + 0.24).map(([x, z]) => Pc(x, z))) : [pq[0] - prx, pq[1] - pry, pq[0] + prx, pq[1] + pry];
+    hit(...box, 'spot', 'pond', tr('focus.pond'));
   }
   // decor (world-culled via inView; foreground overhang trees render after main diorama)
   for (const o of decor) {
     if (o.hide) continue;
+    if (cam.perspective && o.kind === 'tree' && !o.grove && o.x > 10 && o.x < 43 && o.z > 5.5 && o.seed % 3 !== 0) continue;
     const at = o.kind === 'prop' ? (o.p === 'stones' ? siteAt('stonepile') : o.p === 'well' ? siteAt('well') : o) : o;
     if (!inView(at.x, at.z, 6, 5)) continue;
     if (o.kind === 'tree') {
-      if (!top && !o.grove && o.z <= -6) {
+      if (!top && !cam.perspective && !o.grove && o.z <= -6) {
         const [half, rise] = treeLimits(o);
         foreground.push({ k: depthKey(o.x, o.z), fn: (ctx) => drawDecorStatic(ctx, o),
           occlusion: solid(o, o.x, o.z, half, rise, 'local') });
@@ -1539,16 +1586,16 @@ function collect(t) {
     A.blit(ctx, s, p[0], p[1], scale);
     spriteHit(s, p[0], p[1], 'castle', 'castle', tr('lbl.castle'), scale);
     // the camera's castle-end limit is held to the castle as drawn (cam.js LANDMARKS), not to a guess
-    if (!top) { const kk = cam.ks; setLandmarkExtent('castle', { x0: CORE_X - (s.ax * scale) / kk, x1: CORE_X + ((s.w - s.ax) * scale) / kk, z: cz, top: (s.ay * scale) / (kk * cam.heightF) }); }
+    if (!top && !cam.perspective) { const kk = cam.ks; setLandmarkExtent('castle', { x0: CORE_X - (s.ax * scale) / kk, x1: CORE_X + ((s.w - s.ax) * scale) / kk, z: cz, top: (s.ay * scale) / (kk * cam.heightF) }); }
     if (isHover('castle')) hoverRing(ctx, p[0], p[1], k * 2.8, PAL.cream, t);
     const m = s.meta;
     // per-core braziers along the battlement: flame height = that core's load
     const cores = tele.cores.length ? tele.cores : [tele.s.cpu];
     const n = Math.min(16, cores.length);
-    const [bx0, bx1, by] = m.battlement;
+    const [bx0, bx1, by, by1 = by] = m.battlement;
     for (let i = 0; i < n; i++) {
       const u = n === 1 ? 0.5 : i / (n - 1);
-      const x = p[0] + (bx0 + (bx1 - bx0) * u) * k, y = p[1] + by * k;
+      const x = p[0] + (bx0 + (bx1 - bx0) * u) * k, y = p[1] + lerp(by, by1, u) * k;
       const ld = clamp(cores[i] || 0);
       const fh = k * (0.15 + ld * 0.65) * (1 + Math.sin(t * 13 + i * 2.1) * 0.12);
       ctx.fillStyle = PAL.stoneDark; ctx.fillRect(x - k * 0.12, y - 1, k * 0.24, k * 0.14);
@@ -1557,10 +1604,10 @@ function collect(t) {
       light(x, y - fh * 0.5, k * (0.6 + ld * 1.3), PAL.ember, 0.35 + night * 0.5);
     }
     // Core crystal
-    const cy = p[1] + m.coreY * k;
+    const cy = p[1] + m.coreY * k, cx = p[0] + (m.coreX || 0) * k;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
-    A.drawCore(ctx, p[0], cy, k, t, S.core.hp / S.core.max, pulse);
-    lightSignal(p[0], cy, k * (2.0 + pulse * 0.5 + live.corePulse * 1.4), PAL.core, 0.42 + night * 0.32 + live.corePulse * 0.28);
+    A.drawCore(ctx, cx, cy, k, t, S.core.hp / S.core.max, pulse);
+    lightSignal(cx, cy, k * (2.0 + pulse * 0.5 + live.corePulse * 1.4), PAL.core, 0.42 + night * 0.32 + live.corePulse * 0.28);
     for (const [lx, ly] of m.lights.concat(m.extraLights || [])) light(p[0] + lx * k, p[1] + ly * k, k * 1.15, PAL.emberHot, night * 0.54, 0.85);
     // pennants for each completed relic set fly from the battlement
     const sets = Object.keys(RELIC_SETS).filter(setDone);
@@ -1575,8 +1622,8 @@ function collect(t) {
       if (bn.e) Gs.drawEmblem(ctx, bx + bs * 0.4, by + bs * 0.2 + Math.sin((t + i) * 5 * sp - 1.8) * 0.035 * bs, bs * 0.3, bn.e, alpha(PAL.cream, 0.95));
     });
     castleDress(ctx, p[0], p[1], k, m, t, night, light);
-    if (live.dimFlash > 0) lightSignal(p[0], cy, k * 9 * live.dimFlash, PAL.coreHot, 0.55 * live.dimFlash);
-  }, -0.5, solid('keep', CORE_X, cz, 7, 13, 'local', 'keep'));
+    if (live.dimFlash > 0) lightSignal(cx, cy, k * 9 * live.dimFlash, PAL.coreHot, 0.55 * live.dimFlash);
+  }, -0.5, solid('keep', CORE_X, cz, 7, 13, 'local', 'keep', cam.perspective ? 2.4 : 1));
   // houses
   for (const h of S.houses) {
     const hs = houseSpot(h);
@@ -1665,6 +1712,12 @@ function collect(t) {
       if (isHover('forge')) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
       spriteHit(s, p[0], p[1], 'info', 'forge', tr('lbl.forge'), sc);
       const g = tele.s.gpu;
+      if (cam.perspective) {
+        const [ox, oy] = s.meta.fire, fx = p[0] + ox * k, fy = p[1] + oy * k;
+        drawFire(ctx, fx, fy + k * 0.17, k * 0.46, k * (0.38 + g * 0.48), { heat: 0.38 + g * 0.62, t: atm.t, seed: 3.1 });
+        lightSignal(fx, fy, k * (0.8 + g), PAL.ember, 0.25 + g * 0.24);
+        return;
+      }
       if (RIG && s.meta.hearth) { forgeHearth(ctx, p, k, s.meta, g, night); return; }
       const fx = p[0] + s.meta.fire[0] * k, fy = p[1] + s.meta.fire[1] * k;
       const fl = 0.6 + 0.4 * Math.sin(t * 11) * Math.sin(t * 7.3);
@@ -1769,6 +1822,7 @@ function collect(t) {
       hit(p[0] - k * 0.85, p[1] - k * 1.18, p[0] + k * 0.85, p[1] + k * 0.22, 'cart', c, tr('lbl.cart'));
     }, 0, {
       key: 'cart:' + c.id, id: 'cart:' + c.id,
+      figure: true,
       bounds: () => worldBox(c.x, c.z, 1.4, 1.3),
       frame: () => worldBox(c.x, c.z, 1.4, 1.3),
       hit: (h) => h.kind === 'cart' && h.ref === c,
@@ -1787,6 +1841,24 @@ function collect(t) {
       const zMid = (z0 + z1) / 2;
       add(wx, zMid, (ctx) => {
         const a = Pc(wx, z0, 0), b = Pc(wx, z1, 0), k = cam.ks;
+        if (cam.perspective) {
+          const face = S.gate.lvl < 2 ? PAL.wood : PAL.stone;
+          const wall = (verts, color) => {
+            ctx.beginPath();
+            verts.forEach(([x, z, y], i) => { const p = P(x, z, y); i ? ctx.lineTo(...p) : ctx.moveTo(...p); });
+            ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+            ctx.strokeStyle = alpha(PAL.ink, 0.48); ctx.lineWidth = 1.15; ctx.stroke();
+          };
+          const lx = wx - 0.26, rx = wx + 0.26, y = hU * 1.32;
+          wall([[rx, z0, 0], [rx, z1, 0], [rx, z1, y], [rx, z0, y]], shade(face, 0.15));
+          wall([[lx, z0, 0], [rx, z0, 0], [rx, z0, y], [lx, z0, y]], face);
+          wall([[lx, z0, y], [rx, z0, y], [rx, z1, y], [lx, z1, y]], tint(face, 0.23));
+          for (let z = z1 - 0.49; z >= z0; z -= 0.59) {
+            wall([[rx, z, y], [rx, z + 0.28, y], [rx, z + 0.28, y + 0.32], [rx, z, y + 0.32]], face);
+            wall([[lx, z, y + 0.32], [rx, z, y + 0.32], [rx, z + 0.28, y + 0.32], [lx, z + 0.28, y + 0.32]], tint(face, 0.24));
+          }
+          return;
+        }
         const h = hU * k, th = k * 0.56, lx = a[0] - th * 0.52, mx = a[0] + th * 0.04, rx = a[0] + th * 0.48;
         const y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
         const wood = S.gate.lvl < 2;
@@ -1841,21 +1913,21 @@ function collect(t) {
   add(GATE_X, 0, (ctx) => {
     const p = Pc(GATE_X, 0, 0);
     const sc = sceneryScale(GATE_X, 0), k = cam.ks * sc;
-    const s = A.gateSprite(S.gate.lvl, S.loc !== 'vale');
+    const hpU = S.gate.hp / S.gate.max;
+    const s = A.gateSprite(S.gate.lvl, S.loc !== 'vale', hpU);
     const broken = S.gate.hp <= 0;
     if (!top) castShadow(ctx, p[0], p[1], 3.4, 4.4, sc, night);
     A.blit(ctx, s, p[0], p[1], sc, top && cam.mirror);
     // the gate door: lowers when broken, shakes when hit
     const dw = s.meta.doorW * k, dt = s.meta.doorTop * k;
-    const hpU = S.gate.hp / S.gate.max;
     const shake = live.enemies.some((e) => e.hp > 0 && e.atk > 0.85 && e.x < GATE_X + 3) ? (Math.random() - 0.5) * 2 : 0;
-    if (!broken) {
+    if (!s.meta.projected && !broken) {
       ctx.fillStyle = mixHex(S.gate.lvl >= 2 ? PAL.wood : PAL.wood2, '#5d4a52', 1 - hpU);
       ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt, dw, -dt);
       ctx.strokeStyle = alpha(PAL.woodDark, 0.8); ctx.lineWidth = 1;
       for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(p[0] - dw / 2 + (dw * i) / 4 + shake, p[1] + dt); ctx.lineTo(p[0] - dw / 2 + (dw * i) / 4 + shake, p[1]); ctx.stroke(); }
       if (S.gate.lvl >= 3) { ctx.fillStyle = '#6f6d80'; ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt * 0.7, dw, 2); ctx.fillRect(p[0] - dw / 2 + shake, p[1] + dt * 0.3, dw, 2); }
-    } else {
+    } else if (!s.meta.projected) {
       ctx.fillStyle = alpha('#3c3147', 0.5); ctx.fillRect(p[0] - dw / 2, p[1] + dt, dw, -dt);
       ctx.fillStyle = PAL.wood2; ctx.save(); ctx.translate(p[0] - dw / 2, p[1]); ctx.rotate(-0.3); ctx.fillRect(0, -3, dw * 0.6, 4); ctx.restore();
     }
@@ -2228,7 +2300,18 @@ function drawRain(ctx, _t) {
 function corruption(ctx) {
   // the wilds near the Rift tinge purple; deeper under CPU pressure
   const a = 0.12 + tele.s.cpu * 0.22 + live.riftPulse * 0.1;
-  if (cam.view === 'side') {
+  if (cam.perspective) {
+    if (!onScreenX(95, 32)) return;
+    const [x, y] = Pc(70, 0), u = cam.ks;
+    ctx.save();
+    ctx.transform(AX, BX, AZ, BZ, x, y);
+    const g = ctx.createLinearGradient(0, 0, 31 * u, 0);
+    g.addColorStop(0, alpha(PAL.gloom, 0));
+    g.addColorStop(0.7, alpha(PAL.gloom, a * 0.68));
+    g.addColorStop(1, alpha(PAL.gloom, a));
+    ctx.fillStyle = g; ctx.fillRect(0, -180 * u, 240 * u, 360 * u);
+    ctx.restore();
+  } else if (cam.view === 'side') {
     const x0 = P(70, 0, 0)[0], x1 = P(101, 0, 0)[0];
     if (x1 <= 0) return;
     const hy = Math.max(0, horizonY());
@@ -2447,8 +2530,10 @@ function inLight(ctx, fn) {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(gradeCv, 0, 0); ctx.restore();
 }
 export function renderFrame(ctx, dt, t) {
-  buildWorldGround();
-  buildWorldOverlook();
+  const perspective = cam.perspective;
+  if (perspective) buildPerspectiveLand([PAL.grass, PAL.road, Rf.location(), season(), equipped('road'), layoutVersion()].join('|'),
+    Rf.location(), drawSecondaryPaths, drawRoad);
+  else { buildWorldGround(); buildWorldOverlook(); }
   collect(t);
   items.sort((a, b) => a.k - b.k);
   const night = 1 - daylight();
@@ -2472,17 +2557,21 @@ export function renderFrame(ctx, dt, t) {
   // 1) sky, clouds, hills and world ground
   const dusk = Math.max(0, 1 - Math.abs(S.day - 0.79) / 0.06) + Math.max(0, 1 - Math.abs(S.day - 0.24) / 0.05) * 0.6;
   const gc = gradeColor(night, dusk * (top ? 0.5 : 1), S.weather.cloud);
-  if (!top) drawSky(ctx, t);
-  if (!top) drawFarSky(ctx, night, horizonY(), gc, false);   // farthest: behind clouds, isles, hills and the town
-  drawSkyClouds(ctx, horizonY());
-  if (!top) { Life.drawSkyLife(ctx, atm.t, horizonY(), light); Life.drawSkyIsles(ctx, atm.t, horizonY(), light, skyCols(S.day)[1]); }
-  if (!top) drawHills(ctx);
-  drawWorldGround(ctx);
-  paintBank(ctx);
-  if (top) drawFarSky(ctx, night, 0, gc, true);   // from above there is no sky: its light just rests on the far edge of the ground
-  if (!top) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), atm.t, night); drawSkyEventHorizon(ctx, atm.t, horizonY(), night); }
+  if (!top && !perspective) drawSky(ctx, t);
+  if (!top && !perspective) drawFarSky(ctx, night, horizonY(), gc, false);   // farthest: behind clouds, isles, hills and the town
+  if (!perspective) drawSkyClouds(ctx, horizonY());
+  if (!top && !perspective) { Life.drawSkyLife(ctx, atm.t, horizonY(), light); Life.drawSkyIsles(ctx, atm.t, horizonY(), light, skyCols(S.day)[1]); }
+  if (!top && !perspective) drawHills(ctx);
+  if (perspective) paintPerspectiveLand(ctx);
+  else { drawWorldGround(ctx); paintBank(ctx); }
+  if (top || perspective) drawFarSky(ctx, night, 0, gc, true);
+  if (perspective) {
+    Life.drawSkyLife(ctx, atm.t, cam.H * 0.34, light);
+    Life.drawSkyIsles(ctx, atm.t, cam.H * 0.25, light, PAL.haze);
+  }
+  if (!top && !perspective) { Rf.drawProvinceLive(ctx, cam.W, horizonY(), atm.t, night); drawSkyEventHorizon(ctx, atm.t, horizonY(), night); }
   else drawSkyEventTopSea(ctx, atm.t, P);
-  drawHaze(ctx);
+  if (!perspective) drawHaze(ctx);
   drawCameo(ctx, 'sky');
   drawSpectacles(ctx, 'sky', t, night, light);
   drawCloudShadows(ctx);
@@ -2507,7 +2596,7 @@ export function renderFrame(ctx, dt, t) {
   drawCompanionLayer(ctx, t, night);
   drawFocusEcosystem(ctx, 'air', t, night);
   drawTopDepthVeil(ctx);
-  drawWorldOverlook(ctx);
+  if (!perspective) drawWorldOverlook(ctx);
   drawParticles(ctx);
   drawWindStreaks(ctx);
   drawBolts(ctx, t);
@@ -2539,12 +2628,14 @@ export function renderFrame(ctx, dt, t) {
   { const amb = equipped('ambience'); if (amb !== 'none' && amb !== 'aurora') drawAmbience(ctx, amb, atm.t, { P, night, view: cam.view }); }
   if ((equipped('road') === 'moonstone' || equipped('road') === 'starpath') && night > 0.25 && cam.view === 'side') for (let x = 6; x < 92; x += 4.4) { if (onScreenX(x, 2)) { const q = P(x, roadZ(x), 0); light(q[0], q[1], cam.ks * 1.15, equipped('road') === 'starpath' ? '#f5da88' : '#9fb8ff', (night - 0.25) * 0.55, 0.72); } }
   ctx.save();
-  ctx.beginPath();
-  traceOverlook(ctx);
-  ctx.lineTo(cam.W + 64, -16);
-  ctx.lineTo(-64, -16);
-  ctx.closePath();
-  ctx.clip();
+  if (!perspective) {
+    ctx.beginPath();
+    traceOverlook(ctx);
+    ctx.lineTo(cam.W + 64, -16);
+    ctx.lineTo(-64, -16);
+    ctx.closePath();
+    ctx.clip();
+  }
   paintLights(ctx, lights, night, { snowy });
   ctx.restore();
   // Foreground event-road actors & spectacles painted above kingdom fog/lights, with their own gentle local lights
@@ -2622,6 +2713,20 @@ function drawHoverCue(ctx, t) {
   ctx.restore();
 }
 
+export function inspectAt(x, y, active) {
+  const candidates = new Map();
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (!h.inspect || x < h.x0 || x > h.x1 || y < h.y0 || y > h.y1 || (h.sprite && !onSprite(h, x, y))) continue;
+    candidates.set(h.inspect.id, h);
+  }
+  const subjects = [...candidates.values()];
+  // Give small subjects first refusal when an oversized prop covers them.
+  subjects.sort((a, b) => Number(!!b.inspect.figure) - Number(!!a.inspect.figure));
+  const i = subjects.findIndex(h => h.inspect.id === active);
+  return subjects[(i + 1) % subjects.length] || null;
+}
+
 export function hitTest(x, y) {
   // Prioritize small high-value interactive targets (enemies, guests, celebs, animals, spots)
   // with comfortable minimum hit padding so they are never shadowed by large buildings behind them.
@@ -2636,6 +2741,7 @@ export function hitTest(x, y) {
     const px = Math.max(0, (minBox - w) * 0.5);
     const py = Math.max(0, (minBox - hh) * 0.5);
     if (x >= h.x0 - px && x <= h.x1 + px && y >= h.y0 - py && y <= h.y1 + py) {
+      if (h.sprite && !onSprite(h, x, y)) continue;
       if (h.kind === 'enemy') return h;
       const dist = Math.hypot(x - (h.x0 + h.x1) * 0.5, y - (h.y0 + h.y1) * 0.5);
       if (prio > bestScore || (prio === bestScore && dist < bestDist)) {

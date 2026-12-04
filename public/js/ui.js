@@ -416,6 +416,18 @@ function workIcon(k, cs) {
   }[k];
   return `<svg viewBox="0 0 28 20" width="34" height="24" aria-hidden="true">${body}</svg>`;
 }
+export function inspectWorld(h) {
+  const subject = h.inspect;
+  if (!subject) return;
+  closeCard();
+  focusWorldTarget({
+    id: subject.id, label: h.label, holdFrame: true, lockedZoom: cam.zoom,
+    anchor: () => subject.figure && Number.isFinite(h.ref?.x)
+      ? [h.ref.x, h.ref.z, 0.6] : [subject.x, subject.z, 0.8],
+  });
+  syncFocusUI();
+}
+
 export function clickWorld(x, y, h) {
   S.lastInput = S.t;
   if (!h) { closeCard(); return; }
@@ -1482,6 +1494,8 @@ export function syncCamHUD() {
     ob.setAttribute('aria-pressed', ov);
     ob.title = tr('hud.overview');
   }
+  const focus = $('focusBtn');
+  if (focus && cam.perspective) focus.title = tr('hud.angledInspect');
   const fb = $('fullscreenBtn');
   if (fb) {
     const fs = cam.edge === 'showcase';

@@ -15,6 +15,8 @@ It can trigger every visitor, cameo, event, foe, cosmetic, expedition stage and 
 palettes, hours and dock sizes side by side. It runs in a sealed sandbox, so it never touches a save.
 **[docs/MODEL_BIBLE.md](docs/MODEL_BIBLE.md)** is how a single model is built: real anatomy first, then volume, materials, and both
 the side and top views. Check every model against it at game size in the Lab's contact sheets.
+**[docs/PERSPECTIVE_BIBLE.md](docs/PERSPECTIVE_BIBLE.md)** defines fullscreen projection, camera limits, scale,
+district framing and placement compatibility. Use its market, concert and inspection views to check a scene in play.
 **[docs/INVENTORY.md](docs/INVENTORY.md)** lists every family, the standard it is held to, what has been inspected,
 and the issues still open. Update it when you add or inspect something.
 

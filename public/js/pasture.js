@@ -5,7 +5,7 @@ import { PAL, theme, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H
 import { t as tr } from './i18n.js';
 import { VALLEY, WORKSHOP } from './artdir.js';
 import { inkedBody, isInking } from './ink.js';
-import { blit, sprite } from './art.js';
+import { blit, sprite, perspectiveBarnSprite } from './art.js';
 import { barnModel, farmModel } from './valley-art.js';
 import './pasture-text.js';
 
@@ -654,7 +654,7 @@ export function drawTrough(ctx, x, y, s) {
   ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);
   ctx.fillStyle = PAL.water; ctx.fillRect(p[0] - 0.55 * s, p[1] - 0.33 * s, 1.1 * s, 0.14 * s);
 }
-export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night) {
+export function collectPasture({ add, light, hit, spriteHit, isHover, hoverRing }, t, night) {
   if (!W) return;
   const f = ensureFarm();
   const top = cam.view === 'top';
@@ -666,11 +666,19 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const bz = safeZ(bp.x, bp.z);
     if (onScreenX(bp.x, 5)) add(bp.x, bz, (ctx) => {
       const p = Pc(bp.x, bz, 0), s = cam.ks * sceneryScale(bp.x, bz);
+      if (cam.perspective) {
+        const barn = perspectiveBarnSprite(f.barn);
+        blit(ctx, barn, p[0], p[1]);
+        if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], s * 1.75, PAL.cream, t);
+        for (const [dx, dy] of barn.meta.lights) light(p[0] + dx * s, p[1] + dy * s, s * 1.1, PAL.emberHot, night * 0.61);
+        spriteHit(barn, p[0], p[1], 'barn', 'barn', tr('lbl.barn'));
+        return;
+      }
       const { w, h } = drawBarn(ctx, p[0], p[1], s, f.barn, { top, night, light, cached: true });
       if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], w * 0.62, PAL.cream, t);
       hit(p[0] - w * 0.55, p[1] - h - s, p[0] + w * 0.55, p[1] + 2, 'barn', 'barn', tr('lbl.barn'));
     }, 0, { id: 'pasture', key: 'barn', cover: 'local',
-      bounds: () => worldBox(bp.x, bz, 2.65, 3.5) });
+      bounds: () => worldBox(bp.x, bz, cam.perspective ? 3.5 : 2.65, cam.perspective ? 4.6 : 3.5, 1.45) });
   }
 
   // Scarecrow (sits on field1 edge clear of houses)
@@ -715,7 +723,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
       ctx.restore();
       const lbl = tr('lbl.animal', { name: animalName(a), kind: tr('ani.' + a.kind) });
       hit(p[0] - u * 0.75, p[1] - u * 1.05, p[0] + u * 0.75, p[1] + 4, 'animal', a, lbl);
-    }, 0.18, { id: 'a' + a.id, key: a, cover: 'whole',
+    }, 0.18, { id: 'a' + a.id, key: a, figure: true, cover: 'whole',
       bounds: () => worldBox(a.x, az, 1.5, 2.0, 0.85) });
   }
 }

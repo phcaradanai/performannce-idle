@@ -3,6 +3,7 @@
 // and fullscreen. Resizing changes how much of the world is visible while keeping
 // the current zoom and look-at steady.
 import { clamp, lerp } from './util.js';
+import { AX, AZ, BX, BZ, LIFT, groundToView, viewToGround, frameLimits, overviewBounds, overviewScale, perspectiveScale } from './perspective.js';
 import { OVERLOOK } from './artdir.js';
 
 export const LANE = { min: -2, max: 101 };
@@ -75,6 +76,7 @@ export const cam = {
   groundY: 140, baseY: 900,
   pitch: 0,
   showcase: false,
+  perspective: false,
   mirror: false,
   shake: 0,
   sx: 0, sy: 0,
@@ -82,6 +84,7 @@ export const cam = {
 
 let zoomPin = null; // { wx, wz, sx, sy } keeps cursor world point steady during smooth wheel zoom
 let sideLookY = cam.y;
+let dockPose = null;
 
 function sideDepth() { return cam.showcase ? DEPTH_SHOWCASE : DEPTH_SIDE; }
 function sideHeight() { return cam.showcase ? HEIGHT_SHOWCASE : 1; }
@@ -115,6 +118,11 @@ export function overviewPose(view = cam.view, W = cam.W, H = cam.H) {
     const zoom = clamp(Math.min(usableH / (114 * DEPTH_TOP * BASE_UNIT), W / (17.2 * BASE_UNIT)), 0.25, 1.35);
     return { x: 49.5, z: 0, y: 0, zoom, fx: 0.5 };
   }
+  if (cam.perspective) {
+    const { left, right, top, bottom } = overviewBounds;
+    const [x, z] = viewToGround((left + right) / 2, (top + bottom) / 2);
+    return { x, z, y: 0, zoom: overviewScale(W, usableH) / BASE_UNIT, fx: 0.5 };
+  }
   if (cam.showcase) {
     const x = cam.userMoved || cam.followActive || cam.overview ? cam.x : SHOWCASE_FRAME.townX;
     return showcasePose(W, H, x, 0);
@@ -124,10 +132,13 @@ export function overviewPose(view = cam.view, W = cam.W, H = cam.H) {
   return { x: 49.5, z: -0.25, y, zoom, fx: 0.5 };
 }
 
-export function startingPose(view = cam.view, W = cam.W, H = cam.H, showcase = cam.showcase) {
+export function startingPose(view = cam.view, W = cam.W, H = cam.H, showcase = cam.showcase, perspective = cam.perspective) {
   if (view === 'top') {
     const zoom = clamp(W / 290, 0.92, 1.22);
     return { x: 34, z: 0, y: 0, zoom, fx: 0.5 };
+  }
+  if (showcase && perspective) {
+    return { x: 25, z: -0.9, y: 1, zoom: perspectiveScale(W, H) / BASE_UNIT, fx: 0.5 };
   }
   if (showcase) {
     return showcasePose(W, H, SHOWCASE_FRAME.townX, Math.min(W / (56 * BASE_UNIT), 2.75));
@@ -138,6 +149,7 @@ export function startingPose(view = cam.view, W = cam.W, H = cam.H, showcase = c
 }
 
 export function minZoom() {
+  if (cam.perspective) return overviewPose().zoom;
   if (cam.showcase && cam.view === 'side') return showcaseMinZoom(cam.W, cam.H);
   return Math.max(0.22, Math.min(0.62, overviewPose(cam.view, cam.W, cam.H).zoom * 0.92));
 }
@@ -159,7 +171,17 @@ function clampPose(pose, limitZoom = true) {
   const fx = clamp(pose.fx ?? 0.5, 0.2, 0.8);
   const u = BASE_UNIT * zoom, ax = W * fx, ay = freeCenterY();
   let x = pose.x ?? 46, z = pose.z ?? 0;
-  if (view === 'side') {
+  if (cam.perspective) {
+    const { left, top, right, bottom } = frameLimits;
+    const [u0, v0] = groundToView(x, z);
+    const broad = W / u > right - left;
+    const tall = H / u > bottom - top;
+    const cu = broad ? (overviewBounds.left + overviewBounds.right) / 2 + (ax - W / 2) / u
+      : fitAxis(u0, left, right, ax / u, (W - ax) / u);
+    const cv = tall ? (overviewBounds.top + overviewBounds.bottom) / 2 + (ay - H / 2) / u
+      : fitAxis(v0 - y * LIFT, top, bottom, ay / u, (H - ay) / u);
+    [x, z] = viewToGround(cu, cv + y * LIFT);
+  } else if (view === 'side') {
     const depth = sideDepth(), lift = y * sideHeight() / depth, shear = sideShear();
     const farZ = ay / (u * depth) + lift, nearZ = (ay - H) / (u * depth) + lift;
     if (cam.showcase) z = (fitAxis(z * depth + y * sideHeight(), SHOWCASE_FRAME.near, SHOWCASE_FRAME.far, (H - ay) / u, ay / u) - y * sideHeight()) / depth;
@@ -209,6 +231,12 @@ function syncDerived() {
     cam.heightF = sideHeight();
     cam.pitch = sideShear();
     cam.groundY = cam.anchorY + (cam.z * cam.depthF + cam.y * cam.heightF) * u;
+    if (cam.perspective) {
+      cam.depthF = -BZ;
+      cam.heightF = LIFT;
+      cam.pitch = AZ;
+      cam.groundY = cam.anchorY - cam.y * LIFT * u;
+    }
   } else {
     cam.k = u * DEPTH_TOP;
     cam.depthF = DEPTH_TOP;
@@ -275,7 +303,10 @@ export function panByScreenDelta(dx, dy) {
   cam.userMoved = true;
   cam.overview = false;
   let nx = cam.x, nz = cam.z;
-  if (cam.view === 'side') {
+  if (cam.perspective) {
+    const [dxw, dzw] = viewToGround(dx / u, dy / u);
+    nx -= dxw; nz -= dzw;
+  } else if (cam.view === 'side') {
     const dz = dy / (u * cam.depthF);
     nx -= dx / u + dz * cam.pitch;
     nz += dz;
@@ -296,6 +327,10 @@ export function panByScreenDelta(dx, dy) {
 function pinLookAt(wx, wz, sx, sy, zoom) {
   const u = BASE_UNIT * zoom;
   const dx = (sx - cam.W * cam.fx) / u, dy = (freeCenterY() - sy) / u;
+  if (cam.perspective) {
+    const [ox, oz] = viewToGround(dx, -dy - cam.y * LIFT);
+    return [wx - ox, wz - oz];
+  }
   if (cam.view === 'side') {
     const dz = (dy + cam.y * cam.heightF) / cam.depthF;
     return [wx - dx + cam.pitch * dz, wz - dz];
@@ -326,16 +361,38 @@ export function zoomAtScreen(sx, sy, factor, opts = {}) {
   }
 }
 
-export function configure(view, W, H, dpr, showcase = false, mirror = false, edge = 'bottom') {
+export function configure(view, W, H, dpr, showcase = false, mirror = false, edge = 'bottom', baseline = false) {
+  const prevPerspective = cam.perspective;
   const prevView = cam.view;
+  const perspective = showcase && view === 'side' && !baseline;
+  if (cam.inited && perspective && !prevPerspective) {
+    const { x, z, y, zoom, fx, overview, userMoved } = cam;
+    dockPose = { x, z, y, zoom, fx, overview, userMoved, view: prevView };
+  }
   const prevShowcase = cam.showcase;
   if (view !== prevView || W !== cam.W || H !== cam.H || showcase !== prevShowcase || mirror !== cam.mirror) zoomPin = null;
   cam.view = view; cam.edge = edge; cam.W = Math.max(1, W); cam.H = Math.max(1, H); cam.dpr = dpr;
   cam.showcase = showcase; cam.mirror = mirror;
+  cam.perspective = perspective;
 
   if (!cam.inited) {
     cam.inited = true;
+    dockPose = null;
     setCameraPose(startingPose(view, cam.W, cam.H, showcase));
+    return;
+  }
+
+  if (!perspective && prevPerspective && !cam.followActive) {
+    cam.userMoved = dockPose?.userMoved ?? false;
+    cam.overview = dockPose?.overview ?? false;
+    if (cam.overview) setOverview(true);
+    else if (dockPose?.view === view) setCameraPose(dockPose);
+    else setCameraPose(startingPose());
+    return;
+  }
+  if (perspective && cam.overview) { setOverview(true); return; }
+  if (perspective && !cam.followActive && (!prevPerspective || !cam.userMoved)) {
+    setCameraPose(startingPose());
     return;
   }
 
@@ -369,6 +426,7 @@ export function configure(view, W, H, dpr, showcase = false, mirror = false, edg
 }
 
 export function horizonY() {
+  if (cam.perspective) return cam.H * 0.10;
   return cam.groundY - ZMAX * cam.k * cam.depthF;
 }
 
@@ -384,6 +442,12 @@ export function overlookY(u, cross = 0) {
 }
 
 function overlookScreenY(u, terrainZ) {
+  if (cam.perspective) {
+    const offset = (u * cam.W - cam.anchorX - cam.sx) / cam.ks + AX * cam.x + AZ * cam.z;
+    let x = offset / AX;
+    for (let i = 0; i < 5; i++) x = (offset - AZ * terrainZ(x)) / AX;
+    return P(x, terrainZ(x), 0)[1];
+  }
   const fromScreen = cam.x + (u * cam.W - cam.anchorX - cam.sx) / Math.max(1, cam.k);
   let x = fromScreen;
   for (let i = 0; i < 3; i++) x = fromScreen - cam.pitch * (terrainZ(x) - cam.z);
@@ -435,6 +499,13 @@ export function updateCam(dt, reduced = false) {
     cam.shake = Math.max(0, cam.shake - dt * 2.5);
     const m = cam.shake * cam.shake * 6;
     const sx = (Math.random() - 0.5) * m, sy = (Math.random() - 0.5) * m;
+    if (cam.perspective) {
+      const [dx, dz] = viewToGround(sx / cam.ks, sy / cam.ks);
+      const bounded = clampPose({ ...cam, x: cam.x - dx, z: cam.z - dz }, false);
+      const [du, dv] = groundToView(cam.x - bounded.x, cam.z - bounded.z);
+      cam.sx = du * cam.ks; cam.sy = dv * cam.ks;
+      return;
+    }
     const mirrorSign = cam.mirror ? -1 : 1;
     const side = cam.view === 'side';
     const z = cam.z + (side ? sy / (cam.k * cam.depthF) : -sx * mirrorSign / cam.kz);
@@ -449,7 +520,11 @@ export function updateCam(dt, reduced = false) {
 const out = [0, 0];
 export function P(x, z, y = 0) {
   const u = cam.ks;
-  if (cam.view === 'side') {
+  if (cam.perspective) {
+    const dx = x - cam.x, dz = z - cam.z;
+    out[0] = cam.anchorX + (AX * dx + AZ * dz) * u + cam.sx;
+    out[1] = cam.anchorY + (BX * dx + BZ * dz - (y - cam.y) * LIFT) * u + cam.sy;
+  } else if (cam.view === 'side') {
     out[0] = cam.anchorX + (x - cam.x + (z - cam.z) * cam.pitch) * u + cam.sx;
     out[1] = cam.anchorY - ((z - cam.z) * cam.depthF + (y - cam.y) * cam.heightF) * u + cam.sy;
   } else {
@@ -463,6 +538,10 @@ export function Pc(x, z, y = 0) { const p = P(x, z, y); return [p[0], p[1]]; }
 
 export function screenToWorld(sx, sy, y = 0) {
   const u = Math.max(0.01, cam.ks);
+  if (cam.perspective) {
+    const [dx, dz] = viewToGround((sx - cam.sx - cam.anchorX) / u, (sy - cam.sy - cam.anchorY) / u + (y - cam.y) * LIFT);
+    return [cam.x + dx, cam.z + dz];
+  }
   if (cam.view === 'side') {
     const wz = cam.z + ((cam.anchorY + cam.sy - sy) / u - (y - cam.y) * cam.heightF) / cam.depthF;
     const wx = cam.x + (sx - cam.sx - cam.anchorX) / u - (wz - cam.z) * cam.pitch;
@@ -476,16 +555,26 @@ export function screenToWorld(sx, sy, y = 0) {
 
 // sort key: draw far things first
 export function depthKey(x, z) {
+  if (cam.perspective) return (BX * x + BZ * z) * 10;
   return cam.view === 'side' ? -z * 10 + x * 0.001 : -x * 10 + (cam.mirror ? z : -z) * 0.001;
 }
 
 // Is a world x inside the visible span (with margin, in units)?
 export function onScreenX(x, m = 6) {
+  if (cam.perspective) {
+    const left = screenToWorld(0, 0)[0], right = screenToWorld(cam.W, cam.H)[0];
+    return x >= left - m && x <= right + m;
+  }
   const side = cam.view === 'side';
   return x >= screenToWorld(0, side ? 0 : cam.H)[0] - m && x <= screenToWorld(cam.W, side ? cam.H : 0)[0] + m;
 }
 
 export function inView(x, z, mx = 6, mz = 4) {
+  if (cam.perspective) {
+    const [sx, sy] = P(x, z);
+    return sx >= -mx * cam.ks && sx <= cam.W + mx * cam.ks
+      && sy >= -mz * cam.ks && sy <= cam.H + (mz + 5) * cam.ks;
+  }
   if (cam.view === 'side') {
     const halfZ = (cam.H * 0.5) / Math.max(1, cam.k * cam.depthF);
     return onScreenX(x, mx) && Math.abs(z - cam.z) <= halfZ + mz + 5;
