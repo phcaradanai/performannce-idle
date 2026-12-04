@@ -309,6 +309,10 @@ layouts do not notice the swap. The classic painter stays in the code, and Livin
    `elderOakSprite`, `spireSprite`, `riftFrameSprite`), returning a sprite under a new key (`cf…`), so both versions
    can be cached side by side.
 
+**Editing.** Crafted models are code (`craft-*.js`), not rig data. The Lab shows them in contact sheets and in the
+scene in every version, but its Models workspace edits only rigged models. To change one, edit its painter and reload
+the Lab frame. The sprite cache is keyed by view, scale and art mode, so a reload is enough.
+
 ### When not to rebuild
 
 If a family already has volume and only its edge is off, add its sprite key to `CONFORM` in `art.js` instead. The edge

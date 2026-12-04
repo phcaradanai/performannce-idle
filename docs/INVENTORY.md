@@ -275,6 +275,7 @@ shadows and material marks. Three outcomes are recorded:
 | Trees, groves, pines | Inkwell scallop foliage with ink | **Met** | Trees contact sheet |
 
 | All catalog items | — | — | `LAB.sweep` in Crafted Ink, winter bottom dock (Classic): `416/416`, `0` errors |
+| Palettes and views | — | — | Winter scene in meadow, ember and plum; buildings and props contact sheets in the top view against Living Ink (same sizes and anchors) |
 
 **Cost.** Rebuilt and conformed sprites are cached, so they cost nothing per frame once built. A keyed `inkWrap` costs
 about 0.003 ms on a cached frame and 0.07 ms when it rebuilds (measured in the browser).
