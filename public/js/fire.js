@@ -1,5 +1,5 @@
 // Living fire (Living Ink): tongues of flame that curl upward, change shape and pinch off into licks.
-// One painter serves every fire in the kingdom (the forge hearth, the forge chimney at full tilt, braziers and lanterns
+// One painter serves every fire in the kingdom (the forge hearth, the forge chimney at full tilt in versions before Workshop Ink, braziers and lanterns
 // that want a real flame). It is drawn "on twos" (12 steps a second) like hand-drawn animation: each step is a fresh
 // drawing, so the silhouette changes instead of wobbling, and it costs a handful of bezier paths per fire.
 //

@@ -4,6 +4,7 @@
 import { wavePool, MOB_BASE, packDef, recordKill } from './rifts.js';
 import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
+import { WORKSHOP } from './artdir.js';
 import { t as tr, tl } from './i18n.js';
 import { scenic } from './scenic.js';
 import './evolution-text.js';
@@ -17,7 +18,7 @@ import {
 } from './adventure-rpg.js';
 import { bindCelebWorld, ensureCeleb, celebEffect, celebFocusX } from './celebrations.js';
 import { bindPastureWorld, ensureFarm, feedScatter, farmHarmony, recenterPasture } from './pasture.js';
-import { bindLayoutWorld, ensureLayout, roadOffset, layoutPos } from './layout.js';
+import { bindLayoutWorld, ensureLayout, roadOffset, layoutPos, yardClash, yardHidden, layoutVersion, evaluatePlacement, isDraggingLayout } from './layout.js';
 import { bindSpecWorld } from './spectacles.js';
 
 export const GATE_X = 46.5;
@@ -48,78 +49,140 @@ export const SITES = {
   field1: { x0: 8.5, x1: 14.5, z0: -2.0, z1: -5.6 },
   field2: { x0: 28.0, x1: 34.0, z0: -2.0, z1: -5.6 },
 };
-const TOP_SITES = {
-  granary: { x: 25.5, z: 3.0 },
-  mill: { x: 34.8, z: 2.35 },
-  mine: { x: 44.0, z: 3.2 },
-  stonepile: { x: 41.0, z: 2.5 },
-  elder: { x: 16.2, z: 3.2 },
-  barn: { x: 19.4, z: -2.9 },
-};
-const TOP_PROJ = {
-  gardens: { x: 2.2, z: 2.3 },
-  library: { x: 8.4, z: 3.1 },
-  conservatory: { x: 13.8, z: 3.0 },
-  amphitheater: { x: 33.0, z: -3.2 },
-  bell: { x: 41.8, z: -3.1 },
-  skyharbor: { x: 51.0, z: 3.1 },
-  observatory: { x: 56.5, z: 3.2 },
-  spire: { x: 66.5, z: 3.2 },
-  keep: { x: CORE_X, z: 0.0 },
-};
-// The stone pile always belongs to the mine: one rule, shared by the world, the rail, the carts and the Arrange check, in both views
-// (the default mine in the side view gives the classic pile at 41 / 3.0).
-export function stoneSpotFor(mx, mz, { top = cam.view === 'top', shore = true } = {}) {
+// The stone pile always belongs to the mine: one rule, shared by the world, the rail, the carts and the Arrange check, in both views.
+export function stoneSpotFor(mx, mz, { shore = true } = {}) {
   const rz = roadOffset(mx);
   let x = clamp(mx + (mx < 14 ? 3.2 : -3.0), 8.2, GATE_X - 2.0);
-  let z = mz >= rz ? Math.max(rz + 1.45, mz - (top ? 0.7 : 2.6)) : Math.min(rz - 1.45, mz + (top ? 0.7 : 1.8));
+  let z = mz >= rz ? Math.max(rz + 1.45, mz - 2.6) : Math.min(rz - 1.45, mz + 1.8);
   // keep the derived pile clear of the duck pond
   if (((x - 5.2) / 3.4) ** 2 + ((z + 4.6) / 1.6) ** 2 < 1) x = clamp(mx + 3.2, 8.2, GATE_X - 2.0);
-  if (shore && (top || S.loc !== 'vale')) z = Math.min(z, topShoreZ(x) - 1.25);
+  if (shore && S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 0.55);
   return { x: +x.toFixed(2), z: +z.toFixed(2) };
 }
-// the ore rail from the mine mouth past the pile: drawn (vitals.js), travelled by the carts (below) and checked by Arrange (layout.js)
-export function mineRail(m = siteAt('mine'), sp = siteAt('stonepile')) {
-  const dir = sp.x >= m.x ? 1 : -1;
-  return { dir, A: [m.x - dir * 1.4, m.z - 0.7], B: [sp.x + dir * 1.6, sp.z - 0.4] };
+// ------------------------------------------------------------------ the mine yard
+// The mine, its rail, its carts and its stockpile are one place with one footprint. A short spur leaves the mine mouth
+// onto a compact loop laid on the ground in front of the hill; the far end of the loop is the tipple beside the
+// stockpile, where loaded carts tip their ore before rolling back round to the mouth. The same yard is drawn
+// (vitals.js), travelled by the carts (updateAmbient below), checked by Arrange (layout.js) and shown in the Lab.
+// Where the mine stands is the player's choice and is never rewritten: the yard picks the first layout around it that
+// keeps clear of the road, the gate, the water and every structure (stockpile toward the village first, then toward
+// the gate, then deeper, then tucked closer in). A loop that runs alongside the hill reads best from the side, so the
+// shallow layouts come first.
+const YARD_B = 0.78;   // half-width of the loop, across its long axis
+const YARD_FORMS = [[-1, 3.0, 1.2], [1, 3.0, 1.2], [-1, 3.0, 2.4], [1, 3.0, 2.4], [-1, 2.4, 1.6], [1, 2.4, 1.6], [-1, 1.9, 0.9], [1, 1.9, 0.9],
+  // tight corners: a short loop along the flank of the hill, the pile right beside the mouth
+  [-1, 1.7, 0.45], [1, 1.7, 0.45], [0, 0, 1.9], [-1, 1.4, 1.3], [1, 1.4, 1.3]];
+export function yardForm(mx, mz, side, reach, deep = 1.2, { shore = true } = {}) {
+  const rz = roadOffset(mx), behind = mz >= rz;
+  const M = [mx, mz - 0.32];   // the mouth: front centre of the hill
+  const want = mx + side * reach;
+  let px = clamp(want, 8.2, GATE_X - 2.2);
+  // the yard spreads toward the viewer from a mine behind the road (but stops short of it), away from the road otherwise
+  let pz = behind ? Math.max(rz + 1.7, mz - deep) : Math.max(-5.9, mz - deep);
+  if (shore && S.loc !== 'vale') pz = Math.min(pz, topShoreZ(px) - 0.6);
+  const pile = { x: +px.toFixed(2), z: +pz.toFixed(2) };
+  // the loop runs from the mouth to the tipple, which stands just short of the pile
+  const dx = pile.x - M[0], dz = pile.z - M[1], D = Math.max(1.6, Math.hypot(dx, dz)), ex = dx / D, ez = dz / D;
+  const L = [pile.x - ex * 0.85, pile.z - ez * 0.85];
+  const a = Math.max(0.8, Math.hypot(L[0] - M[0], L[1] - M[1]) / 2), b = Math.min(YARD_B, a * 0.7), C = [(M[0] + L[0]) / 2, (M[1] + L[1]) / 2];
+  // the outbound side (loaded carts) is the one nearer the viewer, so the ore is seen going out
+  const nx = -ez, nz = ex, nS = nz < 0 ? 1 : -1;
+  const at = (u) => { const th = u * Math.PI * 2; return [C[0] - ex * a * Math.cos(th) + nx * nS * b * Math.sin(th), C[1] - ez * a * Math.cos(th) + nz * nS * b * Math.sin(th)]; };
+  // an arc-length table, so carts keep an even pace and an even spacing all the way round
+  const N = 72, cum = [0];
+  for (let i = 1; i <= N; i++) { const p0 = at((i - 1) / N), p1 = at(i / N); cum.push(cum[i - 1] + Math.hypot(p1[0] - p0[0], p1[1] - p0[1])); }
+  const perim = cum[N];
+  const atS = (s) => {   // the point (and travel heading) at arc distance s from the mouth
+    s = ((s % perim) + perim) % perim;
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid; }
+    const f = (s - cum[lo]) / Math.max(1e-6, cum[lo + 1] - cum[lo]), p0 = at(lo / N), p1 = at((lo + 1) / N);
+    return [p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, p1[0] - p0[0], p1[1] - p0[1]];
+  };
+  const pts = Array.from({ length: 24 }, (_, i) => at(i / 24));
+  const xs = [mx - 3.1, mx + 3.1, pile.x - 0.8, pile.x + 0.8, ...pts.map((q) => q[0])], zs = [mz + 0.6, pile.z - 0.5, ...pts.map((q) => q[1])];
+  return { mine: { x: mx, z: mz }, mouth: M, spur: [mx, mz + 0.12], tipple: L, pile, side, reach, deep, squeezed: Math.abs(px - want) > 0.4, a, b, at, atS, perim, pts,
+    box: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) } };
 }
-// the mine's home spot in the current view (before the shoreline nudge): where it stands until the player moves it
-export const mineHome = () => (cam.view === 'top' ? TOP_SITES.mine : SITES.mine);
-export function siteAt(k) {
-  if (k === 'stonepile') {   // judged from where the mine was PLACED (before any shoreline nudge), exactly as Arrange judges it
-    const b = cam.view === 'top' ? TOP_SITES.mine : SITES.mine, m = layoutPos('site:mine', b.x, b.z);
-    return stoneSpotFor(m.x, m.z);
+// the yard for a mine standing at (mx, mz): of the clear layouts, the one least hidden behind the buildings in front of
+// it (so the carts can be seen at work); if none is clear (an old save with the mine squeezed in), the least crowded
+export function yardFor(mx, mz, { shore = true, clash = yardClash, hidden = yardHidden } = {}) {
+  let best = null, bestN = 1e9;
+  for (const [side, reach, deep] of YARD_FORMS) {
+    const y = yardForm(mx, mz, side, reach, deep, { shore });
+    if (y.squeezed) continue;   // a yard pushed up against the edge of the village is never laid
+    const c = clash ? clash(y) : 0;
+    const n = c * 100 + (c === 0 && hidden ? hidden(y) : 0);
+    if (n < bestN) { best = Object.assign(y, { clear: c === 0 }); bestN = n; }
+    if (n === 0) break;
   }
-  const base = (cam.view === 'top' && TOP_SITES[k]) ? TOP_SITES[k] : (k === 'elder' ? ELDER : SITES[k]);
+  return best || Object.assign(yardForm(mx, mz, -1, 1.7, 0.45, { shore }), { clear: false });
+}
+let yardCache = null;
+function yardState() {
+  const m = layoutPos('site:mine', SITES.mine.x, SITES.mine.z);
+  // rebuilt only when something it is judged against changes: the layout, a building going up, the province
+  const key = [m.x, m.z, S.loc, layoutVersion(), S.houses.map((h) => h.lvl).join(''), S.towers.map((t) => t.type || '').join(''),
+    Object.keys(S.proj || {}).join(''), S.build?.k || '', S.farm?.barn || 0, S.farm?.upgrades?.trough || 0].join('|');
+  if (yardCache && yardCache.key === key) return yardCache;
+  let spot = S.loc !== 'vale' ? { x: m.x, z: Math.min(m.z, topShoreZ(m.x) - 0.55) } : { x: m.x, z: m.z };
+  let y = yardFor(spot.x, spot.z);
+  // A mine saved where no yard fits (an older layout, before the yard was judged) stands at the nearest spot where one
+  // does. Only where it is drawn changes: the save keeps the player's spot, and a later Arrange move replaces it.
+  if (!y.clear && !isDraggingLayout()) {
+    let found = false;
+    search: for (let r = 0.5; r <= 6; r += 0.5) for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, ev = evaluatePlacement('site:mine', spot.x + Math.cos(a) * r, spot.z + Math.sin(a) * r * 0.7, { snap: false });
+      if (ev.valid && ev.yard?.clear) { spot = { x: ev.x, z: ev.z }; y = ev.yard; found = true; break search; }
+    }
+    if (!found) {   // nowhere near: back to its home spot, where the yard always fits
+      const home = S.loc !== 'vale' ? { x: SITES.mine.x, z: Math.min(SITES.mine.z, topShoreZ(SITES.mine.x) - 0.55) } : { ...SITES.mine };
+      const hy = yardFor(home.x, home.z);
+      if (hy.clear) { spot = home; y = hy; }
+    }
+  }
+  yardCache = { key, spot, y };
+  return yardCache;
+}
+export const mineYard = () => yardState().y;
+// the ore rail as it was named before the loop (mouth and tipple), for older callers
+export function mineRail() {
+  const y = mineYard();
+  return { dir: y.pile.x >= y.mouth[0] ? 1 : -1, A: y.mouth, B: y.tipple, yard: y };
+}
+// the mine's home spot (before any shoreline nudge): where it stands until the player moves it
+export const mineHome = () => SITES.mine;
+export function siteAt(k) {
+  if (k === 'stonepile') return mineYard().pile;   // the stockpile belongs to the mine yard
+  if (k === 'mine') return { ...yardState().spot };
+  const base = k === 'elder' ? ELDER : SITES[k];
   if (!base || k === 'field1' || k === 'field2') return base;
   const p = layoutPos('site:' + k, base.x, base.z);
-  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 0.55) };
   return p;
 }
 export function projSpot(pj) {
-  const base = (cam.view === 'top' && TOP_PROJ[pj.k]) ? TOP_PROJ[pj.k] : pj;
-  const p = pj.k === 'keep' || pj.k === 'wards' ? base : layoutPos('proj:' + pj.k, base.x, base.z);
-  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  const p = pj.k === 'keep' || pj.k === 'wards' ? pj : layoutPos('proj:' + pj.k, pj.x, pj.z);
+  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 0.55) };
   return p;
 }
 export function houseSpot(h) {
   const idx = S.houses.indexOf(h);
   const p = idx >= 0 ? layoutPos('house:' + idx, h.x, h.z) : h;
-  if (cam.view === 'top') return { x: p.x, z: Math.min(p.z, 2.95, topShoreZ(p.x) - 1.25) };
-  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 0.55) };
   return p;
 }
 export function towerSpot(tw) {
   const idx = S.towers.indexOf(tw);
   const p = idx >= 0 ? layoutPos('tower:' + idx, tw.x, tw.z) : tw;
-  if (cam.view === 'top' || S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 1.25) };
+  if (S.loc !== 'vale') return { x: p.x, z: Math.min(p.z, topShoreZ(p.x) - 0.55) };
   return p;
 }
 export function groveSpot(t) {
-  return cam.view === 'top' && t.z > 3.1 ? { x: t.x, z: 3.1 } : t;
+  return t;
 }
 export function coreZ() {
-  return cam.view === 'top' ? 0.0 : 0.6;
+  return 0.6;
 }
 const LAMPS = [9.5, 17.5, 26, 34, 42.5, 49];
 
@@ -1147,41 +1210,68 @@ export function smite(e) {
 }
 
 // ------------------------------------------------------------------ ambient life driven by telemetry
+const CART_GAP = 1.6;   // world units between cart centres (a cart is about 1.3 long)
+// How many carts a loop can really run. Both stops are half a lap apart, so two carts settle half a lap apart, and a
+// third only finds room at the mouth once each half of the loop holds more than two carts' spacing.
+export const cartCap = (P) => (P >= CART_GAP * 4.2 ? 3 : P >= CART_GAP * 2 ? 2 : 1);
+export function updateCarts(dt, disk) {
+  const y = mineYard(), P = y.perim, half = P / 2;
+  const want = Math.max(1, Math.min(disk > 0.62 ? 3 : disk > 0.25 ? 2 : 1, cartCap(P)));
+  const speed = 0.8 + disk * 2.2, dwell = lerp(1.5, 0.55, disk);
+  const carts = live.carts;
+  for (const c of carts) {   // carts from an older layout (or an older build) join the loop where they stand
+    if (!c.id) c.id = nextId++;
+    if (c.yardKey !== y) { c.s = c.s != null && Number.isFinite(c.s) ? Math.min(c.s, P - 0.01) : (c.u != null ? clamp(c.u, 0, 1) * half : 0); c.yardKey = y; }
+  }
+  const gapAt = (s0) => carts.reduce((g, o) => Math.min(g, Math.abs(o.s - s0), P - Math.abs(o.s - s0)), P);
+  live.cartAcc += dt * (0.25 + disk * 0.6);
+  if (carts.length === 0) carts.push({ id: nextId++, s: 0, u: 0, x: y.mouth[0], z: y.mouth[1], dir: 1, speed, wait: dwell, load: false, phase: 0, keepAlive: true, atMouth: true, yardKey: y });
+  else if (carts.length < want && live.cartAcc > 1.2 && gapAt(0) >= CART_GAP) {
+    live.cartAcc = 0;
+    carts.push({ id: nextId++, s: 0, u: 0, x: y.mouth[0], z: y.mouth[1], dir: 1, speed, wait: dwell, load: false, phase: 0, keepAlive: false, atMouth: true, yardKey: y });
+    burst(y.mouth[0], y.mouth[1] - 0.2, 0.5, 4, 'dust');
+  }
+  // the cart ahead of each one round the loop: no one runs into it
+  const order = carts.slice().sort((p, q) => p.s - q.s);
+  const ahead = new Map(order.map((c, i) => [c, order[(i + 1) % order.length]]));
+  for (const c of order) {
+    c.speed = speed;
+    if (c.wait > 0) {
+      c.wait -= dt;
+      if (c.wait <= 0) {
+        if (c.atMouth) {
+          // a cart the yard no longer needs stays in the mine; the rest leave loaded
+          if (carts.length > want && !c.keepAlive && c !== carts[0]) { c.done = true; continue; }
+          c.atMouth = false; c.load = true;
+        } else c.load = false;
+      }
+    } else {
+      const nx = ahead.get(c), room = nx === c ? P : ((nx.s - c.s + P) % P) - CART_GAP;
+      let step = Math.max(0, Math.min(speed * dt, room));
+      const stop = c.s < half ? half : P;   // the tipple, then the mouth
+      if (c.s + step >= stop) {
+        step = stop - c.s; c.wait = dwell;
+        if (stop === P) c.atMouth = true;
+        else { const L = y.tipple; burst(L[0], L[1], 0.4, 3, 'dust'); }
+      }
+      c.s = (c.s + step) % P;
+      c.phase += step * 3;
+    }
+    const q = y.atS(c.s);
+    c.x = q[0]; c.z = q[1]; c.u = c.s / P;
+    if (Math.abs(q[2]) > 1e-4) c.dir = q[2] > 0 ? 1 : -1;
+  }
+  live.carts = carts.filter((c) => !c.done);
+}
 function updateAmbient(dt) {
   const s = tele.s;
   // CPU: windmill turns faster, Rift churns
   live.millAngle += dt * (0.25 + s.cpu * 4.5);
   live.riftPulse = Math.max(0, live.riftPulse - dt * 0.5);
-  // Disk: ore carts roll along the actual mine ↔ stonepile rail
-  const minePos = siteAt('mine'), rail = mineRail(minePos);
-  const mDir = rail.dir;
-  const railAx = rail.A[0], railAz = rail.A[1];
-  const railBx = rail.B[0], railBz = rail.B[1];
-  const railLen = Math.max(1.5, Math.hypot(railBx - railAx, railBz - railAz));
-  live.cartAcc += dt * (s.disk * 0.55 + 0.01);
-  if (live.cartAcc > 1 && live.carts.length < 3) {
-    live.cartAcc = 0;
-    live.carts.push({ x: railAx, z: railAz, u: 0, dir: 1, speed: 1.4 + s.disk * 2.5, wait: 0, load: true, phase: 0 });
-    burst(minePos.x, minePos.z - 0.6, 0.6, 4, 'dust');
-  }
-  for (const c of live.carts) {
-    if (c.u == null) c.u = 0.5;
-    if (c.wait > 0) {
-      c.wait -= dt;
-      c.x = lerp(railAx, railBx, c.u);
-      c.z = lerp(railAz, railBz, c.u);
-      if (c.wait <= 0) { c.dir = -1; c.load = false; }
-      continue;
-    }
-    const spdU = (c.speed * dt) / railLen;
-    c.u += (c.dir >= 0 ? 1 : -1) * spdU;
-    c.phase += dt * c.speed * 3;
-    if (c.dir >= 0 && c.u >= 1) { c.u = 1; c.wait = 1.2; burst(railBx - mDir * 0.4, railBz, 0.4, 3, 'dust'); }
-    else if (c.dir < 0 && c.u <= 0) { c.u = 0; c.done = true; }
-    c.x = lerp(railAx, railBx, clamp(c.u, 0, 1));
-    c.z = lerp(railAz, railBz, clamp(c.u, 0, 1));
-  }
-  live.carts = live.carts.filter((c) => !c.done);
+  // Disk: ore carts run round the mine yard's loop (mineYard): loaded out of the mine mouth along the near side, tipped
+  // at the stockpile, back round the far side empty. More storage activity: more carts and a quicker pace, never
+  // closer together than CART_GAP, and every one on the rail.
+  updateCarts(dt, s.disk);
   // Network: messenger birds cross the sky
   live.birdAcc += dt * (s.net * 1.6 + 0.02);
   if (live.birdAcc > 1 && live.birds.length < 14) {
@@ -1195,8 +1285,9 @@ function updateAmbient(dt) {
   live.birds = live.birds.filter((b) => b.x > -8 && b.x < 108);
   // RAM: fog creeps in under memory pressure
   live.fog = lerp(live.fog, smooth(invLerp(0.7, 0.95, s.ram)), 1 - Math.exp(-dt * 0.5));
-  // GPU: forge chimney smoke + sparks
+  // GPU: forge chimney sparks (Workshop Ink keeps the forge's fire in its hearth: the chimney only smokes, vitals.js)
   live.sparksAcc += dt * (0.3 + s.gpu * 6);
+  if (live.sparksAcc > 1 && WORKSHOP) live.sparksAcc = 0;
   if (live.sparksAcc > 1) {
     live.sparksAcc = 0;
     const fg = siteAt('forge');
@@ -1547,7 +1638,7 @@ function bindSubsystems() {
   bindAdvWorld({ S, toast, earn, note, refreshBonus, sfx, coreX: CORE_X, burst, expSpeed: () => B.expSpeed });
   const shared = {
     S, SITES, GATE_X, CORE_X, coreZ, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B,
-    siteAt, stoneSpotFor, mineRail, mineHome, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter, recenterPasture,
+    siteAt, stoneSpotFor, mineRail, mineHome, mineYard, yardFor, projDef, houseSpot, towerSpot, projSpot, isNight, feedScatter, recenterPasture,
     saveNow: () => pushToServer(save()),
     seen: (id, kind = 'spec') => {
       const k = `${kind}:${id}`;

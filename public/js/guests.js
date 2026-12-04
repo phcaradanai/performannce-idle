@@ -15,7 +15,7 @@ import { note } from './insight.js';
 import { biscuit, drawBiscuit, lifeDebug } from './moments.js';
 import { layoutPos, registerKeepProvider } from './layout.js';
 import { suggestFocus, focusWorldTarget, focusedPaintId, sceneToScreen } from './focus.js';
-import { SB, CRAFT } from './artdir.js';
+import { SB, CRAFT, VALLEY } from './artdir.js';
 import { inkWrap } from './craft.js';
 import { inked, inkWidth, isInking, inkColor } from './ink.js';
 
@@ -31,7 +31,7 @@ function material(ctx, color, x, y, r) {
   const wash = ctx.createRadialGradient(x - r * 0.33, y - r * 0.42, r * 0.06, x, y, r);
   wash.addColorStop(0, tint(color, 0.55));
   wash.addColorStop(0.55, color);
-  wash.addColorStop(1, shade(color, 0.28));
+  wash.addColorStop(1, shade(color, VALLEY ? 0.34 : 0.28));
   return wash;
 }
 // Long painted surfaces turn down and away from the same upper-left light as the round pieces.
@@ -39,7 +39,7 @@ function panelWash(ctx, color, left, top, right, bottom) {
   const wash = ctx.createLinearGradient(left, top, right, bottom);
   wash.addColorStop(0, tint(color, 0.39));
   wash.addColorStop(0.52, color);
-  wash.addColorStop(1, shade(color, 0.28));
+  wash.addColorStop(1, shade(color, VALLEY ? 0.35 : 0.28));
   return wash;
 }
 function line(ctx, pts, col, w) { ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, w); ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
@@ -124,6 +124,10 @@ function drawIceCream(ctx, x, y, s, t, v) {
   shadow(ctx, x, y, s * 1.9);
   const paint = (color, top, bottom) => panelWash(ctx, color, x - 1.30 * s, y - top * s, x + 1.44 * s, y - bottom * s);
   ctx.fillStyle = paint(PAL.cream, 1.95, 0.27); box(-1.7, 1.68, 0.3, 1.95, 0.32);
+  if (VALLEY) {
+    ctx.strokeStyle = shade(PAL.rose, 0.41);
+    ctx.lineWidth = Math.max(0.8, s * 0.043); ctx.stroke();
+  }
   ctx.fillStyle = paint(PAL.rose, 0.92, 0.27); box(-1.7, 1.72, 0.30, 0.76, 0.20);
   ctx.fillStyle = paint(mixHex(PAL.cream, PAL.rose, 0.66), 1.34, 0.42); box(1.09, 1.77, 0.37, 1.32, 0.24);
   ctx.fillStyle = paint(mixHex(PAL.glass, PAL.sky, 0.44), 1.82, 1.04); box(1.03, 1.55, 1.06, 1.71, 0.105);
@@ -156,6 +160,10 @@ function drawTuktuk(ctx, x, y, s, t, v) {
   A.drawPerson(ctx, X(0.75), y - 0.45 * s, s * 0.8, v.st.driver, t);
   ctx.fillStyle = panelWash(ctx, PAL.coral, x - s, y - 1.07 * s, x + 0.8 * s, y - 0.3 * s);
   box(-1.25, 0.38, 0.30, 1.05, 0.28);
+  if (VALLEY) {
+    ctx.strokeStyle = shade(PAL.coral, 0.48);
+    ctx.lineWidth = Math.max(0.8, s * 0.045); ctx.stroke();
+  }
   ctx.fillStyle = panelWash(ctx, PAL.mustard, x - 0.5 * s, y - 0.97 * s, x + 1.18 * s, y - 0.28 * s);
   box(0.2, 1.4, 0.3, 0.95, 0.33);
   ctx.fillStyle = tint(PAL.coral, 0.35); box(-1.2, 0.3, 0.75, 0.85, 0.05);
@@ -169,6 +177,11 @@ function drawTuktuk(ctx, x, y, s, t, v) {
   ctx.quadraticCurveTo(X(0.88), y - 2.42 * s, X(1.14), y - 2.30 * s);
   ctx.quadraticCurveTo(X(1.34), y - 2.19 * s, X(1.33), y - 2.02 * s);
   ctx.quadraticCurveTo(X(0), y - 1.93 * s, X(-1.37), y - 2.02 * s); ctx.fill();
+  if (VALLEY) {
+    ctx.strokeStyle = shade(PAL.teal, 0.5);
+    ctx.lineWidth = Math.max(0.8, s * 0.042); ctx.stroke();
+    line(ctx, [[X(-1.12), y - 2.07 * s], [X(1.12), y - 2.07 * s]], alpha(tint(PAL.teal, 0.38), 0.72), s * 0.035);
+  }
   for (let i = 0; i < 9; i++) { const ux = -1.25 + i * 0.3, sw = Math.sin(t * 4 + i) * 0.05 * s * (v.moving ? 2 : 1); ctx.fillStyle = i % 2 ? PAL.gold : PAL.rose; ctx.beginPath(); ctx.moveTo(X(ux) - 0.06 * s, y - 2.0 * s); ctx.lineTo(X(ux) + 0.06 * s, y - 2.0 * s); ctx.lineTo(X(ux) + sw, y - 1.78 * s); ctx.fill(); }
   wheel(ctx, X(-0.95), y - 0.3 * s, 0.3 * s, v.x * 2.4); wheel(ctx, X(1.15), y - 0.27 * s, 0.27 * s, v.x * 2.6);
   // the camera comes up while parked; a little lens glint
@@ -1195,8 +1208,8 @@ export function keepsakeSpot(id) {
   if (!base) return null;
   const [sx0, sz0] = base;
   const lp = layoutPos('keep:' + id, sx0, sz0);
-  let z = cam.view === 'top' && !S.layout?.pos?.['keep:' + id] && sz0 > 3.8 ? 3.5 : lp.z;
-  if (cam.view === 'top' || S.loc !== 'vale') z = Math.min(z, topShoreZ(lp.x) - 1.2);
+  let z = lp.z;
+  if (S.loc !== 'vale') z = Math.min(z, topShoreZ(lp.x) - 0.55);
   const y = id === 'mechaTree' ? 1.4 : id === 'tinPup' ? 0.5 : 0.9;
   return { x: lp.x, z, y, movable: true };
 }
@@ -1504,7 +1517,7 @@ export function collectGuests({ add, light, hit, isHover, hoverRing }, t, night)
   }
   // the statue walk
   (S.statues || []).forEach((k, i) => {
-    const [x, z] = STATUE_SPOTS[i] || STATUE_SPOTS[0];
+    const [x, z] = statueSpot(i);
     if (!onScreenX(x)) return;
     add(x, z, (ctx) => {
       const q = Pc(x, z, 0), s = cam.ks;
@@ -1583,6 +1596,7 @@ export function portrait(k, mode = 'color') {
 export const statueSprite = (k) => portrait(k, 'stone');
 export function statueCost(n = (S.statues || []).length) { return { gold: Math.round((60000 * 1.6 ** n) / 1000) * 1000, stone: 500 + 250 * n }; }
 export const STATUE_MAX = STATUE_SPOTS.length;
+export const statueSpot = (i) => STATUE_SPOTS[i] || STATUE_SPOTS[0];
 
 // ------------------------------------------------------------------ heraldry: emblems for the castle banners
 export const EMBLEMS = {

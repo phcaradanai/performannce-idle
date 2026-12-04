@@ -32,8 +32,8 @@ Build every model in this order. Each step is checked before the next.
 
 ### The igloo lesson
 
-The tundra igloo (`rifts.js`, `case 'igloo'`) is the clearest single example of a dimensional model in the game, and the
-pattern to copy:
+The Frostmere Igloo (`iglooModel` in `valley-art.js`) is the pattern for a
+rounded building with a strong outline and quiet surface detail:
 
 1. **One drawn silhouette** (`Path2D`) with a slightly uneven outline, not a stack of circles.
 2. **A diagonal wash** from a tinted upper front to a cool, shaded lower back, so the whole form turns away from the light.
@@ -41,6 +41,22 @@ pattern to copy:
    them lean with the curve. The texture *is* the shading.
 4. **A second mass with its own light** (the entry tunnel), overlapping the first, so depth reads from the overlap.
 5. **A recess that goes in**: the doorway darkens from its top edge inward and glows only from a real source at night.
+
+The Valley Ink variant gives the entry a separate inset collar, with the
+darkest value at the back of the opening. The outer line is just stronger
+than the blue course lines. Each lit lip follows the bow of its seam and
+the entry sits on the same snow plane as the dome. The classic province
+painter stays available through Crafted Ink.
+
+### The Cozy Barn
+
+Draw the gambrel's two pitches on the front and carry both breaks into the
+return face. A narrow eave casts a shadow onto the wall. Recess the double
+doors, keep the diagonal braces muted and let the stone footing carry the
+building into its contact shadow. At the higher angle show more of the
+roof with a deeper return. The three levels use the same entrance and
+world anchor, with different roof materials and storage props. Paint and
+bake the silhouette before placing the small night light at the loft.
 
 The lighthouse uses the same approach on a taller form. Its tapered tower carries the painted bands, the dark gallery
 frames the lamp, and the curved cap sits over the glass as a separate mass. The sailboat follows this logic in cloth and
@@ -52,13 +68,29 @@ bowed seams, following the igloo's block courses.
 | Rule | Do | Don't |
 | --- | --- | --- |
 | Masses | Rounded volumes that overlap (barrel body plus withers plus haunch). Tapered limbs. | Flat ovals on stick legs. Rectangles standing in for bodies. |
-| Edges | A soft edge in a shade of the model's own colour, or no line at all. | A grey ink ring around everything (it flattens the form). |
+| Edges | A slim, softly tinted charcoal silhouette and lighter interior drawing. Foliage, mist and distant models can carry softer edges. | A heavy continuous ring with equally dark seams and material marks. |
 | Light | Highlight on the upper front, shade on the lower back. It flips with `face`, and that is fine. | Uniform flat fills. Gradients lit from below. |
 | Detail | Detail that stays readable at game size: the crab's eye stalks, the cow's spots, the goat's beard. | Detail smaller than one pixel at game size (it only adds noise and cost). |
 | Proportion | Storybook: heads 1.2–1.5× real, bodies chunky. Landmarks stay in their real places. | Changing what an animal *is* (a crab with a pig's body, a sphinx with no lion). |
 | Colour | Through `PAL` and `H()`, so palettes and seasons apply. In foes every colour goes through `C()` (the hit flash). | Raw hex strings. |
 
 ### Materials
+
+For Overlook Ink, use `contourWidth(px)` from `public/js/contours.js` for outer edges and fractions of that
+weight for interior edges. Here `px` is one screen or bake pixel in the painter's coordinates. For crafted
+parts, `lw(px, 'in')` is about two-thirds of the silhouette and `lw(px, 'fine')` about half. Use the roof
+return and timber of the Cozy Barn, the beveled Igloo entrance, and the close-set orchard trees next to
+the forge as benchmarks. Keep the model's colour in its seams and bent faces. Draw the brighter material
+face inside the contour and avoid doubling the line where two solids join. For rigged sky cameos, the
+`edgeDepth` option reduces both weight and contrast while preserving the character's shape and gesture.
+
+**Foes (Workshop Ink).** A foe's painter draws only its fills, seams and details. The outer contour is added once for the
+whole figure by `inkedFigure()` in `art.js`, a silhouette pass in `mixHex(PAL.ink, theme.shadeCol, 0.3)` about
+`contourWidth(1.05)` wide, so a new foe needs no outline of its own and should not stroke its outer edge dark. Keep seams
+lighter than that edge (`shade(colour, 0.35)` at partial alpha) and show volume with a lit top plane and a shaded
+underside rather than a flat fill. The golem (chiselled stones) and the wraith (robe folds, shaded far side, hood rim)
+are the worked examples. Compare a new foe on the *Creatures* contact sheet beside the crab, beetle, tin soldier and brute at
+the same `ks`, then on the road.
 
 | Material | How to paint it | Approved example |
 | --- | --- | --- |
@@ -79,6 +111,7 @@ bowed seams, following the igloo's block courses.
 | View | Where | What changes |
 | --- | --- | --- |
 | **Side** | Horizontal docks (top, bottom, showcase); the expedition pane; Lab sheets by default | The designed pose: a three-quarter elevation, camera a little above eye level, facing ±x |
+| **Showcase** | Fullscreen | An oblique ground projection with more space between rows. Valley Ink houses and the Barn show deeper roof faces. Models and their hit regions share the same world anchor. |
 | **Top** | Vertical docks (left, right) | The camera is high. Show *more top and less side*: shorter walls and taller roofs on buildings, shorter trunks on trees. Animals and the cat get shorter legs (×0.55), a deeper back (×1.22) and a rounder contact shadow. |
 | Screen | Glass moments, the HUD | Drawn on the glass, not in the world |
 

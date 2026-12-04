@@ -3,6 +3,9 @@ import { worldBox } from './focus-occlusion.js';
 import { cam, Pc, onScreenX, topShoreZ, sceneryScale } from './cam.js';
 import { PAL, theme, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
 import { t as tr } from './i18n.js';
+import { VALLEY } from './artdir.js';
+import { blit, sprite } from './art.js';
+import { barnModel, farmModel } from './valley-art.js';
 import './pasture-text.js';
 
 let W = null; // bound { S, live, canAfford, pay, toast, note, refreshBonus, sfx, siteAt, burst, isNight }
@@ -323,10 +326,10 @@ const pe = (g, x, y, rx, ry, rot = 0) => { rx = Math.max(0.001, rx); ry = Math.m
 // one warm key light from above and in front; the belly turns into its own shade
 function vol(g, c, x, y, rx, ry) {
   const gr = g.createRadialGradient(x + rx * 0.25, y - ry * 0.6, Math.min(rx, ry) * 0.08, x, y, Math.max(rx, ry) * 1.3);
-  gr.addColorStop(0, tint(c, 0.3)); gr.addColorStop(0.55, c); gr.addColorStop(1, shade(c, 0.22));
+  gr.addColorStop(0, tint(c, 0.3)); gr.addColorStop(0.55, c); gr.addColorStop(1, shade(c, VALLEY ? 0.32 : 0.22));
   return gr;
 }
-const softEdge = (g, c, lw) => { g.strokeStyle = alpha(shade(c, 0.5), 0.45); g.lineWidth = lw; g.stroke(); };
+const softEdge = (g, c, lw) => { g.strokeStyle = alpha(shade(c, 0.5), VALLEY ? 0.58 : 0.45); g.lineWidth = lw; g.stroke(); };
 // a tapered leg (thick at the body), with a hoof or foot; hock > 0 bends the joint backwards like a hind leg
 function leg(g, x, len, w, col, foot, swing, hock = 0) {
   const x1 = x + swing, xm = x + swing * 0.5 - hock * len;
@@ -555,9 +558,24 @@ export function drawAnimal(g, a, u, t, o = {}) {
 
 // ------------------------------------------------------------------ farm painters (the game and the Visual Lab draw with these)
 // The Cozy Barn at screen point (x, y), s = px per world unit, lvl 1-3 (wider and taller each level; Lv3 has a blue roof).
-export function drawBarn(ctx, x, y, s, lvl, { top = cam.view === 'top', night = 0, light = null } = {}) {
+export function drawBarn(ctx, x, y, s, lvl, { top = cam.view === 'top', night = 0, light = null, cached = false } = {}) {
   const p = [x, y];
   const w = (2.4 + lvl * 0.25) * s, h = (top ? 1.0 : 1.55 + lvl * 0.12) * s;
+  if (VALLEY) {
+    const high = top || (cached && cam.showcase), lit = night > 0.24;
+    const wallHeight = h / s * (cached && cam.showcase ? 0.93 : 1);
+    if (cached) {
+      const model = sprite(`barn:${lvl}:${high}:${lit}`, w / s + 1.9, wallHeight + 1.8,
+        (g, _view, px) => barnModel(g, w / s, wallHeight, px, { high, lvl, lit, spriteSnow: true }));
+      blit(ctx, model, x, y, s / cam.ks);
+    } else {
+      ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+      barnModel(ctx, w / s, wallHeight, 1 / s, { high, lvl, lit });
+      ctx.restore();
+    }
+    if (lit) light?.(x, y - (wallHeight * 0.87 + 0.33) * s, s * 1.45, PAL.emberHot, night * 0.62);
+    return { w, h };
+  }
   const rd = 0.42 * s, ry = rd * (top ? 0.5 : 0.34);
   const wallCol = mixHex(PAL.coral, PAL.wood, 0.25);
   const roofCol = lvl >= 3 ? PAL.roofBlue : PAL.roofSand;
@@ -597,7 +615,14 @@ export function drawBarn(ctx, x, y, s, lvl, { top = cam.view === 'top', night = 
   return { w, h };
 }
 
+function paintFarmProp(ctx, kind, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  farmModel(ctx, kind, 1 / s);
+  ctx.restore();
+}
+
 export function drawScarecrow(ctx, x, y, s) {
+  if (VALLEY) return paintFarmProp(ctx, 'scarecrow', x, y, s);
   const p = [x, y];
   ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.4, s * 0.1);
   ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 1.35 * s); ctx.moveTo(p[0] - 0.5 * s, p[1] - 0.95 * s); ctx.lineTo(p[0] + 0.5 * s, p[1] - 0.95 * s); ctx.stroke();
@@ -607,17 +632,20 @@ export function drawScarecrow(ctx, x, y, s) {
 }
 export function drawHives(ctx, x, y, s, t = 0) {
   const p = [x, y];
-  for (const ox of [-0.35, 0.35]) {
+  if (VALLEY) paintFarmProp(ctx, 'hives', x, y, s);
+  else for (const ox of [-0.35, 0.35]) {
     ctx.fillStyle = PAL.wheat; ell(ctx, p[0] + ox * s, p[1] - 0.35 * s, 0.25 * s, 0.34 * s);
     ctx.fillStyle = PAL.woodDark; circ(ctx, p[0] + ox * s, p[1] - 0.18 * s, 0.06 * s);
   }
   ctx.fillStyle = PAL.gold;
   for (let i = 0; i < 4; i++) {
     const bx = p[0] + Math.sin(t * 3.1 + i * 2) * 0.55 * s, by = p[1] - 0.7 * s + Math.cos(t * 4.2 + i) * 0.22 * s;
-    ctx.fillRect(bx - 1, by - 1, 2.2, 2.2);
+    if (VALLEY) ell(ctx, bx, by, Math.max(0.8, s * 0.045), Math.max(0.65, s * 0.03));
+    else ctx.fillRect(bx - 1, by - 1, 2.2, 2.2);
   }
 }
 export function drawTrough(ctx, x, y, s) {
+  if (VALLEY) return paintFarmProp(ctx, 'trough', x, y, s);
   const p = [x, y];
   ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);
   ctx.fillStyle = PAL.water; ctx.fillRect(p[0] - 0.55 * s, p[1] - 0.33 * s, 1.1 * s, 0.14 * s);
@@ -634,7 +662,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const bz = safeZ(bp.x, bp.z);
     if (onScreenX(bp.x, 5)) add(bp.x, bz, (ctx) => {
       const p = Pc(bp.x, bz, 0), s = cam.ks * sceneryScale(bp.x, bz);
-      const { w, h } = drawBarn(ctx, p[0], p[1], s, f.barn, { top, night, light });
+      const { w, h } = drawBarn(ctx, p[0], p[1], s, f.barn, { top, night, light, cached: true });
       if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], w * 0.62, PAL.cream, t);
       hit(p[0] - w * 0.55, p[1] - h - s, p[0] + w * 0.55, p[1] + 2, 'barn', 'barn', tr('lbl.barn'));
     }, 0, { id: 'pasture', key: 'barn', cover: 'local',

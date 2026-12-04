@@ -205,26 +205,28 @@ function kites(add, t) {
 }
 
 // the road, cobbled (painted into the cached ground by render.js)
-export function cobbleRoad(ctx, poly) {
+export function cobbleRoad(ctx, poly, opts = null) {
   if (!shown('road')) return;
+  const Pfn = opts?.P || P;
+  const k = opts?.k ?? cam.k, kz = opts?.kz ?? cam.kz, ks = opts?.ks ?? cam.ks, depthF = opts?.depthF ?? cam.depthF;
   const [base, mortar] = styleOf('road'), side = cam.view === 'side';
   poly(); ctx.fillStyle = mortar; ctx.fill();
-  if (CRAFT) { ctx.save(); poly(); ctx.clip(); cfCobbles(ctx, P, roadZ, base, mortar, side, cam.k, cam.kz, cam.depthF); ctx.restore(); return; }
+  if (CRAFT) { ctx.save(); poly(); ctx.clip(); cfCobbles(ctx, Pfn, roadZ, base, mortar, side, k, kz, depthF); ctx.restore(); return; }
   // the stones: rows of rounded setts with mortar between, a lit edge on each
-  const band = side ? 1.9 * cam.k * cam.depthF : 1.9 * cam.kz, rows = side ? 3 : 4;
-  const rx = side ? mx(2.2, cam.k * 0.27) : mx(1.6, band / rows * 0.42), ry = side ? mx(0.8, band / rows * 0.36) : mx(1.4, cam.k * 0.26);
+  const band = side ? 1.9 * k * depthF : 1.9 * kz, rows = side ? 3 : 4;
+  const rx = side ? mx(2.2, k * 0.27) : mx(1.6, band / rows * 0.42), ry = side ? mx(0.8, band / rows * 0.36) : mx(1.4, k * 0.26);
   const step = side ? 0.62 : 0.6;
   for (let r = 0; r < rows; r++) {
     const off = -0.95 + (r + 0.5) * (1.9 / rows), shift = r % 2 ? step / 2 : 0;
     for (let x = 3.2 + shift; x <= 94.8; x += step) {
-      const p = P(x, roadZ(x) + off, 0), v = ((x * 7.3 + r * 3.1) % 1) * 0.18;
+      const p = Pfn(x, roadZ(x) + off, 0), v = ((x * 7.3 + r * 3.1) % 1) * 0.18;
       ctx.fillStyle = mixHex(base, mortar, v); ctx.beginPath(); ctx.ellipse(p[0], p[1], rx, ry, 0, 0, TAU); ctx.fill();
       ctx.fillStyle = alpha('#ffffff', 0.3); ctx.fillRect(p[0] - rx * 0.5, p[1] - ry * 0.7, rx * 0.8, Math.max(0.8, ry * 0.4));
     }
   }
   // kerbstones along both edges
-  ctx.strokeStyle = mortar; ctx.lineWidth = mx(1.5, cam.ks * 0.16);
-  for (const e of [-0.95, 0.95]) { ctx.beginPath(); for (let x = 3; x <= 95; x += 1.5) { const p = P(x, roadZ(x) + e, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
+  ctx.strokeStyle = mortar; ctx.lineWidth = mx(1.5, ks * 0.16);
+  for (const e of [-0.95, 0.95]) { ctx.beginPath(); for (let x = 3; x <= 95; x += 1.5) { const p = Pfn(x, roadZ(x) + e, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
 }
 
 // the castle in its finery: long tapestries from the battlement, bunting, and a lit facade at night

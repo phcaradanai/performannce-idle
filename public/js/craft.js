@@ -15,7 +15,8 @@
 //
 // Every function takes `px`, the size of one device pixel in the units being drawn, so the same call works inside a
 // cached sprite (world units) or on the foreground canvas (screen pixels).
-import { CRAFT } from './artdir.js';
+import { CRAFT, VALLEY, OVERLOOK } from './artdir.js';
+import { contourWidth } from './contours.js';
 import { PAL, theme, mixHex, alpha, shade, tint, mulberry, TAU, clamp } from './util.js';
 import { inkCol, stroke, fill, wpoly, wline, wellipse, marks } from './inkwell.js';
 export { CRAFT };
@@ -28,7 +29,10 @@ export const sideC = (c, k = FACE.side) => shade(c, k);
 export const underC = (c, k = FACE.under) => shade(c, k);
 // ink weights: silhouette, structure, material marks (multiples of one device pixel, never below one)
 export const EDGE = { out: 1.5, in: 1.05, fine: 0.8 };
-export const lw = (px, tier = 'out', size = 1) => Math.max(px, px * EDGE[tier] * clamp(size, 0.8, 2.2));
+const OVERLOOK_EDGE = { out: 1, in: 0.68, fine: 0.48 };
+export const lw = (px, tier = 'out', size = 1) => OVERLOOK
+  ? contourWidth(px, OVERLOOK_EDGE[tier] * clamp(size, 0.85, 1.18))
+  : Math.max(px, px * EDGE[tier] * clamp(size, 0.8, 2.2));
 
 // ------------------------------------------------------------------ contact
 // a contact shadow on the ground at (x, y): a soft pool offset away from the light and a tight dark core
@@ -230,14 +234,22 @@ export function conform(c, dpr = 1) {
   const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
   const [ir, ig, ib] = hex(inkCol()), [lr, lg, lb] = hex(theme.key || '#fff4e0'), [sr, sg, sb] = hex(theme.shadeCol);
   const solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && a0[y * w + x] >= 160;
-  const R = Math.max(1, Math.round(dpr * 0.9)), off = Math.max(1, Math.round(dpr * 1.6));
+  const R = Math.max(1, Math.round(dpr * (OVERLOOK ? 0.68 : 0.9))), off = Math.max(1, Math.round(dpr * 1.6));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, p = i * 4;
     if (a0[i] < 160) {
       // contour: a clear pixel touching the solid body
       let hit = false;
-      for (let dy = -R; dy <= R && !hit; dy++) for (let dx = -R; dx <= R; dx++) if ((dx || dy) && solid(x + dx, y + dy)) { hit = true; break; }
-      if (hit) { const k = 0.9, ia = a0[i] / 255; d[p] = d[p] * ia * (1 - k) + ir * k; d[p + 1] = d[p + 1] * ia * (1 - k) + ig * k; d[p + 2] = d[p + 2] * ia * (1 - k) + ib * k; d[p + 3] = Math.max(a0[i], 225); }
+      for (let dy = -R; dy <= R && !hit; dy++) for (let dx = -R; dx <= R; dx++) {
+        if ((dx || dy) && (!OVERLOOK || dx * dx + dy * dy <= R * R) && solid(x + dx, y + dy)) { hit = true; break; }
+      }
+      if (hit) {
+        const k = 0.9, ia = a0[i] / 255;
+        d[p] = d[p] * ia * (1 - k) + ir * k;
+        d[p + 1] = d[p + 1] * ia * (1 - k) + ig * k;
+        d[p + 2] = d[p + 2] * ia * (1 - k) + ib * k;
+        d[p + 3] = Math.max(a0[i], OVERLOOK ? 157 : VALLEY ? 174 : 225);
+      }
       continue;
     }
     // form light along the silhouette: lit toward the light, shade away from it
@@ -292,12 +304,16 @@ export function inkWrap(ctx, x, y, w, h, draw, weight = 1, key = null, hz = 12) 
   if (out.width < W || out.height < H) { out.width = Math.max(out.width, W + 8); out.height = Math.max(out.height, H + 8); }
   const go = out.getContext('2d');
   go.setTransform(1, 0, 0, 1, 0, 0); go.globalCompositeOperation = 'source-over'; go.globalAlpha = 1; go.clearRect(0, 0, out.width, out.height);
-  const scale = Math.hypot(M.a, M.b), r = Math.max(1, Math.round(scale * 0.9 * weight));
+  const scale = Math.hypot(M.a, M.b);
+  const r = OVERLOOK ? scale * 0.73 * weight : Math.max(1, Math.round(scale * 0.9 * weight));
   // ink silhouette
   gb.setTransform(1, 0, 0, 1, 0, 0); gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = 1; gb.clearRect(0, 0, W + 2, H + 2);
   gb.drawImage(a, 0, 0);
   gb.globalCompositeOperation = 'source-in'; gb.fillStyle = inkCol(); gb.fillRect(0, 0, W, H);
-  for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r], [0, r], [-r, -r], [r, r], [-r, r], [r, -r]]) go.drawImage(b, 0, 0, W, H, dx, dy, W, H);
+  go.globalAlpha = OVERLOOK ? 0.72 : 1;
+  for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r], [0, r]]) go.drawImage(b, 0, 0, W, H, dx, dy, W, H);
+  if (!OVERLOOK) for (const [dx, dy] of [[-r, -r], [r, r], [-r, r], [r, -r]]) go.drawImage(b, 0, 0, W, H, dx, dy, W, H);
+  go.globalAlpha = 1;
   go.drawImage(a, 0, 0, W, H, 0, 0, W, H);
   // form light: the upper-left rim (where the shape is not covered by itself shifted down-right) takes the key
   const o = Math.max(1, Math.round(scale * 1.2));

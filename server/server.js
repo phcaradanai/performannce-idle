@@ -183,10 +183,11 @@ function sample() {
 let windowReady = false;
 let fullscreenHidden = false;
 let shellGaveUp = false;
+let showcase = false;
 
 function agentSend(line) { try { agent?.child?.stdin.write(line + '\n'); } catch (_) {} }
 function agentConfig() {
-  agentSend(`cfg ${prefs.edge} ${prefs.size} ${prefs.mode} ${prefs.taskbar ? 1 : 0} ${prefs.hideFullscreen ? 1 : 0}`);
+  agentSend(`cfg ${showcase ? 'showcase' : prefs.edge} ${prefs.size} ${prefs.mode} ${prefs.taskbar ? 1 : 0} ${prefs.hideFullscreen ? 1 : 0}`);
 }
 const startAgent = () => {
   const h = supervise('shell',
@@ -478,7 +479,7 @@ const server = http.createServer((req, res) => {
     }
   }
   if (p === '/api/prefs') {
-    if (req.method === 'GET') return json(res, 200, { ...prefs, app: APP && WIN, windowReady });
+    if (req.method === 'GET') return json(res, 200, { ...prefs, app: APP && WIN, windowReady, showcase });
     return readBody(req, (body) => {
       let inc = {};
       try { inc = sanitize(JSON.parse(body)); } catch (_) { return json(res, 400); }
@@ -500,6 +501,14 @@ const server = http.createServer((req, res) => {
       try { c = JSON.parse(body); } catch (_) {}
       if (c.op === 'expand') agentSend(`expand ${Math.max(0, Math.min(900, Math.round(+c.px || 0)))}`);
       else if (c.op === 'show') { if (windowReady) agentSend('show'); else openBrowser(); }
+      else if (c.op === 'showcase') {
+        if (!allowed(req)) return json(res, 403);
+        if (!agent?.child || !windowReady || typeof c.on !== 'boolean') return json(res, 409);
+        showcase = c.on;
+        agentSend('expand 0');
+        agentConfig();
+        return json(res, 200, { showcase });
+      }
       // local scripting/testing: drive the page (open the Almanac on a tab, switch language)
       else if (c.op === 'ui') { const msg = 'event: ui' + String.fromCharCode(10) + 'data: ' + JSON.stringify(c) + String.fromCharCode(10, 10); for (const r of clients) { try { r.write(msg); } catch (_) {} } }
       else if (c.op === 'desktopShortcut') shortcut('desktop', true);

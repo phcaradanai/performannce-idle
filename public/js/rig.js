@@ -33,6 +33,8 @@
 //   `tint` { matId: '#hex' } recolours materials for this draw, `hide` [partId] leaves parts (and their children) out
 import { PAL, theme, themeGen, mixHex, alpha, H, clamp } from './util.js';
 import { inkCol } from './inkwell.js';
+import { VALLEY, OVERLOOK } from './artdir.js';
+import { contourWidth } from './contours.js';
 import { drawFire, fireCols } from './fire.js';
 import KITS from './models/kit.js';
 
@@ -298,7 +300,9 @@ function build(part, M, V, ppu) {
 }
 
 // ---------------------------------------------------------------- painters (all in model units; S carries style)
-function inkW(S, k = 1) { return clamp(S.ppu * S.inkU * k, 0.7, 2.4) / S.ppu; }
+function inkW(S, k = 1) {
+  return OVERLOOK ? contourWidth(1 / S.ppu, k * (1 - S.edgeDepth * 0.25)) : clamp(S.ppu * S.inkU * k, 0.7, 2.4) / S.ppu;
+}
 // a cel-shaded convex solid: lit body, a hard shadow crescent away from the key light, an optional gloss chip
 function solid(g, S, path, c, rad, part, lamp = false, md = 'both') {
   const m = S.mats[part.mat] || S.mats._;
@@ -417,7 +421,9 @@ export function drawRig(g, model, o = {}) {
   const mats = resolveMats(model, o.tint);
   mats._ = mats._ || { base: '#cccccc', shade: '#999999', lite: '#eeeeee', back: '#999999', ink: true };
   // key light from the upper left of the picture (mirrored cameos keep the light where the world has it)
-  const S = { ppu, t: o.t || 0, mats, ink: o.ink || inkCol(), inkU: model.ink ?? 0.045, lx: mirrored ? 0.55 : -0.55, ly: -0.84,
+  const edgeDepth = o.edgeDepth ?? 0;
+  const ink = o.ink || (OVERLOOK && edgeDepth ? mixHex(inkCol(), theme.shadeCol, 0.6 * edgeDepth) : inkCol());
+  const S = { ppu, t: o.t || 0, mats, ink, edgeDepth, inkU: (model.ink ?? 0.045) * (VALLEY ? 0.88 : 1), lx: mirrored ? 0.55 : -0.55, ly: -0.84,
     flat: o.flat || null, glow: o.glow ?? 1, wind: o.wind, fc: fireCols() };
   const items = [], hidden = o.hide?.length ? new Set() : null;
   for (const { M, vis, p } of P.values()) {

@@ -11,6 +11,8 @@ import { blit, sprite } from './art.js';
 import { PAL, alpha, rand, pick, clamp, applyTheme, themeId, TAU, mixHex, tint, shade, retune, H, theme } from './util.js';
 import { t as tr } from './i18n.js';
 import { note } from './insight.js';
+import { VALLEY } from './artdir.js';
+import { iglooModel, provinceModels } from './valley-art.js';
 
 export const PACKS = {
   gloom: { mobs: ['slime', 'imp', 'boar'], a: '#ae9ec5', b: '#78628c', core: '#f6e3ff', fx: 'magic', cost: null },
@@ -116,8 +118,8 @@ export function applyLook() {
   const loc = location(), top = cam.view === 'top';
   for (const o of decor) {
     if (o.grove || o.kind === 'lamp' || o.kind === 'prop') { o.hide = false; continue; }
-    // from above, keep all natural decor (trees, bushes, rocks, flowers) strictly on dry land
-    if (top && loc !== 'vale' && o.z > topShoreZ(o.x) - (loc === 'coast' ? 0.55 : 0.25)) { o.hide = true; continue; }
+    // keep all natural decor strictly on dry land when outside the Vale
+    if (loc !== 'vale' && o.z > topShoreZ(o.x) - (loc === 'coast' ? 0.55 : 0.25)) { o.hide = true; continue; }
     if (o.kind !== 'tree') { o.hide = false; continue; }
     const r = ((o.seed || 0) * 9301 + 49297) % 233280 / 233280;
     o.hide = loc === 'coast' ? (o.x > 70 && o.z > 0) || (o.z > 5 && r < 0.45)
@@ -294,11 +296,11 @@ const SEAL_BODY = new Path2D('M-.67 -.22C-.39 -.48 -.07 -.62 .29 -.43Q.54 -.33 .
 const SEAL_FLIPPER = new Path2D('M.25 -.16Q.18 .016 -.078 .005Q-.15 -.07 .066 -.184Z');
 
 // ground props: what lives in each province (depth-sorted with the diorama)
-// Each entry: [kind, x, sideZ, topZ?]
+// Each entry: [kind, x, z] — anchored to one world coordinate across every dock orientation.
 const PROPS = {
-  coast: [['dock', 82, 5.9, 5.05], ['ship', 84.5, 7.3, 6.45], ['lighthouse', 89.5, null, 4.95], ['nets', 28.2, 6.6, 4.15], ['barrels', 31.6, 6.2, 4.1], ['boatUp', 11.2, -6.4, 4.15], ['buoy', 92, -6.4, 5.95], ['shell', 40.5, 6.6, 4.25], ['gull', 60, 5.9, 5.8], ['gull', 20, 5.8, 5.7], ['crabpot', 46.2, -5.6, 4.15]],
-  dune: [['column', 76, 4.6, 3.8], ['column', 79, 5.2, 4.35], ['head', 85.5, 4.8, 4.2], ['obelisk', 90.5, -4.4, -4.4], ['arch', 72.5, -5.0, -4.8], ['cactus', 63.5, 5.8, 3.9], ['cactus', 8.4, -6.4, -5.6], ['palm', 2.2, -5.2, -5.0], ['palm', 1.2, -3.0, -2.9], ['tent', 29.6, 6.6, 4.1], ['skull', 72.8, 4.0, 3.6], ['lizard', 58.5, -4.9, -4.8]],
-  tundra: [['igloo', 76.5, 4.8, 3.9], ['igloo', 81, 5.6, 4.35], ['fishhole', 85.5, -4.4, -4.4], ['snowman', 13.4, -6.3, -5.6], ['ice', 90, 4.2, 5.5], ['ice', 70.5, 5.2, 5.4], ['sled', 29.2, 6.6, 4.1], ['totem', 64.5, 5.6, 3.9], ['seal', 88.5, -5.6, 5.6]],
+  coast: [['dock', 82, 6.9], ['ship', 84.5, 8.1], ['lighthouse', 89.5, 6.45], ['nets', 28.2, 6.6], ['barrels', 31.6, 6.2], ['boatUp', 11.2, -6.4], ['buoy', 92, -6.4], ['shell', 40.5, 6.6], ['gull', 60, 5.9], ['gull', 20, 5.8], ['crabpot', 46.2, -5.6]],
+  dune: [['column', 76, 4.6], ['column', 79, 5.2], ['head', 85.5, 4.8], ['obelisk', 90.5, -4.4], ['arch', 72.5, -5.0], ['cactus', 63.5, 5.8], ['cactus', 8.4, -6.4], ['palm', 2.2, -5.2], ['palm', 1.2, -3.0], ['tent', 29.6, 6.6], ['skull', 72.8, 4.0], ['lizard', 58.5, -4.9]],
+  tundra: [['igloo', 76.5, 4.8], ['igloo', 81, 5.6], ['fishhole', 85.5, -4.4], ['snowman', 13.4, -6.3], ['ice', 90, 5.4], ['ice', 70.5, 5.2], ['sled', 29.2, 6.6], ['totem', 64.5, 5.6], ['seal', 88.5, -5.6]],
 };
 const DRESS = {
   coast: { hats: ['kerchief', 'cap', 'kerchief'], cloth: ['sky', 'teal', 'cream'], cloth2: 'sky', capc: 'coral' },
@@ -327,26 +329,27 @@ export const PROP_LIST = () => [...new Set(Object.entries(PROPS).flatMap(([loc, 
 // where the first prop of a kind stands in this view (the Lab's 'Show in scene' finds it here)
 export function propSpot(loc, kind) {
   const s = PROPS[loc]?.find((p) => p[0] === kind); if (!s) return null;
-  const z = cam.view === 'top' ? (s[3] ?? s[2]) : s[2];
-  return z == null ? null : { x: s[1], z, big: PROP_BIG[kind] || 1 };
+  return { x: s[1], z: s[2], big: PROP_BIG[kind] || 1 };
 }
-export function drawPropAt(ctx, kind, x, y, s, t, night = 0) { prop(ctx, kind, [x, y], s * (PROP_BIG[kind] || 1), t, night, () => {}); }
-export function collectProvince({ add, light }, P, t, night) {
+export function drawPropAt(ctx, kind, x, y, s, t, night = 0) { prop(ctx, kind, [x, y], s * (PROP_BIG[kind] || 1), t, night, () => {}, false); }
+export function collectProvince({ add, light, hit }, P, t, night) {
   const loc = location();
   dress(loc);
   const list = PROPS[loc];
   if (!list) return;
   // in the bird's-eye view the province's edge shows: sea, dunes or ice along the far side
-  if (cam.view === 'top') { add(-100, 9, (ctx) => edgeBand(ctx, loc, t, P), -1e6); add(50, 6.7, (ctx) => edgeTraffic(ctx, loc, t, P), 0); }
+  if (cam.view === 'top') { add(-100, 9, (ctx) => edgeBand(ctx, loc, t, P), -1e6); add(50, 7.6, (ctx) => edgeTraffic(ctx, loc, t, P), 0); }
   const BIG = PROP_BIG;
   const top = cam.view === 'top';
   for (const propSite of list) {
-    const [kind, x, zSide, zTop] = propSite;
-    if (!top && zSide == null) continue;
-    const z = top ? (zTop ?? zSide) : zSide;
-    const k = (BIG[kind] || 1) * (top && z > 4.8 ? 0.84 : 1);
+    const [kind, x, z] = propSite;
+    const k = (BIG[kind] || 1) * (top && z > 6.2 ? 0.88 : 1);
     const large = ['ship', 'lighthouse', 'palm', 'column', 'obelisk', 'arch', 'igloo', 'tent', 'head', 'dock'].includes(kind);
-    add(x, z, (ctx) => prop(ctx, kind, P(x, z, 0), cam.ks * k, t, night, light), kind === 'dock' ? -0.5 : 0,
+    add(x, z, (ctx) => {
+      const q = P(x, z, 0), sx = q[0], sy = q[1], s = cam.ks * k;
+      prop(ctx, kind, q, s, t, night, light);
+      if (kind === 'igloo') hit?.(sx - s * 1.44, sy - s * 1.39, sx + s * 1.45, sy + s * 0.19, 'province', propSite, tr('prop.igloo'));
+    }, kind === 'dock' ? -0.5 : 0,
       { id: 'prov:' + kind, key: propSite, cover: large ? 'local' : 'whole', bounds: () => worldBox(x, z, (kind === 'ship' ? 3.35 : 2.8) * k, (kind === 'gull' ? 4.1 : 5.8) * k, 0.8) });
   }
 }
@@ -429,7 +432,39 @@ const PROP_BOX = {
   column: [1.8, 2.7], head: [3.1, 2.4], obelisk: [1.4, 3.7], arch: [3.1, 2.9],
   tent: [3.1, 1.6], snowman: [1.2, 1.6], sled: [2.4, 1.2],
 };
-function prop(ctx, kind, q, s, t, night, light) {
+const VALLEY_PROP_BOX = { nets: [2.45, 1.5], shell: [0.85, 0.6], skull: [1.48, 0.82] };
+function prop(ctx, kind, q, s, t, night, light, cached = true) {
+  if (VALLEY && kind === 'igloo') {
+    const [x, y] = q, lit = night > 0.3;
+    const high = cam.view === 'top' || (cached && cam.showcase);
+    if (cached) {
+      // The artist already painted the snow and its clean edge in the model.
+      const model = sprite(`province:igloo:valley:${high}:${lit}`, 3.5, 1.95,
+        (g, _view, px) => iglooModel(g, px, high, lit));
+      blit(ctx, model, x, y, s / cam.ks);
+    } else {
+      ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+      iglooModel(ctx, 1 / s, high, lit);
+      ctx.restore();
+    }
+    if (lit) light(x + 0.99 * s, y + 0.09 * s, s * 1.3, PAL.emberHot, night * 0.56);
+    return;
+  }
+  const painter = VALLEY && provinceModels[kind];
+  if (painter) {
+    const [x, y] = q;
+    const box = PROP_BOX[kind] || VALLEY_PROP_BOX[kind];
+    if (cached && box) {
+      const model = sprite(`province:${kind}:valley`, box[0], box[1], (g, _view, px) => painter(g, px, t));
+      blit(ctx, model, x, y, s / cam.ks);
+    } else {
+      ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+      if (kind === 'gull') ctx.translate(Math.sin(t * 0.25 + x) * 1.6, 0);
+      painter(ctx, 1 / s, t);
+      ctx.restore();
+    }
+    return;
+  }
   const box = PROP_BOX[kind];
   if (box) {
     const model = sprite('province:' + kind, box[0], box[1], (g) => paintProp(g, kind, [0, 0], 1, 0, 0));

@@ -5,8 +5,9 @@
 //   - flat local colour with one hard cel shadow and a lit edge, instead of soft gradients;
 //   - ink marks for material (planks, shingles, stones, grass tufts) instead of soft dabs.
 // Static art bakes all of this into cached sprites once, so it costs nothing per frame.
-import { IW } from './artdir.js';
+import { IW, VALLEY, OVERLOOK } from './artdir.js';
 import { PAL, theme, mixHex, shade, tint, alpha, retune, mulberry, TAU, clamp } from './util.js';
+import { contourWidth } from './contours.js';
 export { IW };
 
 // ------------------------------------------------------------------ palette
@@ -34,6 +35,12 @@ export function inkPalette(P, sn, shadeCol) {
   for (const k of ['hill1', 'hill2', 'hill3']) P[k] = retune(P[k], { c: 1.35, l: -0.03 });
   P.haze = retune(P.haze, { c: 0.9 });
   P.ink = mixHex('#2f2029', shadeCol || '#46385f', 0.28);
+  if (VALLEY) {
+    P.ink = mixHex(P.ink, shadeCol, 0.38);
+    // Keep the strongest reds and golds on roofs, clothing and action.
+    for (const key of ['grass', 'grassLight', 'groundFar', 'treeline']) P[key] = retune(P[key], { c: 0.85 });
+  }
+  if (OVERLOOK) P.ink = retune(P.ink, { c: 0.56, l: -0.018 });
 }
 export function inkSky(sky) {
   return sky.map(([u, z, h]) => [u, retune(z, { c: 1.35, l: -0.04 }), retune(h, { c: 1.15, l: -0.01 })]);
@@ -47,8 +54,8 @@ export function inkCol() {
   return inkC;
 }
 export function inkSoftCol() { inkCol(); return inkSoft; }
-// line width in world units for a sprite painted at `px` units per device pixel: never thinner than one pixel
-export const LW = (px, k = 1) => Math.max(px * 1.05, 0.062) * k;
+// Line width in painter units. Interior marks can use a fraction of the silhouette weight.
+export const LW = (px, k = 1) => OVERLOOK ? contourWidth(px, k) : Math.max(px * 1.05, VALLEY ? 0.048 : 0.062) * k;
 
 // Ink strokes can be deferred: in Watercolor the wash is laid first and the line goes down after it, the way
 // ink-and-wash is made, so the paint pass never smears the drawing. `sprite()` opens and closes the session.

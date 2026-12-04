@@ -7,10 +7,12 @@ import { cam } from './cam.js';
 import { PAL, pc, mixHex, alpha, shade, tint, mulberry, TAU, theme } from './util.js';
 import { sprite, cosWallColor, cosRoofColor, cosDoor, cosWindow } from './art.js';
 import { equipped } from './cosmetics.js';
+import { VALLEY, OVERLOOK } from './artdir.js';
 import { inkCol, LW, stroke, fill, inked, wpoly, wline, wellipse, scallop, hatch, marks, rect } from './inkwell.js';
 
 const D = (c, k = 0.34) => shade(c, k);
 const L = (c, k = 0.14) => tint(c, k);
+const showcaseRoof = () => VALLEY && cam.showcase && cam.view === 'side';
 
 // ------------------------------------------------------------------ shared pieces
 export function contact(g, w, d = 0.3, a = 0.32) {
@@ -28,7 +30,7 @@ export function stoneCourse(g, x0, x1, y0, y1, seed, px, col = PAL.stone2) {
     const sw = Math.min(x1 - x, 0.32 + r() * 0.34);
     const p = wpoly([[x + 0.02, y0 + 0.02], [x + sw - 0.02, y0 + 0.01], [x + sw - 0.01, y1 - 0.01], [x + 0.01, y1]], seed + x * 31, 0.018);
     fill(g, p, r() < 0.3 ? D(col, 0.12) : col);
-    stroke(g, p, lw * 0.85, inkCol(), 0.8);
+    stroke(g, p, lw * (OVERLOOK ? 0.64 : 0.85), OVERLOOK ? mixHex(inkCol(), D(col, 0.23), 0.35) : inkCol(), OVERLOOK ? 0.7 : 0.8);
     x += sw;
   }
   void h;
@@ -95,9 +97,9 @@ export function shingleRoof(g, pts, col, seed, px, rows = 4) {
     const y = y0 + i * step, sw = Math.max(0.28, step * 1.1);
     for (let x = x0 - (i % 2) * sw * 0.5; x < x1; x += sw) { m.moveTo(x, y - 0.02); m.quadraticCurveTo(x + sw / 2, y + step * 0.42 + (r() - 0.5) * 0.04, x + sw, y - 0.02); }
   }
-  stroke(g, m, lw * 0.75, inkCol(), 0.42);
+  stroke(g, m, lw * (OVERLOOK ? 0.58 : 0.75), inkCol(), 0.42);
   g.restore();
-  stroke(g, p, lw * 1.2);
+  stroke(g, p, lw * (OVERLOOK ? 1 : 1.2));
   return p;
 }
 // thatch: a shaggy roof of combed straw strokes
@@ -271,8 +273,10 @@ function doorCol(o) { const r = mulberry(o.seed * 17 + 1)(); return r < 0.4 ? mi
 // The cottage: a crooked plastered home under an oversized shingled roof, the right gable end in shade.
 function cottage(o) {
   const top = cam.view === 'top';
+  const high = showcaseRoof();
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
-  const w = 3.2, wallH = top ? 1.25 : 1.95, roofH = top ? 2.4 : 1.75, rd = top ? 0.55 : 0.5, ry = rd * (top ? 0.55 : 0.36);
+  const w = 3.2, wallH = top ? 1.25 : high ? 1.65 : 1.95, roofH = top ? 2.4 : high ? 2.12 : 1.75;
+  const rd = high ? 0.62 : top ? 0.55 : 0.5, ry = rd * (high ? 0.8 : top ? 0.55 : 0.36);
   const key = `iwhouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`;
   return sprite(key, w + rd * 2 + 1.1, wallH + roofH + 1.25, (g, view, px) => {
     const lw = LW(px), rng = mulberry(o.seed * 99 + 7);
@@ -346,8 +350,10 @@ function cottage(o) {
 // The tall house: a narrow two-storey townhouse with a jettied upper floor, a pointed roof and a tiny balcony.
 function tall(o) {
   const top = cam.view === 'top';
+  const high = showcaseRoof();
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
-  const w = 2.4, base = top ? 0.75 : 1.25, upper = top ? 0.7 : 1.4, roofH = top ? 2.6 : 2.5, rd = top ? 0.5 : 0.42, ry = rd * (top ? 0.52 : 0.34);
+  const w = 2.4, base = top ? 0.75 : high ? 1.1 : 1.25, upper = top ? 0.7 : high ? 1.16 : 1.4;
+  const roofH = high ? 2.57 : top ? 2.6 : 2.5, rd = high ? 0.56 : top ? 0.5 : 0.42, ry = rd * (high ? 0.8 : top ? 0.52 : 0.34);
   return sprite(`iwthouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + rd * 2 + 1.5, base + upper + roofH + 1.6, (g, view, px) => {
     const lw = LW(px), rng = mulberry(o.seed * 51 + 3), lean = (rng() - 0.5) * 0.22;
     const wall = cosWallColor(pc(o.wall || 'plaster'), bs), roof = cosRoofColor(pc(o.roof || 'roofBlue'), rf);
@@ -413,7 +419,7 @@ function tall(o) {
 function round(o) {
   const top = cam.view === 'top';
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
-  const w = 2.6, wallH = top ? 1.05 : 1.7, roofH = top ? 2.4 : 2.25;
+  const w = 2.6, wallH = top ? 1.05 : showcaseRoof() ? 1.46 : 1.7, roofH = top || showcaseRoof() ? 2.4 : 2.25;
   return sprite(`iwrhouse:${o.seed}:${o.lvl}:${o.roof}:${bs}:${rf}:${dr}:${wn}`, w + 1.7, wallH + roofH + 1.5, (g, view, px) => {
     const lw = LW(px), roof = cosRoofColor(pc(o.roof || 'roofMoss'), rf), wall = cosWallColor(PAL.stone, bs);
     contact(g, w);
@@ -455,8 +461,10 @@ function round(o) {
 // The long farmhouse: low walls under a deep, shaggy thatch, a cart wheel resting against the wall.
 function longhouse(o) {
   const top = cam.view === 'top';
+  const high = showcaseRoof();
   const bs = equipped('buildingStyle'), rf = equipped('roof'), dr = equipped('door'), wn = equipped('window');
-  const w = 3.9, wallH = top ? 0.85 : 1.25, roofH = top ? 2.3 : 1.8, rd = top ? 0.46 : 0.4, ry = rd * (top ? 0.48 : 0.32);
+  const w = 3.9, wallH = top ? 0.85 : high ? 1.08 : 1.25, roofH = top ? 2.3 : high ? 2.12 : 1.8;
+  const rd = high ? 0.59 : top ? 0.46 : 0.4, ry = rd * (high ? 0.77 : top ? 0.48 : 0.32);
   return sprite(`iwlhouse:${o.seed}:${o.lvl}:${o.roof}:${o.wall}:${bs}:${rf}:${dr}:${wn}`, w + rd * 2 + 1.5, wallH + roofH + 1.5, (g, view, px) => {
     const lw = LW(px), wall = cosWallColor(pc(o.wall || 'plaster2'), bs);
     const roof = rf === 'default' ? mixHex(PAL.wheat, PAL.mustard, 0.3) : cosRoofColor(pc(o.roof || 'roofSand'), rf);

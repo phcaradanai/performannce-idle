@@ -1,7 +1,8 @@
 // The machine, written in the world: readings you can see from across the room, even on the
 // slimmest strip. Each reading has its own place and its own kind of motion, and three clear
 // states (quiet / busy / straining) that change what happens, not only how much of it:
-//  GPU   the forge: smoke when quiet, a flame when busy, a roaring column and spark fountain
+//  GPU   the forge: its fire stays in the hearth and brightens with load; the chimney gives a thin wisp when quiet,
+//        steady smoke when busy, full rolling billows when straining (earlier versions: a chimney flame and sparks)
 //  CPU   the sky over the Rift: a few white clouds, then wind and grey cloud, then a thunderstorm
 //  RAM   four silos by the granary, a quarter each; brimming, they glow and sacks pile up
 //  Disk  the mine rail: a parked cart, then carts on the move, then a racing train and a dust plume
@@ -11,13 +12,13 @@
 // hysteresis so a reading on the edge does not flicker.
 import { atm } from './atmos.js';
 import { cam, P, Pc, onScreenX, ZMAX, topShoreZ } from './cam.js';
-import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ, mineRail } from './world.js';
+import { S, SITES, CORE_X, RIFT_X, roadZ, toast, siteAt, houseSpot, coreZ, mineYard } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
-import { PAL, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
+import { PAL, H, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
 import { riftColors } from './rifts.js';
 import { drawFire } from './fire.js';
-import { RIG } from './artdir.js';
+import { RIG, OVERLOOK, WORKSHOP } from './artdir.js';
 import { t as tr } from './i18n.js';
 
 const V = { gpu: 0, cpu: 0, ram: 0.5, disk: 0, net: 0, procs: 0.3, last: 0, sparks: [], bolt: 0, boltX: 0, flash: 0,
@@ -75,6 +76,7 @@ const tag = (hit, k, x0, y0, x1, y1) => hit && hit(x0, y0, x1, y1, 'vital', k, v
 
 // ------------------------------------------------------------------ GPU: the forge
 function forge(add, light, hit, t, dt) {
+  if (WORKSHOP) return forgeSmoke(add, hit);
   const f = siteAt('forge'), g = smooth(clamp(V.gpu)), tier = V.tier.gpu, s0 = A.forgeSprite();
   const cx = f.x + s0.meta.chimney[0], cy = -s0.meta.chimney[1];
   const rate = tier === 0 ? 0 : tier === 1 ? 10 + g * 30 : 60 + g * 80;
@@ -133,10 +135,61 @@ function forge(add, light, hit, t, dt) {
   }, 0.05);
 }
 
+// Workshop Ink: every flame stays in the hearth (render.js forgeHearth brightens it with the load). The chimney only
+// smokes: the load sets how often a puff leaves the pot, how big it grows and how far it climbs, continuously, so a
+// light wisp at rest thickens into rolling billows at full tilt. Puffs rise, drift with the wind, spread and fade.
+const SMOKE_MAX = 16;
+function forgeSmoke(add, hit) {
+  const f = siteAt('forge'), g = smooth(clamp(V.gpu)), s0 = A.forgeSprite();
+  const cx = f.x + s0.meta.chimney[0], cy = -s0.meta.chimney[1];
+  const sm = (V.smoke ||= []);
+  // one puff every 2.6 s at rest, every 0.35 s flat out; each lives 5–8 s on the sky's own clock
+  V.smokeAcc = (V.smokeAcc || 0) + atm.dt * lerp(0.38, 2.9, g);
+  while (V.smokeAcc > 1) {
+    V.smokeAcc -= 1;
+    if (sm.length >= SMOKE_MAX) sm.shift();
+    sm.push({ t: 0, life: lerp(5.2, 7.8, Math.random()), size: lerp(0.24, 0.9, g) * (0.85 + Math.random() * 0.3), w: Math.random() * TAU, rise: lerp(0.32, 0.6, g) });
+  }
+  for (const p of sm) p.t += atm.dt;
+  while (sm.length && sm[0].t >= sm[0].life) sm.shift();
+  if (!onScreenX(f.x, 6)) return;
+  add(f.x, f.z, (ctx) => {
+    const k = cam.ks, top = cam.view === 'top', base = P(cx, f.z, cy), bx = base[0], by = base[1];
+    // a billow is drawn like the rest of the town: a lit body, its own shade on the underside away from the sun, and a
+    // faint palette-charcoal rim, so even a single wisp reads against the light roofs and the road behind the forge
+    const lit = mixHex(PAL.stone2, PAL.cream, 0.62), shadeC = mixHex(mixHex(PAL.stone2, PAL.lavender, 0.45), PAL.ink, 0.12);
+    const rim = mixHex(PAL.ink, PAL.lavender, 0.35), lift = top ? 0.55 : 1, lw = Math.max(0.8, k * 0.028);
+    let topY = by;
+    for (const p of sm) {
+      const u = p.t / p.life, a = Math.min(1, u / 0.1) * (1 - u) ** 1.2 * lerp(0.62, 0.88, g);
+      const x = bx + (u * 1.6 + Math.sin(p.w + p.t * 0.7) * 0.18 * u) * k, y = by - (0.15 + p.rise * p.t) * k * lift;
+      const r = Math.max(2, k * p.size * (0.3 + u * 1.05));
+      // two or three lobes as it grows (a wisp is one), turning slowly
+      const lobes = u < 0.25 || p.size < 0.45 ? [[0, 0, 1]] : [[0, 0, 1], [Math.cos(p.w) * 0.62, -0.22, 0.68], [Math.cos(p.w + 2.4) * 0.6, -0.05, 0.6]];
+      ctx.save(); ctx.globalAlpha = a;
+      for (const [ox, oy, rs] of lobes) { ctx.fillStyle = shadeC; ctx.beginPath(); ctx.arc(x + ox * r + r * rs * 0.1, y + oy * r + r * rs * 0.14, r * rs, 0, TAU); ctx.fill(); }
+      for (const [ox, oy, rs] of lobes) { ctx.fillStyle = lit; ctx.beginPath(); ctx.arc(x + ox * r - r * rs * 0.07, y + oy * r - r * rs * 0.1, r * rs * 0.84, 0, TAU); ctx.fill(); }
+      ctx.globalAlpha = a * 0.4; ctx.strokeStyle = rim; ctx.lineWidth = lw;
+      for (const [ox, oy, rs] of lobes) { ctx.beginPath(); ctx.arc(x + ox * r + r * rs * 0.02, y + oy * r + r * rs * 0.02, r * rs * 1.02, Math.PI * 0.05, Math.PI * 1.05); ctx.stroke(); }
+      ctx.restore();
+      topY = Math.min(topY, y - r * 1.4);
+    }
+    tag(hit, 'gpu', bx - mx(6, k * 0.8), Math.min(by - k * 1.2, topY), bx + mx(8, k * 1.6), by);
+  }, 0.05);
+}
+
 // ------------------------------------------------------------------ CPU: the sky over the Rift
 const CLOUDS = Array.from({ length: 14 }, (_, i) => ({ u: ((i * 0.618) % 1), y: ((i * 0.37) % 1), s: 0.7 + ((i * 0.53) % 1) * 0.6 }));
 // a soft painted cloud: a flat shaded base, three billows, a lit crown (opaque, so overlaps stay clean)
 function cloud(ctx, x, y, r, body, belly, rim) {
+  if (OVERLOOK) {
+    A.drawPuff(ctx, x, y + r * 0.16, r * 1.15, r * 0.48, belly, 0.72);
+    A.drawPuff(ctx, x - r * 0.46, y - r * 0.04, r * 0.71, r * 0.48, body, 0.82);
+    A.drawPuff(ctx, x + r * 0.48, y - r * 0.02, r * 0.72, r * 0.48, body, 0.78);
+    A.drawPuff(ctx, x - r * 0.07, y - r * 0.23, r * 0.75, r * 0.62, body, 0.91);
+    A.drawPuff(ctx, x - r * 0.27, y - r * 0.31, r * 0.58, r * 0.38, rim, 0.42);
+    return;
+  }
   ctx.fillStyle = belly; ell(ctx, x, y + r * 0.22, r * 1.02, r * 0.3);
   ctx.fillStyle = body; ell(ctx, x, y + r * 0.08, r * 0.98, r * 0.3); ell(ctx, x - r * 0.5, y - r * 0.02, r * 0.5, r * 0.36); ell(ctx, x + r * 0.48, y, r * 0.55, r * 0.34); ell(ctx, x - r * 0.02, y - r * 0.2, r * 0.6, r * 0.48);
   ctx.fillStyle = rim; ell(ctx, x - r * 0.12, y - r * 0.42, r * 0.34, r * 0.16);
@@ -152,24 +205,39 @@ function storm(add, light, hit, _t, dt, night) {
     const k = cam.ks, top = cam.view === 'top', W = cam.W;
     // where the weather sits: across the sky above the Rift end (side), or across the strip at the Rift end (top)
     const n = tier === 0 ? 3 : tier === 1 ? 7 : 9;
-    const body = tier === 0 ? '#fbf8f4' : tier === 1 ? mixHex(PAL.mist, PAL.stone2, 0.6) : mixHex(PAL.gloom, PAL.gloom2, 0.6);
-    const belly = tier === 0 ? mixHex(PAL.mist, '#ffffff', 0.3) : tier === 1 ? mixHex(PAL.stone2, PAL.stoneDark, 0.5) : mixHex(PAL.ink, '#2c2436', 0.45);
-    const rim = tier === 0 ? '#ffffff' : tier === 1 ? mixHex(PAL.mist, '#ffffff', 0.5) : mixHex(PAL.gloom, col.a, 0.35);
+    let body = tier === 0 ? '#fbf8f4' : tier === 1 ? mixHex(PAL.mist, PAL.stone2, 0.6) : mixHex(PAL.gloom, PAL.gloom2, 0.6);
+    let belly = tier === 0 ? mixHex(PAL.mist, '#ffffff', 0.3) : tier === 1 ? mixHex(PAL.stone2, PAL.stoneDark, 0.5) : mixHex(PAL.ink, '#2c2436', 0.45);
+    let rim = tier === 0 ? '#ffffff' : tier === 1 ? mixHex(PAL.mist, '#ffffff', 0.5) : mixHex(PAL.gloom, col.a, 0.35);
+    if (OVERLOOK) {
+      body = tier === 0 ? H(body) : mixHex(body, PAL.mist, tier === 2 ? 0.56 : 0.26);
+      belly = mixHex(body, PAL.lavender, tier === 2 ? 0.42 : 0.32);
+      rim = mixHex(body, H('#fff6ed'), 0.44);
+    }
     let x0, x1, y0, y1;
     if (!top) { const hy = horizon(); x0 = P(lerp(86, 56, c), 0, 0)[0]; x1 = W + 20; y0 = 6; y1 = Math.max(18, hy * (tier === 2 ? 0.55 : 0.4)); }
     else { const ry = P(RIFT_X, 0, 0)[1]; x0 = -10; x1 = W + 10; y0 = Math.max(4, ry - k * 9); y1 = ry - k * (tier === 2 ? 2 : 4); }
-    const r0 = mx(top ? 11 : 13, k * 1.6) * (tier === 2 ? 1.25 : 1);
+    const r0 = mx(top ? 11 : 13, k * (OVERLOOK ? 1.26 : 1.6)) * (tier === 2 ? 1.25 : 1);
+    if (OVERLOOK && (x0 >= W + r0 || (top && y1 < -r0))) return;
     if (tier === 2) {
       // straining: one heavy thunderhead deck over the whole Rift end, its shadow on the land below
       const edge = (x) => y1 * 0.8 + Math.sin(x * 0.03 + t * 0.12) * 5 + Math.sin(x * 0.011 - t * 0.07) * 7;
       const sh = top ? ctx.createLinearGradient(0, y1 + k * 10, 0, 0) : ctx.createLinearGradient(x0, 0, x0 + 160, 0);
       sh.addColorStop(0, alpha(PAL.ink, 0)); sh.addColorStop(1, alpha(PAL.ink, 0.11));
       ctx.fillStyle = sh; ctx.fillRect(x0, 0, x1 - x0, top ? y1 + k * 10 : cam.H);
-      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(x0 + 40, -4); ctx.lineTo(x1, -4);
-      for (let x = x1; x >= x0 + 40; x -= 20) ctx.lineTo(x, edge(x));
-      ctx.quadraticCurveTo(x0, edge(x0) * 0.7, x0 + 40, -4); ctx.fill();
-      ctx.fillStyle = belly;
-      for (let x = x0 + 30; x < x1; x += r0 * 1.1) ell(ctx, x + Math.sin(x) * 6, edge(x) - 2, r0 * 0.75, r0 * 0.32);
+      if (OVERLOOK) {
+        // The rim of the storm is a haze bank with feathered billows.
+        for (let x = Math.max(x0 + r0 * 0.58, -r0); x < x1 + r0; x += r0 * 1.37) {
+          const a = clamp((x - x0) / (r0 * 2.3));
+          A.drawPuff(ctx, x, edge(x) - r0 * 0.65, r0 * 1.45, r0 * 1.38, body, a * 0.78);
+          A.drawPuff(ctx, x - r0 * 0.22, edge(x) - r0 * 0.24, r0 * 1.24, r0 * 0.72, belly, a * 0.57);
+        }
+      } else {
+        ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(x0 + 40, -4); ctx.lineTo(x1, -4);
+        for (let x = x1; x >= x0 + 40; x -= 20) ctx.lineTo(x, edge(x));
+        ctx.quadraticCurveTo(x0, edge(x0) * 0.7, x0 + 40, -4); ctx.fill();
+        ctx.fillStyle = belly;
+        for (let x = x0 + 30; x < x1; x += r0 * 1.1) ell(ctx, x + Math.sin(x) * 6, edge(x) - 2, r0 * 0.75, r0 * 0.32);
+      }
     }
     for (let i = 0; i < n; i++) {
       const cl = CLOUDS[i], u = (cl.u + V.cu) % 1;
@@ -183,7 +251,14 @@ function storm(add, light, hit, _t, dt, night) {
       ctx.beginPath();
       for (let i = 0; i < 46; i++) { const x = lerp(x0, x1, (i * 0.137 + t * 0.004) % 1), y = lerp(y1, gy, ((t * 0.9 + i * 0.29) % 1)); ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 8); }
       ctx.stroke();
-      if (V.flash > 0) { ctx.fillStyle = alpha('#efe8ff', V.flash * 0.16); ctx.fillRect(x0, 0, x1 - x0, top ? y1 + k * 8 : cam.H); }
+      if (V.flash > 0) {
+        const flash = alpha(OVERLOOK ? H('#efe8ff') : '#efe8ff', V.flash * 0.16);
+        if (OVERLOOK && !top) {
+          const glow = ctx.createLinearGradient(x0, 0, x1, 0);
+          glow.addColorStop(0, alpha(H('#efe8ff'), 0)); glow.addColorStop(0.55, flash); ctx.fillStyle = glow;
+        } else ctx.fillStyle = flash;
+        ctx.fillRect(x0, 0, x1 - x0, top ? y1 + k * 8 : cam.H);
+      }
       if (V.bolt > 0) {
         const bx = lerp(x0 + 40, x1 - 40, V.boltX), by = lerp(y0, y1, 0.7), g = top ? [bx + 20, y1 + k * 6] : [bx + 15, cam.groundY - 4];
         ctx.strokeStyle = alpha('#fffbe8', V.bolt); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(bx, by);
@@ -214,11 +289,11 @@ function storm(add, light, hit, _t, dt, night) {
 
 // ------------------------------------------------------------------ RAM: four silos by the granary
 function siloSpots() {
-  const top = cam.view === 'top', g = siteAt('granary');
+  const g = siteAt('granary');
   return [0, 1, 2, 3].map((i) => {
-    const x = top ? g.x + 2.2 : g.x + 1.95 + i * 0.62;
-    let z = top ? g.z - 0.65 + i * 0.56 : g.z + 0.3;
-    if (top || S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 1.2);
+    const x = g.x + 1.95 + i * 0.62;
+    let z = g.z + 0.3;
+    if (S.loc !== 'vale') z = Math.min(z, topShoreZ(x) - 0.55);
     return [x, z];
   });
 }
@@ -263,44 +338,80 @@ function silos(add, light, hit, t) {
 }
 
 // ------------------------------------------------------------------ Disk: the mine rail
+// The mine yard on the ground (ground pass, under everything that stands): a trodden earth apron, a loop of track on
+// gravel and sleepers from the mine mouth round to a timber tipple at the stockpile, and a short spur into the tunnel.
+// The carts that run on it are drawn and moved elsewhere (render.js, world.js updateCarts); this is the track they use.
+export function drawMineYard(ctx) {
+  const y = mineYard();
+  if (!onScreenX(y.box.x0, 4) && !onScreenX(y.box.x1, 4)) return;
+  const k = cam.ks, N = 48, sp = [];
+  for (let i = 0; i < N; i++) { const q = y.at(i / N), p = Pc(q[0], q[1], 0); sp.push(p); }
+  const gauge = mx(2.2, k * 0.2);
+  // screen-space normals, so the two rails stay parallel however the loop is foreshortened
+  const nrm = sp.map((p, i) => { const a = sp[(i + N - 1) % N], b = sp[(i + 1) % N], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; });
+  const ring = (off, dy = 0) => { ctx.beginPath(); sp.forEach((p, i) => { const x = p[0] + nrm[i][0] * off, yy = p[1] + nrm[i][1] * off + dy; if (i) ctx.lineTo(x, yy); else ctx.moveTo(x, yy); }); ctx.closePath(); };
+  const mouth = Pc(y.mouth[0], y.mouth[1], 0), spur = Pc(y.spur[0], y.spur[1], 0), L = Pc(y.tipple[0], y.tipple[1], 0), pile = Pc(y.pile.x, y.pile.z, 0);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // the trodden apron: the yard reads as one worked patch of ground, not a line laid over the grass
+  const cx = sp.reduce((s0, p) => s0 + p[0], 0) / N, cy = sp.reduce((s0, p) => s0 + p[1], 0) / N;
+  const rx = Math.max(...sp.map((p) => Math.abs(p[0] - cx))) + k * 0.7, ry = Math.max(...sp.map((p) => Math.abs(p[1] - cy))) + k * 0.4;
+  ctx.fillStyle = alpha(mixHex(PAL.dirt, PAL.wheat, 0.25), 0.34);
+  ctx.beginPath(); ctx.ellipse(cx, cy + k * 0.05, rx, ry, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = alpha(mixHex(PAL.dirt, PAL.ink, 0.12), 0.18);
+  ctx.beginPath(); ctx.ellipse(cx, cy + k * 0.05, rx * 0.55, ry * 0.42, 0, 0, TAU); ctx.fill();
+  // gravel ballast under the whole run, the spur included
+  ctx.strokeStyle = alpha(mixHex(PAL.dirt, PAL.stone2, 0.45), 0.7); ctx.lineWidth = Math.max(4, gauge * 2.3);
+  ring(0, gauge * 0.3); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(mouth[0], mouth[1] + gauge * 0.3); ctx.lineTo(spur[0], spur[1] + gauge * 0.3); ctx.stroke();
+  // sleepers, evenly along the loop
+  ctx.strokeStyle = alpha(PAL.woodDark, 0.85); ctx.lineWidth = Math.max(1.2, k * 0.08);
+  ctx.beginPath();
+  for (let i = 0; i < N; i += 2) { const p = sp[i], n = nrm[i]; ctx.moveTo(p[0] - n[0] * gauge * 0.8, p[1] - n[1] * gauge * 0.8 + gauge * 0.25); ctx.lineTo(p[0] + n[0] * gauge * 0.8, p[1] + n[1] * gauge * 0.8 + gauge * 0.25); }
+  ctx.stroke();
+  // twin iron rails, each with a thin sunlit edge
+  for (const off of [-0.42, 0.42]) {
+    ctx.strokeStyle = alpha(mixHex(PAL.ink, PAL.stone2, 0.25), 0.92); ctx.lineWidth = Math.max(1.3, k * 0.08);
+    ring(gauge * off, gauge * 0.15); ctx.stroke();
+    ctx.strokeStyle = alpha(PAL.cream, 0.4); ctx.lineWidth = Math.max(0.6, k * 0.028);
+    ring(gauge * off, gauge * 0.15 - 0.7); ctx.stroke();
+  }
+  ctx.strokeStyle = alpha(mixHex(PAL.ink, PAL.stone2, 0.25), 0.92); ctx.lineWidth = Math.max(1.3, k * 0.08);
+  ctx.beginPath(); ctx.moveTo(mouth[0] - gauge * 0.42, mouth[1] + gauge * 0.15); ctx.lineTo(spur[0] - gauge * 0.42, spur[1] + gauge * 0.15);
+  ctx.moveTo(mouth[0] + gauge * 0.42, mouth[1] + gauge * 0.15); ctx.lineTo(spur[0] + gauge * 0.42, spur[1] + gauge * 0.15); ctx.stroke();
+  // the tipple: a low timber stage at the far end of the loop, its chute leaning toward the stockpile
+  const ex = pile[0] - L[0], ey = pile[1] - L[1], el = Math.hypot(ex, ey) || 1, ux = ex / el, uy = ey / el;
+  const tw = k * 0.55, th = k * 0.32, wood = PAL.wood2 || PAL.wood;
+  ctx.fillStyle = alpha(PAL.ink, 0.22); ctx.beginPath(); ctx.ellipse(L[0], L[1] + k * 0.05, tw * 1.1, k * 0.14, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = wood; ctx.strokeStyle = alpha(mixHex(PAL.ink, PAL.woodDark, 0.4), 0.8); ctx.lineWidth = mx(1, k * 0.05);
+  for (const sx of [-1, 1]) { ctx.fillRect(L[0] + sx * tw * 0.8 - k * 0.05, L[1] - th, k * 0.1, th); ctx.strokeRect(L[0] + sx * tw * 0.8 - k * 0.05, L[1] - th, k * 0.1, th); }
+  ctx.fillStyle = mixHex(wood, PAL.cream, 0.18);
+  ctx.beginPath(); ctx.rect(L[0] - tw, L[1] - th - k * 0.08, tw * 2, k * 0.1); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = mixHex(wood, PAL.ink, 0.15);
+  ctx.beginPath(); ctx.moveTo(L[0] + ux * tw * 0.4, L[1] - th); ctx.lineTo(L[0] + ux * tw * 1.5, L[1] - th * 0.35 + uy * k * 0.2); ctx.lineTo(L[0] + ux * tw * 1.5, L[1] - th * 0.1 + uy * k * 0.2); ctx.lineTo(L[0] + ux * tw * 0.4, L[1] - th + k * 0.12); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 function mine(add, light, hit, t, dt) {
-  const m = siteAt('mine'), sp = siteAt('stonepile'), d = smooth(clamp(V.disk)), tier = V.tier.disk;
-  if (!onScreenX(m.x, 10) && !onScreenX(sp.x, 6)) return;
-  const { A: A0, B: B0 } = mineRail(m, sp);   // rail from the mine mouth past the stone pile (the same one the ore carts travel)
-  V.cartU = ((V.cartU || 0) + dt * (tier === 0 ? 0 : tier === 1 ? 0.08 + d * 0.12 : 0.3 + d * 0.25)) % 1;
-  add(Math.min(m.x, sp.x) - 1, Math.min(m.z, sp.z) - 1.4, (ctx) => {
-    const k = cam.ks, a = Pc(A0[0], A0[1], 0), b = Pc(B0[0], B0[1], 0);
-    const cw = mx(8, k * 0.85), ch = mx(5, k * 0.5);
-    // the rail
-    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1, k * 0.09);
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.moveTo(a[0], a[1] + mx(2, k * 0.2)); ctx.lineTo(b[0], b[1] + mx(2, k * 0.2)); ctx.stroke();
-    ctx.strokeStyle = alpha(PAL.wood, 0.8); ctx.lineWidth = 1; ctx.beginPath();
-    for (let i = 0; i <= 10; i++) { const x = lerp(a[0], b[0], i / 10), y = lerp(a[1], b[1], i / 10); ctx.moveTo(x - 1, y - 1); ctx.lineTo(x + 1, y + mx(3, k * 0.28)); }
-    ctx.stroke();
-    // the carts: one parked when quiet, a loop when busy, a racing train when straining
-    const n = tier === 0 ? 1 : tier === 1 ? 3 : 6;
-    for (let i = 0; i < n; i++) {
-      const u = tier === 0 ? 0.06 : (V.cartU + i / n) % 1, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u) + mx(1, k * 0.1);
-      ctx.fillStyle = PAL.wood2; ctx.fillRect(x - cw / 2, y - ch, cw, ch);
-      ctx.fillStyle = PAL.woodDark; ctx.fillRect(x - cw / 2, y - ch, cw, 1.5);
-      ctx.fillStyle = i % 3 === 2 ? PAL.gold : PAL.stone2; ell(ctx, x, y - ch, cw * 0.38, ch * 0.45);
-      ctx.fillStyle = PAL.ink; ell(ctx, x - cw * 0.28, y, 1.6, 1.6); ell(ctx, x + cw * 0.28, y, 1.6, 1.6);
-      if (tier === 2 && (t * 7 + i) % 1 < 0.4) { ctx.fillStyle = PAL.emberHot; ctx.fillRect(x - cw * 0.5 - 2, y - 1, 2, 2); }
-    }
+  const m = siteAt('mine'), y = mineYard(), tier = V.tier.disk;
+  if (!onScreenX(y.box.x0, 4) && !onScreenX(y.box.x1, 4)) return;
+  add(m.x, m.z - 0.5, (ctx) => {
+    const k = cam.ks;
     // dust from the mouth: a soft puff when busy, a tall ochre plume when straining
     const mq = Pc(m.x, m.z - 0.5, 0.9), dustC = mixHex(PAL.dirt, PAL.mustard, 0.35);
     if (tier > 0) {
       const np = tier === 1 ? 3 : 8, hgt = tier === 1 ? 1.5 : 5.0;
       for (let i = 0; i < np; i++) {
         const u = (t * (tier === 1 ? 0.045 : 0.085) + i / np) % 1;
-        const a = (tier === 1 ? 0.32 : 0.48) * Math.sin(u * Math.PI);
+        const aa = (tier === 1 ? 0.32 : 0.48) * Math.sin(u * Math.PI);
         const rr = mx(4, k * (0.42 + u * (tier === 1 ? 0.6 : 1.3)));
-        A.drawPuff(ctx, mq[0] + Math.sin(i * 2.3 + t * 0.45) * k * 0.3 - u * k * 0.5, mq[1] - u * k * hgt, rr, rr * 0.8, dustC, a);
+        A.drawPuff(ctx, mq[0] + Math.sin(i * 2.3 + t * 0.45) * k * 0.3 - u * k * 0.5, mq[1] - u * k * hgt, rr, rr * 0.8, dustC, aa);
       }
       if (tier === 2) light(mq[0], mq[1], k * 3, PAL.mustard, 0.45 + Math.sin(t * 5) * 0.15);
     }
-    for (let i = 0; i < 4; i++) { const u = (i + 0.5) / 4, x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u); tag(hit, 'disk', x - Math.abs(b[0] - a[0]) / 8, y - ch - 3, x + Math.abs(b[0] - a[0]) / 8, y + 4); }
-  }, 0.02);
+    // the whole loop answers to the storage tooltip
+    for (let i = 0; i < y.pts.length; i += 3) { const p = Pc(y.pts[i][0], y.pts[i][1], 0); tag(hit, 'disk', p[0] - k * 0.5, p[1] - k * 0.4, p[0] + k * 0.5, p[1] + k * 0.3); }
+  }, 0.4);
 }
 
 // ------------------------------------------------------------------ Net: carrier doves at the castle

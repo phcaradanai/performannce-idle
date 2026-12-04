@@ -3,6 +3,10 @@ import { addText } from './i18n.js';
 
 addText({
   'hud.focus': 'Inspect area (F)',
+  'hud.overview': 'Kingdom overview (0)',
+  'hud.fullscreen': 'Fullscreen view (V)',
+  'hud.returnDock': 'Return to dock (V)',
+  'focus.overview': 'Overview',
   'focus.title': 'Closer Look',
   'focus.close': 'Return',
   'focus.prev': 'Previous place',
@@ -30,6 +34,10 @@ addText({
   'tip.ecoCritter': 'Click to interact',
 }, {
   'hud.focus': 'ส่องดูพื้นที่ใกล้ ๆ (F)',
+  'hud.overview': 'ภาพรวมทั้งอาณาจักร (0)',
+  'hud.fullscreen': 'มุมมองเต็มจอ (V)',
+  'hud.returnDock': 'กลับสู่แถบขอบจอ (V)',
+  'focus.overview': 'ภาพรวม',
   'focus.title': 'ชมใกล้ชิด',
   'focus.close': 'กลับมุมปกติ',
   'focus.prev': 'จุดก่อนหน้า',

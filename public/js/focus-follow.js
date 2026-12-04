@@ -19,6 +19,7 @@ export function residents() {
   const out = [];
   const g = currentGuest();
   if (g) out.push({ key: 'guest:' + g.k, kind: 'guest', ref: g, x: g.x, z: g.z });
+  for (const c of live.carts) out.push({ key: 'cart:' + c.id, kind: 'cart', ref: c, x: c.x, z: c.z });
   for (const v of live.villagers) if (v.visible !== false && !v.dead && v.state !== 'asleep' && !(v.emerge > 0)) out.push({ key: 'v' + v.id, kind: 'villager', ref: v, x: v.x, z: v.z });
   for (const v of live.guards) if (v.visible !== false && !v.dead) out.push({ key: 'v' + v.id, kind: 'villager', ref: v, x: v.x, z: v.z });
   for (const a of ensureFarm().animals) if (a.state !== 'sleep') out.push({ key: 'a' + a.id, kind: 'animal', ref: a, x: a.x, z: a.z });
@@ -35,10 +36,23 @@ function animalLine(a) {
   const st = a.state === 'hop' ? 'hop' : a.state === 'walk' ? 'walk' : a.state === 'sleep' ? 'sleep' : 'graze';
   return tr('ani.' + a.kind) + ' · ' + tr('follow.a.' + st);
 }
+function cartLine(c) {
+  const st = c.wait > 0 ? 'unload' : c.dir >= 0 ? 'haul' : 'return';
+  return tr('lbl.cart') + ' · ' + tr('follow.cart.' + st);
+}
 
 function targetFor(r) {
   const ref = r.ref;
   let hiddenSince = 0;
+  if (r.kind === 'cart') {
+    for (const c of live.carts) c.keepAlive = (c === ref) || c === live.carts[0];
+    return {
+      id: 'follow:cart:' + ref.id, label: tr('lbl.cart'), desc: () => cartLine(ref), ring: true,
+      anchor: () => [ref.x, ref.z, 0.45], zoom: 2.2, subject: 1.3, lockedZoom: Math.min(2.8, Math.max(1.8, cam.zoom || 2.1)),
+      half: [2.0, 1.5], rise: 1.4,
+      alive: () => live.carts.includes(ref),
+    };
+  }
   if (r.kind === 'guest') {
     return {
       id: 'follow:' + r.key, label: tr('g.' + ref.k), desc: tr('g.' + ref.k + '.m'), ring: true,
@@ -91,11 +105,13 @@ export const canFollow = () => residents().length > 0;
 
 // the card of a villager/guard/guest offers the same thing
 export function followRef(kind, ref) {
+  if (kind === 'cart') { const c = ref && live.carts.includes(ref) ? ref : live.carts[0]; return c ? followResident({ key: 'cart:' + c.id, kind: 'cart', ref: c }) : false; }
   if (kind === 'guest') { const g = currentGuest(); return g ? followResident({ key: 'guest:' + g.k, kind: 'guest', ref: g }) : false; }
   if (kind === 'villager' || kind === 'guard') return followResident({ key: 'v' + ref.id, kind: 'villager', ref });
   if (kind === 'animal') return followResident({ key: 'a' + ref.id, kind: 'animal', ref });
   return false;
 }
+export function followCart() { return followRef('cart', live.carts[0]); }
 
 // ------------------------------------------------------------------ the ambient tour
 const TOUR = { on: false, t: 0, dwell: 12, hold: 0, last: [], cur: '' };
@@ -173,4 +189,4 @@ export function updateTour(dt, busy) {
 }
 // a followed resident who leaves is simply the end of that stop: the tour moves on instead of dropping out of focus view
 setFollowEndHook(() => { if (!TOUR.on) return false; return nextStop(); });
-export const followDebug = { residents, followNext, followResident, tourOn, toggleTour, setTour, candidates, TOUR, phase };
+export const followDebug = { residents, followNext, followResident, followCart, tourOn, toggleTour, setTour, candidates, TOUR, phase };

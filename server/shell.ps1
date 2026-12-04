@@ -210,9 +210,10 @@ public static class CDShell {
     int span = vertical ? bounds.R - bounds.L : bounds.B - bounds.T;
     int th = Math.Min(span, (int)Math.Round(size * scale));
     RECT target;
-    if (mode == "reserve") { EnsureAppBar(mi, th); target = reserved; }
+    if (edge == "showcase") { RemoveAppBar(); target = mi.rcMonitor; }
+    else if (mode == "reserve") { EnsureAppBar(mi, th); target = reserved; }
     else { RemoveAppBar(); target = Slice(mi.rcWork, th); }
-    if (expand > 0) {
+    if (expand > 0 && edge != "showcase") {
       int ex = (int)Math.Round(expand * scale);
       if (edge == "left") target.R = Math.Min(bounds.R, target.R + ex);
       else if (edge == "right") target.L = Math.Max(bounds.L, target.L - ex);

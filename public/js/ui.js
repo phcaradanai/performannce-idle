@@ -13,7 +13,8 @@ import './atmosphere-text.js';
 import './trade-text.js';
 import { chooseSave, exportSave, offerLegacySave } from './save-transfer.js';
 import { artMode, setArtMode } from './watercolor.js';
-import { DIR, setArtDir } from './artdir.js';
+import { DIR, PLAYER_DIRS, setArtDir } from './artdir.js';
+import './valley-text.js';
 import { PACKS, PACK_KEYS, LOCATIONS, LOC_KEYS, MOB_BASE, activePack, packOpen, locOpen, location, attuning, unlockPack, summonPack, unlockLocation, travel, setDrift, driftOn, SUMMON_COST } from './rifts.js';
 import { toggleFollow } from './adventure.js';
 import {
@@ -35,9 +36,9 @@ import {
   ROAD_STYLES, PLACEABLE_PROPS, MAX_PROPS, ensureLayout,
   isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
 } from './layout.js';
-import { followRef, followNext, canFollow, followedNow, toggleTour, tourOn, holdTour, onTourChange } from './focus-follow.js';
+import { followRef, followNext, canFollow, followedNow, toggleTour, tourOn, holdTour, onTourChange, followCart } from './focus-follow.js';
 import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus, spotActivity } from './focus.js';
-import { cam } from './cam.js';
+import { cam, setOverview } from './cam.js';
 import {
   SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
   startSpectacle, setSkyCharm, interactSpectacle,
@@ -191,6 +192,7 @@ export function showTip(x, y, h) {
   else if (h.kind === 'guard') hint = tr('role.short.guard');
   else if (h.kind === 'lens') hint = tr('tip.lens');
   else if (h.kind === 'guest') hint = tr('tip.greet');
+  else if (h.kind === 'cart') hint = tr('tip.cart');
   else if (h.kind === 'keep' || h.kind === 'statue' || h.kind === 'keepBeacon') hint = tr('tip.keep');
   else if (h.kind === 'vital') hint = tr('tip.vital');
   else if (h.kind === 'work') hint = tr('wk.tip');
@@ -283,7 +285,19 @@ export function openFor(x, y, h) {
   }
   if (k === 'keep') { openCard(x, y, `<h3>${tr('k.' + ref)}</h3>${sub(tr('kd.' + ref))}`); return; }
   // a machine reading: its name in words, and the key to its three states
-  if (k === 'vital') { openCard(x, y, `<h3>${vitalLabel(ref)}</h3>${sub(tr('vt.' + ref + '.h'))}<p class="vkey">${tr('vt.' + ref + '.key').split(' · ').map((l) => `<span>${l}</span>`).join('')}</p>`); return; }
+  if (k === 'vital') {
+    const canCart = ref === 'disk' && live.carts.length > 0;
+    openCard(x, y, `<h3>${vitalLabel(ref)}</h3>${sub(tr('vt.' + ref + '.h'))}<p class="vkey">${tr('vt.' + ref + '.key').split(' · ').map((l) => `<span>${l}</span>`).join('')}</p>${canCart ? `<div class="acts"><button class="act" data-a="followCart"><div><b>◎ ${tr('card.quarry.followCart')}</b><span class="d">${tr('card.quarry.followCart.d')}</span></div></button></div>` : ''}`,
+      canCart ? (el) => wire(el, { followCart: () => { calmForFocus(); followCart(); syncFocusUI(); return false; } }) : null);
+    return;
+  }
+  if (k === 'cart') {
+    openCard(x, y, `<h3>${tr('card.cart')}</h3>${sub(tr('card.cart.sub'))}
+      ${stat('card.cart.load', tr(ref?.load ? 'card.cart.full' : 'card.cart.empty'))}
+      <div class="acts">${followAct()}</div>`,
+      (el) => wire(el, { follow: () => { startFollow('cart', ref); return false; } }));
+    return;
+  }
   if (k === 'statue') { openCard(x, y, `<h3>${h.label}</h3>${sub(tr('kd.' + KEEPS[ref]))}`); return; }
   if (k === 'villager' || k === 'guard') {
     const v = ref;
@@ -335,9 +349,11 @@ export function openFor(x, y, h) {
     const lvl = S.econ[k];
     const c = lvl < B.workers ? COSTS[k](lvl + 1) : null;
     const spotId = k === 'farm' ? 'pasture' : null;
+    const canCart = k === 'quarry' && live.carts.length > 0;
     openCard(x, y, `<h3>${tr('card.' + k)}</h3>${sub(tr('card.' + k + '.sub', { n: lvl }))}<div class="acts">${c ? actBtn('h', tr('card.' + k + '.hire'), tr('card.workers', { a: lvl, b: lvl + 1 }), c) : sub(tr('card.staffed'))}
-      ${spotId ? `<button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.' + spotId)}</span></div></button>` : ''}</div>`,
-      (el) => wire(el, { h: () => act(k, null), inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; } }));
+      ${spotId ? `<button class="act" data-a="inspect"><div><b>${tr('focus.inspectBtn')}</b><span class="d">${tr('focus.' + spotId)}</span></div></button>` : ''}
+      ${canCart ? `<button class="act" data-a="followCart"><div><b>◎ ${tr('card.quarry.followCart')}</b><span class="d">${tr('card.quarry.followCart.d')}</span></div></button>` : ''}</div>`,
+      (el) => wire(el, { h: () => act(k, null), inspect: () => { closeCard(); if (spotId) toggleFocusUI(spotId); return false; }, followCart: () => { calmForFocus(); followCart(); syncFocusUI(); return false; } }));
     return;
   }
   if (k === 'gate') {
@@ -412,6 +428,17 @@ export function clickWorld(x, y, h) {
   if (h.kind === 'keepBeacon') { revealKeepsake(h.ref); return; }
   if (h.kind === 'spot') { closeCard(); toggleFocusUI(h.ref); return; }
   if (h.kind === 'barn') { closeCard(); tab = 'farm'; toggleAlmanac(true); showTab('farm'); return; }
+  if (h.kind === 'province' && h.ref[0] === 'igloo') {
+    const [, wx, wz] = h.ref;
+    closeCard();
+    focusWorldTarget({
+      id: 'prov:igloo', label: tr('prop.igloo'), desc: tr('focus.igloo.d'),
+      anchor: () => [wx, wz, 0.85], alive: () => location() === 'tundra',
+      zoom: 2.65, half: [2.2, 1.65], rise: 2.15,
+    });
+    syncFocusUI();
+    return;
+  }
   if (h.kind === 'lens') { closeCard(); tab = 'chronicle'; toggleAlmanac(true); showTab('chronicle'); return; }
   // the expedition: its badge, interactive split-screen controls, or the party on the road
   if (h.kind === 'adventure') {
@@ -495,6 +522,7 @@ onLang(() => {
   closeCard();
   syncArrangeUI();
   syncFocusUI();
+  syncCamHUD();
   updateHUD();
 });
 function buildAlmanac() {
@@ -578,7 +606,7 @@ function buildAlmanac() {
   <section class="pane" data-pane="settings">
     <div><div class="sec">${tr('alm.language')}</div><div class="seg" id="langSeg">${langs}</div>
       <div class="sec" style="margin-top:13px">${tr('alm.artMode')}</div><div class="seg" id="artSeg"><button data-art="watercolor">${tr('art.watercolor')}</button><button data-art="classic">${tr('art.classic')}</button></div>
-      <div class="sec" style="margin-top:13px" title="${tr('alm.drawDirTip')}">${tr('alm.drawDir')}</div><div class="seg" id="dirSeg" title="${tr('alm.drawDirTip')}"><button data-dir="crafted">${tr('dir.crafted')}</button><button data-dir="living">${tr('dir.living')}</button><button data-dir="inkwell">${tr('dir.inkwell')}</button><button data-dir="current">${tr('dir.current')}</button></div>
+      <div class="sec" style="margin-top:13px" title="${tr('alm.drawDirTip')}">${tr('alm.drawDir')}</div><div class="seg" id="dirSeg" title="${tr('alm.drawDirTip')}">${PLAYER_DIRS.map((id) => `<button data-dir="${id}">${tr('dir.' + id)}</button>`).join('')}</div>
       <p class="scen" style="margin-top:5px">${tr('art.mode.d')}</p>
       </div>
     <div class="render-settings">
@@ -1151,7 +1179,7 @@ const EXPAND = { h: 432, v: 428 };
 let stripRect = null, stripEdge = 'bottom';
 let panelTimer;
 export function resizeAlmanac(edge) {
-  if (!almanacOpen || !app.prefs) return;
+  if (!almanacOpen || !app.prefs || edge === 'showcase') return;
   app.expand(edge === 'left' || edge === 'right' ? EXPAND.v : EXPAND.h);
   clearTimeout(panelTimer);
   panelTimer = setTimeout(() => placeAlmanac(stripRect, stripEdge, true), 650);
@@ -1160,7 +1188,7 @@ export function placeAlmanac(r, edge, fallback = false) {
   stripRect = r; stripEdge = edge;
   const el = $('almanac');
   if (!almanacOpen || !r) return;
-  if (!app.prefs) {
+  if (!app.prefs || edge === 'showcase') {
     el.className = 'open float ' + (innerWidth < 600 || innerHeight < 330 ? 'vv' : 'h');
     el.style.cssText = '';
     return;
@@ -1373,6 +1401,7 @@ export function syncFocusUI() {
   const sgBtn = sg ? `<button class="fb-sug" data-foc="sug" title="${esc(sg.sub || '')}">✦ ${esc(sg.label)}</button>` : '';
   const folBtn = canFollow() ? `<button class="fb-tool" data-foc="follow" title="${esc(tr('follow.tip'))}">◎ ${esc(tr(followedNow() ? 'follow.next' : 'follow.btn'))}</button>` : '';
   const tourBtn = `<button class="fb-tool${tourOn() ? ' on' : ''}" data-foc="tour" aria-pressed="${tourOn()}" title="${esc(tr('tour.tip'))}">${tourOn() ? '❚❚' : '▶'} ${esc(tr(tourOn() ? 'tour.stop' : 'tour.btn'))}</button>`;
+  const overBtn = `<button class="fb-tool" data-foc="overview" title="${esc(tr('hud.overview'))}">⊞ ${esc(tr('focus.overview'))}</button>`;
   const prevScroll = bar.querySelector('.fb-pills')?.scrollLeft || 0;
   bar.innerHTML = `<div class="fb-row">
       <button data-foc="prev" title="${esc(tr('focus.prev'))}">◀</button>
@@ -1381,7 +1410,7 @@ export function syncFocusUI() {
       <button class="fb-close" data-foc="close">${tr('focus.close')}</button>
     </div>
     <div class="fb-desc">${esc(desc)}</div>
-    <div class="fb-meta">${notes}${sgBtn}${folBtn}${tourBtn}</div>`;
+    <div class="fb-meta">${notes}${sgBtn}${folBtn}${tourBtn}${overBtn}</div>`;
   bar.title = desc;
   const row = bar.querySelector('.fb-pills'), cur = row?.querySelector('.on');
   if (row) {
@@ -1401,6 +1430,7 @@ export function syncFocusUI() {
       const val = b.dataset.foc;
       if (val !== 'tour' && val !== 'close') holdTour(16);   // the player is steering: the tour waits
       if (val === 'close') setFocusSpot(null);
+      else if (val === 'overview') { setFocusSpot(null); setOverview(false); syncCamHUD(); }
       else if (val === 'tour') toggleTourUI();
       else if (val === 'follow') followNext();
       else if (val === 'prev') cycleFocusSpot(-1);
@@ -1445,4 +1475,25 @@ export function toggleFocusUI(arg) {
     if (isArranging()) { setArranging(false); syncArrangeUI(); }
   }
   syncFocusUI();
+}
+
+export function syncCamHUD() {
+  const ob = $('overviewBtn');
+  if (ob) {
+    const ov = !!cam.overview && !isFocused();
+    ob.classList.toggle('on', ov);
+    ob.setAttribute('aria-pressed', ov);
+    ob.title = tr('hud.overview');
+  }
+  const fb = $('fullscreenBtn');
+  if (fb) {
+    const fs = cam.edge === 'showcase';
+    fb.classList.toggle('on', fs);
+    fb.setAttribute('aria-pressed', fs);
+    fb.title = tr(fs ? 'hud.returnDock' : 'hud.fullscreen');
+    const p = fb.querySelector('path');
+    if (p) p.setAttribute('d', fs
+      ? 'M5.6 2.5v3.1H2.5M9.4 2.5v3.1h3.1M12.5 9.4H9.4v3.1M2.5 9.4h3.1v3.1'
+      : 'M2.5 5.6V2.5h3.1M9.4 2.5h3.1v3.1M12.5 9.4v3.1H9.4M5.6 12.5H2.5V9.4');
+  }
 }

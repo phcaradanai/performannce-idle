@@ -2,7 +2,7 @@
 // path first). It seeds a sandbox kingdom, exposes window.LAB for lab.html, and draws contact sheets with the real
 // production painters. Everything it lists is read from the game's own registries, so new content appears here by itself.
 import * as W from './world.js';
-import { cam } from './cam.js';
+import { cam, setOverview, setCameraPose, startingPose, minZoom, panByScreenDelta, Pc, LANDMARKS } from './cam.js';
 import { PAL, THEMES, applyTheme, themeId, TAU, alpha } from './util.js';
 import { setArtMode, artMode } from './watercolor.js';
 import * as A from './art.js';
@@ -13,7 +13,7 @@ import { drawRig, pivots as rigPivots, touch as rigTouch, flatParts } from './ri
 import { MODELS } from './models/index.js';
 import { concertPainters } from './iw-concert.js';
 import { eggPainters } from './easter-eggs.js';
-import { CELEB_KEYS, celebrationDebug, concertFocus } from './celebrations.js';
+import { CELEB_KEYS, celebrationDebug, concertFocus, celebFocusX } from './celebrations.js';
 import { SPECTACLE_KEYS, SKY_CHARMS, spectacleDebug } from './spectacles.js';
 import { MOMENT_KEYS, CREATURE_KEYS, lifeDebug } from './moments.js';
 import { skyEventDebug } from './sky-events.js';
@@ -27,7 +27,8 @@ import { drawHero, drawNpc, drawBossModel } from './adv-art.js';
 import { WORKS, WORK_KEYS, setStyle } from './works.js';
 import { ANIMAL_SPECIES, ANIMAL_U, drawAnimal } from './pasture.js';
 import { weatheringDebug } from './weathering.js';
-import { SCENARIOS, setScenario } from './telemetry.js';
+import { SCENARIOS, setScenario, tele } from './telemetry.js';
+import { vitals } from './vitals.js';
 import { FOCUS_SPOTS, focusWorldTarget } from './focus.js';
 import { setMode as setUiMode, MODES as UI_MODES } from './scenic.js';
 import { setLang } from './i18n.js';
@@ -35,6 +36,7 @@ import * as UI from './ui.js';
 import { invalidateStatic } from './render.js';
 import { DIR } from './artdir.js';
 import * as LA from './lab-assets.js';
+import { TRACE, traceReset } from './lab-trace.js';
 
 const STAGES = ['travel', 'choice', 'wonder', 'camp', 'boss', 'discovery'];
 const GLASS = ['peek', 'washer', 'plane', 'knock', 'morning', 'night', 'photo'];
@@ -327,6 +329,61 @@ function grab(scale = 1) {
   c.getContext('2d', { willReadFrequently: true }).drawImage(cv, 0, 0, c.width, c.height);
   return c;
 }
+// The render check's signal: what draws during the next few rendered frames. Every canvas draw call records the named
+// functions that issued it (an inline closure counts by its line), and the renderer's own trace adds its click boxes,
+// occlusion items and sprite keys. Stack frames from the Lab and from helpers shared by everything are left out.
+const SHARED = /^(lab|lab-assets|lab-trace|util|craft|watercolor|main)$/;
+const SETTING_PX = 120;    // a held frame barely moves (a held control changes about 30 px): more is the setting (a door, a lamp)
+const EVENT_TILES = 24;     // a live frame does (villagers, smoke, swaying trees); an event that changes this much counts
+// What draws now and then with nothing triggered (the sky cache refreshing, the night sky, a foe walking in) is learned
+// before the check, by day and by night, and never counts as new.
+const NOISE = new Set();
+// foes keep walking in with the kingdom live (they are checked as stills); numbered boxes and items are villagers; the
+// renderer's own inline closures are kingdom traffic (ore carts, smoke)
+const NOT_NEW = /^(render@|mobs\.|art\.(eyes|drawEnemy|glowEye)$|render\.hpBar$|hit:enemy|(item|hit):.*\d)/;
+const GENERIC = /^(fn|f|draw|paint|eval|<anonymous>)$/;   // closures called through a property: told apart by their line
+async function learnNoise(look) {
+  const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000)), { day, loc, calm } = state();
+  LS.calm = true; reset();
+  // every province by day and by night (each has its own wildlife and sky), then dawn at home
+  for (const [l, d] of [...LOC_KEYS.flatMap((l) => [[l, 0.45], [l, 0.95]]), [loc, 0.2]]) {
+    look({ loc: l, day: d }); await sleep(0.4);
+    for (let i = 0; i < 6; i++) { for (const p of await drawers()) NOISE.add(p); await sleep(0.4); }
+  }
+  look({ loc, day, calm });
+  return [...NOISE];
+}
+async function drawers(ms = 160) {
+  const P = CanvasRenderingContext2D.prototype, names = ['fill', 'stroke', 'drawImage', 'fillRect', 'fillText'], orig = {}, seen = new Set();
+  for (const k of names) {
+    orig[k] = P[k];
+    P[k] = function (...a) {
+      const st = new Error().stack.split('\n');
+      for (let i = 2; i < Math.min(st.length, 8); i++) {
+        const m = /at (?:(?:new )?([\w$.<>]+) \()?[^()]*\/js\/([\w-]+)\.js(?:\?[^:]*)?:(\d+)/.exec(st[i]);
+        const fn = m && m[1] && m[1].split('.').pop();
+        if (m && !SHARED.test(m[2])) seen.add(m[2] + (fn && !GENERIC.test(fn) ? '.' + fn : '@' + m[3]));
+      }
+      return orig[k].apply(this, a);
+    };
+  }
+  traceReset(); TRACE.on = true;
+  // the game paints on its own timer, not on animation frames: wait long enough for several of its frames
+  try { await new Promise((r) => setTimeout(r, ms)); }
+  finally {
+    for (const k of names) P[k] = orig[k];
+    TRACE.on = false;
+    for (const k of TRACE.hits) seen.add('hit:' + k);
+    for (const k of TRACE.items) seen.add('item:' + k);
+  }
+  return seen;
+}
+function changedPixels(a, b) {
+  const da = a.getContext('2d').getImageData(0, 0, a.width, a.height).data, db = b.getContext('2d').getImageData(0, 0, b.width, b.height).data;
+  let n = 0;
+  for (let i = 0; i < da.length; i += 4) if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 24) n++;
+  return n;
+}
 function hotTiles(a, b) {
   const w = a.width, h = a.height, cols = Math.ceil(w / TILE), rows = Math.ceil(h / TILE);
   const da = a.getContext('2d').getImageData(0, 0, w, h).data, db = b.getContext('2d').getImageData(0, 0, w, h).data;
@@ -567,10 +624,80 @@ const ASSETS = {
       if (e.runModel) ran = { ok: RIG_API.scene(e.runModel, 0, true) };
       else if (e.run) ran = run(...(e.runVariant ? e.runVariant(v) : e.run));
     }
-    if (o.close) LA.focus(id, v, o.zoom || 2.2); else LA.unfocus();
+    if (o.close && id === 'celeb:concert' && ran?.ok) {
+      focusWorldTarget({ id, label: e.name, ...concertFocus() });
+    } else if (o.close) LA.focus(id, v, o.zoom || 2.2);
+    else { LA.unfocus(); LA.revealInFrame(id, v); }
     return { ...r, ran, ok: r.ok && (!ran || ran.ok !== false) };
   },
   close: (id, variant, zoom) => LA.focus(id, variant, zoom),
+  // Does it really draw? Measured in the frame itself, in one of two ways:
+  //  - an event (a visitor, a cameo, a sky event, a spectacle) needs the kingdom live, since its systems run it. It counts
+  //    when something new draws after the trigger: a painter (drawAurora, a guest's figure, an inline closure), a click
+  //    box or an occlusion item that neither the calm frames before it nor the learned background drew; or, within two
+  //    seconds, a change over EVENT_TILES tiles outside the tiles that moved anyway.
+  //  - a setting or a condition (a cosmetic, a weather, a sky charm, a season, an hour, a province) is compared on a held
+  //    frame, where nothing else moves: it counts when any tile changes. It is first set to another value of its kind,
+  //    so one already on still shows a change.
+  // id null is the control: nothing is triggered, and nothing may count.
+  async rendered(id, mode = 'event') {
+    const e = id ? LA.entry(id) : { need: () => ({}), def: null };
+    if (!e) return { ok: false, error: 'unknown asset' };
+    const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+    const n = e.need?.(e.def) || {};
+    const st0 = state(), held0 = [W.live.labHold, W.live.labSky, W.live.labFreeze], S0 = JSON.stringify(W.S);
+    reset(); LA.unfocus(); LS.calm = true;   // no random arrivals: a passing caravan is not the entry
+    if (W.S.exp) { W.S.exp = null; W.S.follow = false; hook.fitKingdom?.(true); }   // each check starts without the expedition pane
+    let apply, setting = mode === 'condition' || mode === 'setting';
+    if (mode === 'condition') {
+      look({ loc: n.loc ? (n.loc === 'vale' ? 'coast' : 'vale') : undefined, season: n.season != null ? (+n.season + 2) % 4 : undefined,
+        day: n.day != null ? (+n.day > 0.7 || +n.day < 0.2 ? 0.45 : 0.95) : undefined, weather: n.weather ? (n.weather === 'clear' ? 'storm' : 'clear') : undefined });
+      apply = () => { look({ loc: n.loc, season: n.season, day: n.day, weather: n.weather }); return { ok: true }; };
+    } else if (!id) apply = () => ({ ok: true });
+    else {
+      LA.reveal(id, e.def, look);   // what it needs to appear comes first, so it is not mistaken for the entry
+      const [g, item = ''] = e.run || [];
+      const kind = item.includes(':') ? item.split(':')[0] + ':' : null;
+      setting = !!g && (g.startsWith('cos:') || item === 'charm:none' || ['ambience', 'works', 'locations', 'packs', 'telemetry', 'focus', 'companions'].includes(g) || (g === 'weather' && WEATHER.includes(item)));
+      if (setting) {
+        const other = cat().find((x) => x.id === g)?.items.find((x) => x.id !== item && !/^(stop|close|off)$/.test(x.id) && (!kind || x.id.startsWith(kind)));
+        if (other) run(g, other.id);
+      }
+      apply = () => (e.runModel ? { ok: RIG_API.scene(e.runModel, 0, true) } : run(g, item));
+    }
+    if (setting) hold(true);
+    // the hour is pinned: with the kingdom live, dusk falling mid-check would bring the night sky's own painters
+    let day0 = W.S.day; const pin = setInterval(() => { W.S.day = day0; }, 30);
+    try {
+      await sleep(0.5);
+      const calm = new Set();
+      for (let i = 0; i < 3; i++) { for (const p of await drawers()) calm.add(p); await sleep(0.25); }
+      const sc = setting ? 1 : GRID, base = grab(sc); await sleep(0.4);
+      const noise = noiseMask(base, grab(sc));
+      const r = apply(); if (r && r.ok === false) return { ok: false, error: r.error };
+      day0 = W.S.day;   // a condition may set the hour
+      let t0 = 0;
+      for (const t of setting ? [0.4, 1.2] : [0.4, 1.2, 3, 6, 10]) {
+        await sleep(t - t0); t0 = t;
+        if (!setting) {
+          // something new, or one of the entry's own painters (it may already have been drawing: a sky event on its own schedule)
+          const drew = [...await drawers()].filter((d) => !NOISE.has(d) && !NOT_NEW.test(d));
+          const fresh = drew.filter((d) => !calm.has(d)), own = drew.filter((d) => e.uses?.includes(d));
+          if (own.length) return { ok: true, at: t, by: 'its painter', drew: own.slice(0, 6) };
+          if (fresh.length) return { ok: true, at: t, by: 'new drawing', drew: fresh.slice(0, 6) };
+        }
+        if (setting) { const px = changedPixels(base, grab(1)); if (px >= SETTING_PX) return { ok: true, at: t, by: 'pixels', px }; }
+        else if (t < 2) { const box = changedRegion(base, grab(GRID), noise, true); if (box && box.n >= EVENT_TILES) return { ok: true, at: t, by: 'pixels', tiles: box.n }; }
+      }
+      return { ok: false, error: setting ? 'the held frame did not change' : 'nothing new drew within 10 s' };
+    } finally {
+      clearInterval(pin); reset();
+      [W.live.labHold, W.live.labSky, W.live.labFreeze] = held0;
+      const s = JSON.parse(S0); for (const k of Object.keys(W.S)) if (!(k in s)) delete W.S[k]; Object.assign(W.S, s);   // cosmetics, levels, unlocks back as they were
+      look({ loc: st0.loc, season: st0.season, day: st0.day, weather: st0.weather, calm: st0.calm });
+    }
+  },
+  learnNoise: () => learnNoise(look),
   async coverage(o = {}) {
     const modules = {};
     for (const m of PAINTER_MODULES) modules[m] = await import('./' + m + '.js');
@@ -578,10 +705,71 @@ const ASSETS = {
     const before = JSON.stringify(W.S), st = state();
     const restore = () => { const s = JSON.parse(before); for (const k of Object.keys(W.S)) if (!(k in s)) delete W.S[k]; Object.assign(W.S, s); look({ loc: st.loc, season: st.season, day: st.day }); repaint(); };
     try {
-      return await LA.coverage(look, { modules, run: o.run === false ? null : run, reset, restore, show: o.scene === false ? null : ASSETS.show, trace: o.trace });
+      if (o.render !== false) await learnNoise(look);
+      return await LA.coverage(look, { modules, run: o.run === false ? null : run, reset, restore, show: o.scene === false ? null : ASSETS.show, rendered: o.render === false ? null : ASSETS.rendered, skipRender: o.render === false, renderOnly: o.renderOnly, trace: o.trace });
     } finally { restore(); }
   },
 };
+// ------------------------------------------------------------------ readings held at a level, and staged camera shots
+// A machine reading held at low, medium or high at once (no easing in), everything else at rest, so frames compare the
+// same moment: the forge's hearth and smoke (GPU), the mine yard's carts (storage), and the rest.
+const LEVELS = ['low', 'medium', 'high'];
+const VITAL_AT = { gpu: [0.06, 0.47, 0.93], disk: [0.05, 0.45, 0.88], cpu: [0.06, 0.47, 0.93], net: [0.06, 0.6, 0.95], ram: [0.4, 0.72, 0.93] };
+export function vital(key, level) {
+  const i = typeof level === 'number' ? level : LEVELS.indexOf(level);
+  if (!VITAL_AT[key] || i < 0 || i > 2) return { ok: false, error: 'vital(key, low|medium|high)' };
+  const v = VITAL_AT[key][i];
+  tele.wantLive = false; tele.mode = 'sim';
+  setScenario('custom');
+  Object.assign(tele.custom, SCENARIOS.idle, { [key]: v });
+  tele.raw[key] = tele.s[key] = tele.slow[key] = v;
+  vitals[key] = key === 'disk' ? Math.min(1, v * 1.15) : v;
+  vitals.tier[key] = i;
+  if (key === 'disk') { W.live.carts.length = 0; W.live.cartAcc = 0; }   // the yard fills to its new traffic from the mine mouth
+  return { ok: true, key, level: LEVELS[i], value: v };
+}
+// Camera shots at playing size (the Showcase's own zoom, not a close-up): the forge, the mine yard, the castle end panned
+// to as a player would, and an event's place
+export function shot(name, arg) {
+  setOverview(true); focusWorldTarget(null);
+  const p = startingPose(cam.view, cam.W, cam.H, cam.showcase);
+  const at = (x, z, zoom = p.zoom) => { setCameraPose({ ...p, x, z: z ?? p.z, zoom }); cam.userMoved = true; cam.overview = false; };
+  const near = Math.max(p.zoom * 1.35, 2.1);   // the size a full Showcase shows a building at, a step closer
+  // (z: the building's own depth, lifted so its chimney and smoke sit in the middle of the frame)
+  if (name === 'forge') { const f = W.siteAt('forge'); at(f.x + 0.8, cam.view === 'top' ? f.z : f.z - 1.2, near); return true; }
+  if (name === 'mine') {
+    // the game's own focus on the mine, so whatever stands in front of the yard (the gate, a cottage) fades, as it does
+    // for a player who follows a cart
+    const y = W.mineYard();
+    focusWorldTarget({ id: 'mine', anchor: () => { const b = W.mineYard().box; return [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 1.2]; }, label: 'mine yard', zoom: near, half: [(y.box.x1 - y.box.x0) / 2 + 0.6, (y.box.z1 - y.box.z0) / 2 + 0.4], rise: 3 });
+    return true;
+  }
+  if (name === 'event') { at(arg ?? 26); return true; }
+  if (name === 'castle') {
+    // pan toward the castle end as far as the camera allows, then up or down until castle and pond are both in frame
+    at(30, undefined, Math.max(minZoom() * 1.25, p.zoom * 0.85));
+    const fits = () => {
+      const c = LANDMARKS.castle, q = LANDMARKS.pond;
+      const pts = [[c.x0, c.z, 0], [c.x1, c.z, c.top], [q.x0, q.z0, 0], [q.x1, q.z0, 0], [q.x0, q.z1, 0]].map(([x, z, y]) => Pc(x, z, y));
+      return pts.every(([x, y]) => x >= 0 && x <= cam.W && y >= 0 && y <= cam.H);
+    };
+    for (let i = 0; i < 40; i++) panByScreenDelta(600, 0);
+    for (let i = 0; i < 60 && !fits(); i++) { panByScreenDelta(0, 12); panByScreenDelta(4000, 0); }
+    for (let i = 0; i < 120 && !fits(); i++) { panByScreenDelta(0, -12); panByScreenDelta(4000, 0); }
+    return fits();
+  }
+  return false;
+}
+// an event at playing size: started, run to its readable moment, and framed by the ordinary Showcase camera
+export function playEvent(group, id, age = 16) {
+  const r = run(group, id);
+  if (!r?.ok) return r;
+  const a = W.S.celeb?.active;
+  if (a && age) { if (a.start == null) a.start = W.S.t; a.start -= age; a.until -= age; }
+  shot('event', W.S.celeb?.active ? celebFocusX() : 26);
+  return r;
+}
+
 export function install(ctx) {
   hook.fitKingdom = ctx.fitKingdom; hook.advance = ctx.advance;
   setInterval(calmTick, 100);
@@ -590,7 +778,14 @@ export function install(ctx) {
     weather: p.get('weather') || undefined, loc: p.get('loc') || undefined, ui: p.get('ui') || undefined, calm: p.get('calm') !== '0' });
   if (p.get('freeze') === '0') LS.day = null;
   if (p.get('hold') === '1') hold(true);
-  window.LAB = { rig: RIG_API, look, state, hold, advance, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), assets: ASSETS, W, cam };
+  if (p.get('shot') === 'overview') setOverview(true);
+  if (p.get('shot') === 'overlook') setCameraPose({ ...cam, x: 32, y: 2, z: -6.8, zoom: 2.45 });
+  // direct views: &vital=gpu:high · &shot=forge|mine|castle · &play=concert (an event at playing size)
+  if (p.get('vital')) { const [k, l] = p.get('vital').split(':'); vital(k, l); }
+  // (applied again once the frame has its final size)
+  if (['forge', 'mine', 'castle'].includes(p.get('shot'))) for (const ms of [400, 1800]) setTimeout(() => shot(p.get('shot')), ms);
+  if (p.get('play')) { setTimeout(() => playEvent('celebrations', p.get('play')), 600); setTimeout(() => shot('event', W.S.celeb?.active ? celebFocusX() : 26), 1800); }
+  window.LAB = { rig: RIG_API, look, state, hold, advance, run, vital, shot, playEvent, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), assets: ASSETS, W, cam };
   document.documentElement.dataset.lab = 'ready';
   window.parent?.postMessage?.({ lab: 'ready' }, location.origin);
 }

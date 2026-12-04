@@ -20,17 +20,18 @@ const RANGES = [
 ];
 export function iwHills(ctx, skyTop, skyBot) {
   const hy = horizonY(), W = cam.W;
-  const maxLift = Math.min(cam.H * 0.27, hy * 0.6);
-  const off = cam.showcase ? (cam.camX - 50) * cam.k : 0;
+  if (hy < -10) return hy;
+  const maxLift = Math.max(18, cam.k * 3.6);
   let minY = hy;
   const far = mixHex(PAL.hill1, mixHex(skyBot, '#9fb6dc', 0.4), 0.55);
   const near = mixHex(PAL.hill3, PAL.treeline, 0.45);
   RANGES.forEach((R, idx) => {
     const u = idx / (RANGES.length - 1);
     const col = mixHex(mixHex(far, near, u), skyBot, R.air * 0.55);
+    const par = 0.08 + u * 0.44;
     const pts = [];
     for (let x = -16; x <= W + 16; x += 8) {
-      const wx = (x + off * (0.08 + u * 0.4)) / cam.k;
+      const wx = (x - cam.anchorX) / cam.k + (cam.x - 50) * par + 50;
       const n = noise1(wx * R.f, R.seed) * 0.66 + noise1(wx * R.f * 2.6, R.seed + 9) * 0.26 + noise1(wx * R.f * 6, R.seed + 4) * 0.08;
       const y = hy + 4 - (R.h + n * R.amp) * maxLift;
       pts.push([x, y]); if (y < minY) minY = y;
@@ -146,8 +147,8 @@ function farHamlet(ctx, pts, col, lift) {
 }
 
 // ------------------------------------------------------------------ ground (side view)
-export function iwGroundSide(g, skyBot) {
-  const hy = horizonY(), W = cam.W, H = cam.H, span = Math.max(1, H - hy);
+export function iwGroundSide(g, skyBot, bounds = null) {
+  const hy = bounds ? bounds.y0 : horizonY(), W = bounds ? bounds.w : cam.W, H = bounds ? bounds.h : cam.H, span = Math.max(1, H - hy);
   const r = mulberry(7);
   // three flat bands with hand-drawn borders: far meadow, town green, near turf
   const far = mixHex(PAL.groundFar, skyBot, 0.18), mid = mixHex(PAL.grass, PAL.grassLight, 0.25), nearC = mixHex(PAL.grass, PAL.grass2, 0.55);
@@ -205,10 +206,10 @@ export function iwGroundSide(g, skyBot) {
 
 // ------------------------------------------------------------------ ground (top view, vertical docks)
 // Over the classic painted map: firmer colour fields, ink tufts and hedgerows across the far valley floor
-export function iwGroundTopMarks(g, head, onLand) {
-  const W = cam.W, H = cam.H, r = mulberry(17);
+export function iwGroundTopMarks(g, head, onLand, bounds = null) {
+  const W = bounds ? bounds.w : cam.W, H = bounds ? bounds.h : cam.H, r = mulberry(17);
   // patchwork plots beyond the wall (far end of the valley): soft hand-cut shapes that shrink with distance
-  const yWall = P(46.5, 0, 0)[1];
+  const yWall = bounds ? bounds.yWall : P(46.5, 0, 0)[1];
   for (let i = 0; i < 16; i++) {
     const y = lerp(head * 1.05, yWall - 24, Math.pow(r(), 0.8)), x = r() * W;
     const dep = clamp((y - head) / Math.max(1, yWall - head)), w = (12 + r() * 22) * (0.55 + dep * 0.7), h = w * (0.32 + dep * 0.18);
@@ -287,4 +288,40 @@ export function iwFraming(ctx, trailY, top) {
   barrow(W * 0.62, Math.min(H, trailY(W * 0.62) + s * 1.25), s * 0.85);
   fern(W * 0.95, yA(0.95) + s * 0.2, s * 1.2, -1);
   fern(W * 0.99, yA(0.99), s * 1.6, -1);
+}
+
+export function iwFramingWorld(ctx, mapX, mapZ, u, trailZAt) {
+  const leaf = mixHex(PAL.forest, PAL.pineDark, 0.5), leafD = D(leaf, 0.3);
+  const fern = (x, y, sz, flip) => {
+    const p = scallop(x, y - sz * 0.55, sz * 1.25, sz * 0.7, 8, 0.32, (x * 7) | 0);
+    ctx.fillStyle = leaf; ctx.fill(p);
+    ctx.save(); ctx.clip(p); ctx.fillStyle = leafD; ctx.beginPath(); ctx.ellipse(x + flip * sz * 0.45, y - sz * 0.25, sz * 1.1, sz * 0.6, 0, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = ink(); ctx.lineWidth = Math.max(1, sz * 0.07); ctx.stroke(p);
+    ctx.strokeStyle = alpha(L(leaf, 0.35), 0.8); ctx.lineWidth = Math.max(0.8, sz * 0.05);
+    for (let i = 0; i < 4; i++) { const a = -2.6 + i * 0.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.cos(a) * sz * 0.5, y + Math.sin(a) * sz * 0.9, x + Math.cos(a) * sz * 1.05, y + Math.sin(a) * sz * 0.75); ctx.stroke(); }
+  };
+  const post = (x, y, sz) => {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ink(); ctx.lineWidth = sz * 0.26; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - sz * 0.05, y - sz * 2.4); ctx.stroke();
+    ctx.strokeStyle = PAL.wood2; ctx.lineWidth = sz * 0.16; ctx.stroke();
+    for (const [dy, dir, c] of [[-2.15, 1, PAL.cream], [-1.7, -1, mixHex(PAL.cream, PAL.wheat, 0.4)]]) {
+      const y0 = y + dy * sz, w = sz * 1.2;
+      ctx.beginPath(); ctx.moveTo(x, y0 - sz * 0.17); ctx.lineTo(x + dir * w, y0 - sz * 0.17); ctx.lineTo(x + dir * (w + sz * 0.25), y0); ctx.lineTo(x + dir * w, y0 + sz * 0.17); ctx.lineTo(x, y0 + sz * 0.17); ctx.closePath();
+      ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = ink(); ctx.lineWidth = Math.max(1, sz * 0.07); ctx.stroke();
+    }
+  };
+  const barrow = (x, y, sz) => {
+    const w = wellipse(x + sz * 0.9, y - sz * 0.35, sz * 0.35, sz * 0.35, 3, 0.02, 12);
+    ctx.fillStyle = PAL.wood2; ctx.fill(w); ctx.strokeStyle = ink(); ctx.lineWidth = Math.max(1, sz * 0.08); ctx.stroke(w);
+    ctx.beginPath(); ctx.moveTo(x - sz * 0.6, y - sz * 0.95); ctx.lineTo(x + sz * 1.25, y - sz * 0.95); ctx.lineTo(x + sz * 0.95, y - sz * 0.45); ctx.lineTo(x - sz * 0.35, y - sz * 0.45); ctx.closePath();
+    ctx.fillStyle = mixHex(PAL.coral, PAL.wood, 0.3); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = sz * 0.12; ctx.beginPath(); ctx.moveTo(x - sz * 0.6, y - sz * 0.95); ctx.lineTo(x - sz * 1.3, y - sz * 0.75); ctx.stroke();
+    for (let i = 0; i < 3; i++) { const p = wellipse(x + i * sz * 0.4 - sz * 0.1, y - sz * 1.08, sz * 0.24, sz * 0.2, 9 + i, 0.08, 10); ctx.fillStyle = [PAL.mustard, PAL.coral, PAL.mustard][i]; ctx.fill(p); ctx.lineWidth = Math.max(0.8, sz * 0.06); ctx.stroke(p); }
+  };
+  fern(mapX(0.8), mapZ(trailZAt(0.8) - 1.0), 2.1 * u, 1);
+  post(mapX(8.5), mapZ(trailZAt(8.5) - 0.75), 1.45 * u);
+  fern(mapX(24.0), mapZ(trailZAt(24.0) - 1.1), 1.4 * u, 1);
+  barrow(mapX(56.0), mapZ(trailZAt(56.0) - 0.82), 1.4 * u);
+  post(mapX(77.5), mapZ(trailZAt(77.5) - 0.85), 1.2 * u);
+  fern(mapX(96.5), mapZ(trailZAt(96.5) - 1.0), 2.1 * u, -1);
 }

@@ -3,6 +3,7 @@
 import { PAL, alpha, mixHex, shade, tint, clamp, TAU, H } from './util.js';
 import { cam } from './cam.js';
 import { drawGlow } from './art.js';
+import { VALLEY } from './artdir.js';
 
 // ------------------------------------------------------------------ companions
 // each follows a slow back-and-forth stroll with dwell time at both ends (so it pauses, looks around, sets off again)
@@ -45,7 +46,7 @@ const stroke = (g, col, w, pts) => { g.strokeStyle = col; g.lineWidth = w; g.beg
 // one warm key light from the upper front: tint, base, own shade
 function vol(g, col, x, y, rx, ry) {
   const gr = g.createRadialGradient(x + rx * 0.25, y - ry * 0.6, Math.min(rx, ry) * 0.08, x, y, Math.max(rx, ry) * 1.3);
-  gr.addColorStop(0, tint(col, 0.3)); gr.addColorStop(0.55, col); gr.addColorStop(1, shade(col, 0.22)); return gr;
+  gr.addColorStop(0, tint(col, 0.3)); gr.addColorStop(0.55, col); gr.addColorStop(1, shade(col, VALLEY ? 0.30 : 0.22)); return gr;
 }
 // a dot eye with a catch-light; never under ~0.8 px so it survives game size (px = pixels per body unit)
 function eyeU(g, x, y, r, px) {

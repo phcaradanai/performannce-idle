@@ -1,6 +1,8 @@
 // Visual Lab coverage check: can every visual the game draws be found, opened and rendered in the Lab?
 //
-//   node tools/lab-coverage.mjs [base]          (default base http://localhost:7788, the dev server; it must be running)
+//   node tools/lab-coverage.mjs [base] [--quick]
+// --quick checks the catalog, painters, world placement and event triggers
+// without waiting for each event's live shot to change. Default base: http://localhost:7788.
 //
 // It opens two sealed Lab frames in headless Chrome, a horizontal dock (side view) and a vertical dock (top view), and runs
 // LAB.assets.coverage() in each (public/js/lab-assets.js). Checked there:
@@ -15,7 +17,9 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const BASE = process.argv[2] || process.env.LAB_BASE || 'http://localhost:7788';
+const args = process.argv.slice(2);
+const quick = args.includes('--quick');
+const BASE = args.find((arg) => !arg.startsWith('--')) || process.env.LAB_BASE || 'http://localhost:7788';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PORT = 9300 + Math.floor(Math.random() * 400);
 const prof = resolve(tmpdir(), 'cd-cover-' + PORT);
@@ -23,8 +27,11 @@ const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FRAMES = [
-  { name: 'bottom dock 1600×230 (side view)', w: 1600, h: 230, url: '/index.html?lab=1&embed=1&edge=bottom&art=classic' },
-  { name: 'left dock 330×800 (top view)', w: 330, h: 800, url: '/index.html?lab=1&embed=1&edge=left&art=classic' },
+  // the render check (trigger each event and watch the frame change) takes minutes: it runs in full in the first dock, and
+  // the second re-checks only what the first could not show (an aurora needs more sky than a 230 px strip has)
+  { name: 'bottom dock 1600×230 (side view)', w: 1600, h: 230, url: '/index.html?lab=1&embed=1&edge=bottom&art=classic', render: true },
+  { name: 'left dock 330×800 (top view)', w: 330, h: 800, url: '/index.html?lab=1&embed=1&edge=left&art=classic', render: 'retry' },
+  { name: 'showcase 1280×720', w: 1280, h: 720, url: '/index.html?lab=1&embed=1&edge=showcase&art=classic', render: 'retry', fallback: true },
 ];
 
 let code = 0;
@@ -44,8 +51,11 @@ try {
   };
   await send('Page.enable'); await send('Runtime.enable');
   const all = new Set(), off = [];
+  let retry = [];   // ids the first dock could not show rendering
+  let last = null;
   for (let fi = 0, tries = 0; fi < FRAMES.length; fi++) {
     const f = FRAMES[fi];
+    if (f.fallback && !retry.length) break;
     await send('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: BASE + f.url });
     let ok = false;
@@ -54,22 +64,42 @@ try {
     await sleep(1500);
     // page errors are collected and printed with a failure (a render that throws stops drawing)
     await ev("window.__labErrs = []; addEventListener('error', (e) => __labErrs.push(e.message + ' @ ' + e.filename + ':' + e.lineno)); { const oe = console.error; console.error = (...a) => { __labErrs.push(a.map((x) => String(x && x.stack || x)).join(' ').slice(0, 300)); oe(...a); }; } true");
-    const r = await ev('LAB.assets.coverage()');
+    const opt = quick || (f.render === 'retry' && !retry.length) ? { render: false }
+      : f.render === 'retry' ? { renderOnly: retry } : { render: true };
+    const r = await ev('LAB.assets.coverage(' + JSON.stringify(opt) + ')');
     const errs = await ev('[...new Set(window.__labErrs)].slice(0, 6)');
     // a headless frame that stopped drawing (no page error, nothing traced) is run once more before it counts
     if (!r.ok && !errs.length && r.problems.some((p) => p.startsWith('scene trace')) && !tries++) { console.log('\n' + f.name + ': the headless frame stopped drawing; running it again'); fi--; continue; }
     tries = 0;
     const cats = Object.entries(r.byCat).map(([k, n]) => k + ' ' + n).join(', ');
-    console.log(`\n${f.name}: ${r.ok ? 'PASS' : 'FAIL'} · ${r.entries} entries (${cats})`);
+    // a render failure in the first dock is held back until the second dock has tried it
+    const held = new Set(fi < FRAMES.length - 1 ? r.renderFailed || [] : []), isHeld = (p) => [...held].some((id) => p.startsWith(id + ': '));
+    const failed = r.problems.some((p) => !isHeld(p)) || r.unchecked?.length > 0;
+    console.log(`\n${f.name}: ${failed ? 'FAIL' : 'PASS'} · ${r.entries} entries (${cats})`);
+    const v = r.verified || {}, always = r.alwaysOn || [];
+    console.log(`  proven to render: ${r.verifiedTotal}/${r.entries} (painter ${v.still || 0} · drawn in the live scene ${v.scene || 0} · triggered and seen ${v.event || 0} · conditions applied and seen ${v.condition || 0}) · always-on layers, checked by eye: ${always.length}`);
+    if (f.render === true) last = { total: r.verifiedTotal, entries: r.entries, always: always.length };
+    if (f.render === true) retry = [...held];
+    else if (f.render === 'retry' && retry.length) {
+      const still = new Set(r.renderFailed || []), shown = retry.filter((id) => !still.has(id));
+      console.log(`  re-checked here: ${retry.length} earlier frames could not show; ${shown.length} rendered here${shown.length ? ' (' + shown.join(', ') + ')' : ''}`);
+      if (last) last.total += shown.length;
+      retry = [...held];
+    }
     console.log(`  ${r.variants} stills and states rendered · ${r.inScene || 0} placed and found in the live scene · ${r.traced || 0} scene tokens traced · ${r.allowlisted.length} painters listed as not assets · ${(r.ms / 1000).toFixed(1)} s`);
-    for (const p of r.problems) { console.log('  ✗ ' + p); all.add(p); }
+    for (const p of r.problems) {
+      if (isHeld(p)) { console.log('  … ' + p + ' (re-checked in the next dock)'); continue; }
+      console.log('  ✗ ' + p); all.add(p);
+    }
     off.push(new Set(r.offScreen || []));
     if (r.offScreen?.length) console.log('  (outside this dock: ' + r.offScreen.join(', ') + ')');
-    if (!r.ok) { code = 1; for (const e of errs) console.log('  page error: ' + e); }
+    if (failed) { code = 1; for (const e of errs) console.log('  page error: ' + e); }
   }
   // a place that no dock shows at all is a broken locator
   for (const id of off[0] || []) if (off.every((s) => s.has(id))) { console.log('  ✗ ' + id + ': its place in the scene is outside every dock'); all.add(id); code = 1; }
-  console.log(code ? `\nCOVERAGE GAPS: ${all.size}` : '\nCOVERAGE OK: every entry found, opened and rendered; every painter and every traced scene item claimed.');
+  if (code) console.log(`\nCOVERAGE GAPS: ${all.size}`);
+  else if (quick) console.log(`\nQUICK COVERAGE OK: ${last.entries} entries opened, with every painter and traced scene item claimed. Live event renders were skipped.`);
+  else console.log(`\nCOVERAGE OK: every entry found and opened; ${last.total} of ${last.entries} proven to render, ${last.always} always-on layers listed for review by eye; every painter and every traced scene item claimed.`);
   ws.close();
 } catch (err) { console.error(err.message || err); code = 2; }
 chrome.kill();

@@ -2,19 +2,31 @@
 // Drawn in local space: origin at the feet, +x is the way the mob faces, sz = its size in px.
 // C(colour) whitens a colour while the mob flashes from a hit.
 import { PAL, alpha, mixHex, tint, shade, TAU, H } from './util.js';
+import { VALLEY, OVERLOOK } from './artdir.js';
+import { contourWidth } from './contours.js';
 
 // no minimum radius: many painters work in mob units (after g.scale(sz, sz)), where a pixel-sized floor of 0.1 would
 // blow an eye of radius 0.04 up to 0.1 of the whole mob
 const ell = (g, x, y, rx, ry, r = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(0.001, rx), Math.max(0.001, ry), r, 0, TAU); g.fill(); };
 const circ = (g, x, y, r) => { g.beginPath(); g.arc(x, y, Math.max(0.001, r), 0, TAU); g.fill(); };
 const RAIDER_SHIRT = new Path2D('M-.193 -.677Q-.184 -.806 .026 -.812Q.206 -.791 .199 -.662L.177 -.458Q.01 -.361 -.186 -.445Z');
-const rim = (g, c = '#3b2e45', w = 1) => { g.strokeStyle = alpha(shade(c, 0.52), 0.72); g.lineWidth = Math.max(0.9, w); g.stroke(); };
+const rim = (g, c = '#3b2e45', w = 1) => {
+  g.strokeStyle = alpha(OVERLOOK ? mixHex(PAL.ink, shade(c, 0.31), 0.37) : shade(c, 0.52), 0.72);
+  g.lineWidth = OVERLOOK ? Math.max(0.72, Math.min(1.25, w)) : Math.max(0.9, w);
+  g.stroke();
+};
 const stroke = (g, col, w, pts) => { g.strokeStyle = col; g.lineWidth = Math.max(1, w); g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
 function eyes(g, x, y, r, gap = 1.6) {
   g.fillStyle = H('#fffaf2'); circ(g, x, y, r); circ(g, x + r * gap, y, r);
   g.fillStyle = H('#3b2e45'); circ(g, x + r * 0.3, y, r * 0.55); circ(g, x + r * (gap + 0.3), y, r * 0.55);
 }
-function shaded(g, c, x, y, r) { const gr = g.createRadialGradient(x - r * 0.4, y - r * 0.5, r * 0.05, x, y, r * 1.1); gr.addColorStop(0, tint(c, 0.4)); gr.addColorStop(1, shade(c, 0.12)); return gr; }
+function shaded(g, c, x, y, r) {
+  const gr = g.createRadialGradient(x - r * 0.4, y - r * 0.5, r * 0.05, x, y, r * 1.1);
+  gr.addColorStop(0, tint(c, 0.4));
+  if (VALLEY) gr.addColorStop(0.56, c);
+  gr.addColorStop(1, shade(c, VALLEY ? 0.26 : 0.12));
+  return gr;
+}
 const legs = (g, col, w, xs, y0, len, ph, amp) => xs.forEach((x, i) => stroke(g, col, w, [[x, y0], [x + Math.sin(ph * 2 + i * 1.7) * amp, y0 + len]]));
 
 // helpers for painters drawn in mob units (after g.scale(sz, sz)): no pixel clamps, sub-paths that never join
@@ -52,6 +64,11 @@ export const MOBS = {
     // carapace: wide and flat, a lighter back, a darker rim where it turns under
     g.fillStyle = shaded(g, c, 0, -0.32, 0.34);
     g.beginPath(); g.moveTo(-0.32, -0.26); g.quadraticCurveTo(-0.3, -0.46, 0, -0.47); g.quadraticCurveTo(0.3, -0.46, 0.32, -0.26); g.quadraticCurveTo(0.2, -0.14, 0, -0.14); g.quadraticCurveTo(-0.2, -0.14, -0.32, -0.26); g.fill();
+    if (VALLEY) {
+      g.strokeStyle = alpha(C(OVERLOOK ? mixHex(PAL.ink, shade(base, 0.32), 0.36) : shade(base, 0.52)), 0.7);
+      g.lineWidth = OVERLOOK ? contourWidth(1 / sz) : 0.85 / sz;
+      g.stroke();
+    }
     g.fillStyle = alpha(dk, 0.55); g.beginPath(); g.moveTo(-0.3, -0.24); g.quadraticCurveTo(0, -0.1, 0.3, -0.24); g.quadraticCurveTo(0, -0.19, -0.3, -0.24); g.fill();
     g.fillStyle = alpha(lt, 0.6); g.beginPath(); E(g, -0.08, -0.4, 0.12, 0.035, -0.1); g.fill();
     // eye stalks and a small smile

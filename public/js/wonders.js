@@ -6,7 +6,9 @@ import { sfx } from './audio.js';
 import { cameos } from './cameos.js';
 import { drawStagedRoad, drawStagedOverlay, drawStagedLabels, hitTestStaged, interactStaged } from './easter-eggs.js';
 import './wonders-text.js';
-import { RIG } from './artdir.js';
+import { RIG, OVERLOOK } from './artdir.js';
+import { inkCol } from './inkwell.js';
+import { contourWidth } from './contours.js';
 import { drawRig } from './rig.js';
 import { MODELS } from './models/index.js';
 
@@ -160,7 +162,8 @@ function shape(g, path, fill, edge = ink, width = .055) {
   // the outline is a softened, tinted pencil line rather than a hard black contour
   if (edge) {
     const opacity = g.globalAlpha;
-    g.strokeStyle = edge; g.lineWidth = width * .73;
+    g.strokeStyle = OVERLOOK && edge === ink ? inkCol() : edge;
+    g.lineWidth = OVERLOOK ? contourWidth(1 / Math.hypot(g.getTransform().a, g.getTransform().b), Math.min(0.85, width / 0.055)) : width * .73;
     g.globalAlpha = opacity * .52; g.stroke(p); g.globalAlpha = opacity;
   }
 }
@@ -677,7 +680,7 @@ function drawShow(g, flow, hover) {
       g.rotate(Math.sin(f * 7 + flow.seed) * (key === 'skiff' ? .065 : .15));
     }
     const rig = RIG && MODELS[key];
-    if (rig) drawRig(g, rig, { t: t + i, pitch: vertical ? rigPitchTop(rig) : undefined });
+    if (rig) drawRig(g, rig, { t: t + i, pitch: vertical ? rigPitchTop(rig) : undefined, edgeDepth: ground ? 0 : 0.65 });
     else cameoArt[key](g, t + i, f);
     g.restore();
   }

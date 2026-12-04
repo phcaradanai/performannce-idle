@@ -15,6 +15,28 @@ it still follow `lang`.
 
 ## What it does
 
+For the current art pass, open **Overlook vs Valley · widest** or **Overlook vs Valley · close-up**.
+Both Classic frames start held with the same camera pose, viewport, palette, season and weather. Select **Show in scene**
+to put an asset on screen, or **Close up in scene** to follow it with the
+game's focus camera. Use **Run all** or the event step controls to watch
+an action in both versions.
+
+- [Widest matched view](http://localhost:7788/lab.html?compare=wide#preset=overlook&day=0.45)
+- [Matched overlook close-up](http://localhost:7788/lab.html?compare=close#preset=overlookClose&day=0.45)
+- [Cozy Barn level 3](http://localhost:7788/lab.html#preset=overlook&asset=barn&variant=3)
+- [Frostmere Igloo](http://localhost:7788/lab.html#preset=overlook&asset=pprop:igloo&loc=tundra&season=3)
+- [Starlight Concert](http://localhost:7788/lab.html#preset=overlook&asset=celeb:concert&day=0.73)
+
+The Workshop Ink fixes (see the Art Bible's *Workshop Ink*), each live:
+
+- [Forge · GPU low, medium, high](http://localhost:7788/lab.html#preset=forgeGpu&art=classic) and [Workshop vs Overlook at full GPU](http://localhost:7788/lab.html#preset=forgeVs&art=classic)
+- [Mine yard · storage low, medium, high](http://localhost:7788/lab.html#preset=mineDisk&art=classic)
+- [Castle and pond · panned to the castle end](http://localhost:7788/lab.html#preset=castleEnd&art=classic) (Showcase 1440×820, fullscreen 1920×1080, 1280×720)
+- [Events at the forge · playing size](http://localhost:7788/lab.html#preset=forgeEvents&art=classic) and [Starlight Concert · Workshop vs Overlook](http://localhost:7788/lab.html#preset=concertVs&art=classic)
+- [Creatures contact sheet](http://localhost:7788/lab.html#sheet=mobs&ks=100&art=classic) (foe contours, golem, wraith)
+- A single frame, full size: `index.html?lab=1&embed=1&edge=showcase&dir=workshop&art=classic&vital=gpu:high&shot=forge`
+  (also `vital=disk:low|medium|high&shot=mine`, `shot=castle`, `play=concert`)
+
 | Area | What you get |
 | --- | --- |
 | **Assets** (the catalog) | Everything the game draws: 513 entries in 16 categories players recognise (Buildings, Farm, Props, Vegetation, Terrain, Sky, Weather, Effects, Characters, Creatures, Cameos, Events, Atelier, Grand works, Provinces, Scenes & tools). Each entry has the game's own name (its `tr()` label), common aliases and its visually distinct states: upgrade levels, house styles, coats, elites. It is built from the registries in `js/lab-assets.js`, so new content appears by itself. |
@@ -29,10 +51,10 @@ it still follow `lang`.
 | **Storyboard** | Runs a whole catalog group in turn and keeps stills at chosen times (e.g. `1,3.5,7` s) in one table. |
 | **Contact sheets** | Production painters on one ground line at **true relative size** beside a 1-unit reference villager: guests, mobs, villagers, companions (with Biscuit), farm animals, heroes, guardians, expedition NPCs, buildings, province props (coast, dune, tundra: the igloo lives here), trees. Each cell is cropped to what the model paints. **View** switches Side and Top (vertical docks); **Game size** sets the scale to the first frame's real pixels per unit; *Silhouette* fills them with ink for the squint test. See [MODEL_BIBLE.md](MODEL_BIBLE.md). |
 | **Gallery** | Every item of a catalog group pulled out of the scene **one by one**, for judging model and art direction up close: visitors, cameos, Easter eggs, wonders, glass moments, sky events, creatures, celebrations, spectacles, foes, companions, cosmetics, anything in the catalog. A dedicated showcase frame renders at **Detail** 1×, 2× (default) or 3× resolution with the look settings above; for each item it resets, watches the quiet scene for a second (whatever moves then is not the item), triggers it, and keeps the largest changed region over the chosen times (cameos cross the screen, so one moment is not enough). Each tile shows a **cut-out** (unchanged pixels removed, on checker paper) beside the in-context crop at native size (*with its surroundings*, on by default, shows that crop). While it captures, the kingdom and the sky's clock are held (`W.live.labHold`, runtime only, never saved) so villagers, road traffic and drifting clouds are not mistaken for the item; the item's own system keeps running. Celebrations, spectacles and Easter eggs are staged with villagers, so those groups run with the kingdom live. Nearby pieces are joined (three owl wagons come out as one procession); slow arrivals get later looks (12 s, 20 s) only when nothing has appeared by the last chosen time. If the changed region covers over half the frame the item is retried once; an item with no visible change comes back as the whole frame, sharp, labelled *whole frame*. One capture runs at a time (the buttons are disabled meanwhile). *Capture every group* runs them all. It keeps rendering while another tab is open. |
-| **Version** (art direction) | Picks a named look from `js/artdir.js` for every frame: **Living Ink** (the game's default), **Inkwell**, **Current** (the first look, *Original* in the game's Settings), **Storybook Ink**, and any later direction. Versions change only how things are painted, never where they are, what they do or how long they last. A Lab frame can paint any version (`dir=`); a normal page accepts only the three player versions. The choice is never written to the kingdom save. Every version stays in the list, so later directions can be compared with earlier ones. |
+| **Version** (art direction) | Picks a named look from `js/artdir.js` for every frame: **Workshop Ink** (the game's default), **Overlook Ink**, **Valley Ink**, **Crafted Ink**, **Living Ink**, **Inkwell**, **Current** (the first look, *Original* in the game's Settings), **Storybook Ink**, and any later direction. Versions change only how things are painted, never where they are, what they do or how long they last. A Lab frame can paint any version (`dir=`); a normal page accepts only the three player versions. The choice is never written to the kingdom save. Every version stays in the list, so later directions can be compared with earlier ones. |
 | **Models** (model workspace) | Every rigged cameo and event character (`js/models/`, drawn by `js/rig.js`). Choosing one, here or by clicking its cameo or event in the Catalog, opens it at once. **Previous painting** (the flat painter Inkwell and Original still use) sits beside the **Living Ink model**, at the same scale, clock and light. Drag the model to turn it and use the wheel to zoom; *Turn*, *Tilt* and *Zoom* sliders and *Game angle / Side / ¾ / Front / Top* set the camera. **Clip**, play/pause, a **Time** scrubber and **Speed** drive both views together. **Parts**: click a pivot dot or a list entry to select a part, then edit its position, rotation, scale, size fields, material, depth bias and visibility, or its animation channels (add, edit or remove `sin`/`abs`/`spin`/`keys`). *Move pivot* drags a pivot in the view. **Materials**: colour, shade, gloss, alpha and glow per material. Every edit goes into the model object inside every game frame, so the viewport, the **game-size strip** (previous and new at the first frame's real pixels per unit, 1×–3×) and the kingdom frames all change on the next frame. *Silhouette* is the squint test. **▶ In the scene** runs the asset in every frame from the current time (a cameo crosses; an event starts `sceneAt` seconds in, with its staged camera). **Versions side by side** loads a held frame per version for that comparison. **Save to file** writes `js/models/<id>.js` when the dev server runs with `CD_LAB_WRITE=1`, **Copy JSON** works everywhere, and **Revert** restores the opened state. The flat painters cannot turn, so the previous view keeps its one angle. |
 | **Version presets** | *Versions side by side*: a 960×540 showcase per version. *Versions · docks · modes*: every version × Normal and Watercolor, in the 1600×230 bottom dock and the 330×800 vertical dock. Both start **held** (see below) so their frames stay matched. |
-| **Crafted vs Living · Classic** | `lab.html#preset=craft&season=3`: the old and new default side by side in Classic, matched frame for frame. Bottom dock (1600×230) and left dock (330×800), each at day and night, plus the Starlight Concert staged in both bottom-dock frames at once (▶ Run all starts them together). Use it to judge the Crafted Ink standard in the full playable scene, then set *Version* to Crafted Ink on a contact sheet to inspect a single model. |
+| **Crafted vs Living · Classic** | `lab.html#preset=craft&season=3`: the two earlier versions side by side in Classic, matched frame for frame. Bottom dock (1600×230) and left dock (330×800), each at day and night, plus the Starlight Concert staged in both bottom-dock frames at once (▶ Run all starts them together). |
 | **Hold all / Run all, +5 s** | A held frame pauses the whole kingdom (villagers, guests, events, weather, telemetry and the sky's clock). **+5 s** steps every frame together in fixed 0.1 s ticks, interleaved across frames, so the same visitor or event is at the same age, pose and place in each version. Trigger an event in every frame (catalog click), then step to the moment you want to compare. |
 | **Inventory** | The live registry listing, as Markdown, for `docs/INVENTORY.md`. |
 | **Copy link** | The URL hash reproduces the view: `lab.html#preset=palettes&day=0.8&season=3&weather=storm`. `&sheet=mobs&ks=40&view=top` opens a contact sheet; `&bare=1` hides the controls for screenshots; `&gallery=cameos` opens the Gallery and captures that group; `#preset=versions&model=lumen` opens the model workspace on Lumen over one frame per version. |
@@ -41,11 +63,15 @@ it still follow `lang`.
 
 A frame is `index.html?lab=1&embed=1&edge=showcase|bottom|top|left|right` plus `art`, `pal`, `day`, `season`,
 `weather`, `loc`, `ui`, `fixture`, `calm=0`, `freeze=0`, `live=1` (real telemetry), `dir=` (art-direction version),
-`hold=1` (start held) and the older `qa=` keys. In it:
+`hold=1` (start held), `vital=<gpu|disk|cpu|net|ram>:<low|medium|high>` (holds one machine reading at that level in the
+simulated custom scenario), `shot=forge|mine|castle` (frames that place the way the player's camera would: the forge a
+step closer than the Showcase, the mine yard with focus occlusion on, the castle end panned until castle and pond
+both fit), `play=<celebration id>` (starts it, runs it to its readable moment and frames it) and the older `qa=` keys. In it:
 
 ```js
 LAB.look({ pal: 'ember', art: 'classic', day: 0.8, season: 3, weather: 'storm', loc: 'coast', ui: 'full', lang: 'th', glow: 0.5 })
 LAB.run('guests', 'mecha');            LAB.run('expeditions', 'ocean:boss');   LAB.reset();
+LAB.vital('gpu', 'high');              LAB.shot('mine');   LAB.shot('castle');   LAB.playEvent('celebrations', 'concert');
 LAB.catalog();   LAB.sheet('mobs', canvas, { ks: 40, view: 'top', silhouette: true });   LAB.measure('guests', 40, 'top');
 await LAB.sweep({ wait: 700 });        // smoke test: triggers every item, returns anything that threw
 LAB.snap(360);   LAB.inventory();      LAB.state();
@@ -105,6 +131,11 @@ Normal pages pay nothing: the guard returns at once without `lab=1`, and `lab.js
 
 ## Coverage check
 
+Use `node tools/lab-coverage.mjs --quick` to check search, stills, upgrade
+states, world placement, event triggers and the painter registry while
+iterating. Omit `--quick` for the live-render check. That check can retry a
+sky event in the showcase when neither dock shows its full effect.
+
 ```
 node tools/lab-coverage.mjs                         # dev server on 7788; for another port pass its base:
 node tools/lab-coverage.mjs http://localhost:7789
@@ -115,8 +146,23 @@ Headless Chrome opens two docks: the bottom dock (1600×230, side view) and the 
 
 - **found**: searching its own name returns it;
 - **opened**: every state paints visible pixels with the real painter, and every trigger runs;
-- **rendered**: once revealed, the renderer really drew it on screen (read from its own click boxes), or its place
-  projects inside a dock.
+- **rendered**: proven by one of these, in order:
+  - *painter*: a still or one of its states paints visible pixels with the real painter;
+  - *drawn in the live scene*: the renderer's own trace (depth-sorted items, click boxes, sprites) shows it while the
+    Lab walks every province, summer and winter, day and night, or its click box is on screen once revealed;
+  - *triggered and seen*: an event is triggered in the live frame (the kingdom keeps running, since its systems run
+    the event). It counts when one of its own painters draws, or something new draws that the calm frames before the
+    trigger did not. That can be a named function, an inline closure (told apart by its line), a click box or an
+    occlusion item. It can also count by a change of more than 24 tiles in the first two seconds. Background drawing is
+    learned first, in every province by day and by night: the sky cache refreshing, foes walking in, the renderer's own
+    traffic. It never counts.
+  - *conditions applied and seen*: a setting or a condition (a cosmetic, a weather, a sky charm off, a season, an hour,
+    a province) is set to another value of its kind first. It is then compared on a held frame, where nothing else
+    moves: more than 120 changed pixels at full size.
+
+  The full render check runs in the bottom dock. The left dock re-checks only what the strip could not show. An entry
+  fails only when neither dock shows it. A few layers are always on screen and have no trigger (the road, the
+  overlook, fences, sky life). They are listed as *always-on* for review by eye and are not counted as proven.
 
 Two more checks catch assets the catalog does not know about yet:
 

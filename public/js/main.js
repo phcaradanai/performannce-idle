@@ -1,7 +1,7 @@
 import { hitTestReveal, reduceFocusMotion } from './focus-occlusion.js';
 // Boot, layout (desktop-edge docking), main loop and input.
 import { tele, connectLive, updateTelemetry } from './telemetry.js';
-import { cam, configure, updateCam } from './cam.js';
+import { cam, configure, updateCam, panByScreenDelta, zoomAtScreen, setOverview, setCameraPose } from './cam.js';
 import * as W from './world.js';
 import { offerLegacySave, transferInProgress } from './save-transfer.js';
 import { renderFrame, hitTest, hover, invalidateStatic } from './render.js';
@@ -27,9 +27,9 @@ import { updateCelebrations, celebrationDebug, concertStageNow, concertFocus } f
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
-import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot } from './focus.js';
+import { bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot, setFocusSpot, releaseFocusForManualPan, adjustFollowZoom } from './focus.js';
 import './focus-places.js';
-import { bindFollowWorld, updateTour, holdTour, followDebug } from './focus-follow.js';
+import { bindFollowWorld, updateTour, holdTour, followDebug, followCart } from './focus-follow.js';
 import { updateSocial } from './social.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
 import { startInsight, loadLedger, saveLedger, setHeraldHook, setNoteHook, peekLens, lens, setLens } from './insight.js';
@@ -56,17 +56,21 @@ UI.updateRenderSettings({
   performanceMode: localStorage.getItem('coreDefender.performanceMode') || UI.settings.performanceMode,
 });
 let edge = params.get('edge') || (embedded ? (ratio < 1 ? 'left' : 'bottom') : localStorage.getItem('coreDefender.edge') || 'bottom');
+let lastDockEdge = (edge === 'top' || edge === 'left' || edge === 'right') ? edge : 'bottom';
 document.body.classList.toggle('embedded', embedded);
 
 // Docked desktop app (launched by the companion): window prefs live on the server
 const app = UI.app;
+let nativeShowcase = false, fullscreenPending = false;
 if (embedded && location.protocol !== 'file:') {
   try {
     const p = await (await fetch('/api/prefs', { cache: 'no-store' })).json();
     // ?app=1 previews the docked-app layout in a browser (development)
     if (p && (p.app || params.get('app') === '1')) {
       app.prefs = p;
-      edge = p.edge;
+      nativeShowcase = !!p.showcase;
+      lastDockEdge = p.edge;
+      edge = nativeShowcase ? 'showcase' : p.edge;
       UI.updateRenderSettings(p);
       document.body.classList.add('app');
       document.body.classList.toggle('quiet', !!p.quietHud);
@@ -79,7 +83,7 @@ app.set = (patch) => {
   Object.assign(app.prefs, patch);
   UI.updateRenderSettings(patch);
   if ('quietHud' in patch) document.body.classList.toggle('quiet', !!patch.quietHud);
-  if (patch.edge && patch.edge !== edge) setEdge(patch.edge);
+  if (patch.edge && patch.edge !== edge && !nativeShowcase) setEdge(patch.edge);
   if (patch.size) applyLayout(false);
   // coalesce rapid changes (slider drags) into one request per frame-ish
   pending = { ...(pending || {}), ...patch };
@@ -96,7 +100,7 @@ addEventListener('cd-prefs', (ev) => {
   Object.assign(app.prefs, p);
   UI.updateRenderSettings(p);
   document.body.classList.toggle('quiet', !!p.quietHud);
-  if (p.edge !== edge) setEdge(p.edge); else if (sizeChanged) applyLayout(false);
+  if (p.edge !== edge && !nativeShowcase) setEdge(p.edge); else if (sizeChanged) applyLayout(false);
 });
 addEventListener('cd-ui', (ev) => {
   const d = ev.detail || {};
@@ -112,11 +116,16 @@ addEventListener('cd-ui', (ev) => {
   if (d.loc) { (W.S.locs ||= {})[d.loc] = 1; travel(d.loc); }
   if (d.glass) guestDebug.glass(d.glass);
 });
-app.expand = (px) => { if (app.prefs) fetch('/api/window', { method: 'POST', body: JSON.stringify({ op: 'expand', px }) }).catch(() => {}); };
+app.expand = (px) => { if (app.prefs && !nativeShowcase) fetch('/api/window', { method: 'POST', body: JSON.stringify({ op: 'expand', px }) }).catch(() => {}); };
 app.op = (op) => fetch('/api/window', { method: 'POST', body: JSON.stringify({ op }) }).catch(() => {});
 
 function stageRect(e) {
   const Wd = innerWidth, Hd = innerHeight;
+  if (e === 'showcase') {
+    // The shell's resize follows the request on its next tick. Frame the scene
+    // at its final dimensions on entry so mid-transition dock height cannot set its zoom.
+    return { x: 0, y: 0, w: nativeShowcase ? screen.width : Wd, h: nativeShowcase ? screen.height : Hd };
+  }
   if (app.prefs) {
     // the strip keeps its own thickness even while the window is expanded for a panel
     const vert = e === 'left' || e === 'right';
@@ -126,9 +135,11 @@ function stageRect(e) {
       left: { x: 0, y: 0, w: th, h: Hd }, right: { x: Wd - th, y: 0, w: th, h: Hd },
     }[e];
   }
-  if (embedded || e === 'showcase') return { x: 0, y: 0, w: Wd, h: Hd };
-  const th = Math.round(Math.min(Hd * .65, clamp(Hd * .29, 140, 300)));
-  const tw = Math.round(Math.min(Wd * .72, clamp(Wd * .24, 180, 400)));
+  if (embedded) return { x: 0, y: 0, w: Wd, h: Hd };
+  const savedH = Number(localStorage.getItem('coreDefender.previewSizeH')) || 0;
+  const savedV = Number(localStorage.getItem('coreDefender.previewSizeV')) || 0;
+  const th = Math.round(Math.min(Hd * .72, clamp(savedH || Hd * .29, 140, 480)));
+  const tw = Math.round(Math.min(Wd * .72, clamp(savedV || Wd * .24, 180, 480)));
   return {
     bottom: { x: 0, y: Hd - th, w: Wd, h: th },
     top: { x: 0, y: 0, w: Wd, h: th },
@@ -165,17 +176,17 @@ function placeDesk(r) {
   dock.querySelectorAll('button').forEach((bt) => bt.classList.toggle('on', bt.dataset.edge === edge));
 }
 
-let ghost = null, layoutKey = '';
+let layoutKey = '';
 // The kingdom's share of the strip: all of it, or (while an expedition is followed) the part
 // beside the expedition pane. The camera is fitted to that share, so the two never overlap.
 const STAGE = { w: 0, h: 0, dpr: 1, vertical: false, gt: 0, ct: 0 };
-// The dedicated interface area. In the Quiet and Scenic displays (and while arranging) the resource strip and the icons live in a
-// band ABOVE the world canvas, and the Arrange toolbar in a band below that: the canvas itself shrinks to what is left, so nothing
-// of the interface is ever drawn over the scenery or over anything the player can drag. Full keeps its overlay for management.
+// Docks reserve room for their compact controls. Fullscreen Scenic floats its
+// controls over the canvas, leaving the framing stable while the HUD appears.
 let chromeFocus = false, chromeRelease = 0;
 function measureChrome() {
   const body = document.body, arranging = isArranging();
-  body.classList.toggle('hud-gutter', arranging || (!chromeFocus && !chromeRelease && !body.classList.contains('ui-full')));
+  const scenicShowcase = edge === 'showcase' && body.classList.contains('scenic');
+  body.classList.toggle('hud-gutter', arranging || (!scenicShowcase && !chromeFocus && !chromeRelease && !body.classList.contains('ui-full')));
   const gt = body.classList.contains('hud-gutter') ? Math.ceil($('hud').offsetHeight) : 0;
   const bar = $('arrangeBar');
   const bt = arranging && bar && !bar.hidden ? Math.ceil(bar.offsetHeight) : 0;
@@ -209,7 +220,7 @@ onFocusChange(() => {
   }, 750) : 0;
   scheduleChrome();
 });
-let splitKey = '', split = null;
+let splitKey = '', split = null, prevCamView = '', prevCamDpr = 0;
 function fitKingdom(force) {
   if (!STAGE.w) return;
   split = splitFor(STAGE.w, STAGE.h, STAGE.vertical, edge === 'showcase');
@@ -222,25 +233,18 @@ function fitKingdom(force) {
   if (pb !== STAGE.pb) { STAGE.pb = pb; stage.style.setProperty('--pane-b', pb); }
   if (!force && key === splitKey) return;
   splitKey = key;
-  configure(STAGE.vertical ? 'top' : 'side', kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right', edge);
-  applyLook();   // each dock shape dresses the province its own way
-  clearSprites();
-  invalidateStatic();
-}
-function applyLayout(animate) {
-  animate = animate && !isFocused() && !reduceFocusMotion();
-  const oldRect = stage.getBoundingClientRect();
-  if (animate && oldRect.width > 0) {
-    // morph a snapshot of the old view into the new strip while the new one fades in
-    ghost?.remove();
-    ghost = document.createElement('canvas');
-    ghost.className = 'ghost';
-    ghost.width = cv.width; ghost.height = cv.height;
-    ghost.getContext('2d').drawImage(cv, 0, 0);
-    Object.assign(ghost.style, { left: oldRect.left + 'px', top: oldRect.top + 'px', width: oldRect.width + 'px', height: oldRect.height + 'px', opacity: 1 });
-    document.body.appendChild(ghost);
-    stage.style.opacity = 0;
+  const nextView = STAGE.vertical ? 'top' : 'side';
+  configure(nextView, kw, kh, STAGE.dpr, edge === 'showcase', edge === 'right', edge);
+  if (nextView !== prevCamView || STAGE.dpr !== prevCamDpr) {
+    prevCamView = nextView;
+    prevCamDpr = STAGE.dpr;
+    applyLook();   // each dock shape dresses the province its own way
+    clearSprites();
+    invalidateStatic();
   }
+  UI.syncCamHUD();
+}
+function applyLayout(_animate) {
   const r0 = stageRect(edge);
   Object.assign(stage.style, { left: r0.x + 'px', top: r0.y + 'px', width: r0.w + 'px', height: r0.h + 'px' });
   document.body.classList.toggle('v', edge === 'left' || edge === 'right');   // the HUD wraps by orientation: measure it in the new one
@@ -248,7 +252,7 @@ function applyLayout(animate) {
   UI.placeAlmanac(r0, edge);
   const r = { ...r0, h: Math.max(40, r0.h - STAGE.ct) };   // the world's share of the strip
   const key = [edge, r.w, r.h, STAGE.ct, devicePixelRatio].join('|');
-  if (key === layoutKey && !animate) return;   // window grew for a panel: the strip itself is unchanged
+  if (key === layoutKey) return;   // window grew for a panel: the strip itself is unchanged
   layoutKey = key;
   stage.className = 'edge-' + edge;
   const vertical = edge === 'left' || edge === 'right';
@@ -262,18 +266,12 @@ function applyLayout(animate) {
     paintStage(0);
   }
   placeDesk(r0);
-  if (animate && ghost) {
-    const g = ghost;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      Object.assign(g.style, { left: r0.x + 'px', top: r0.y + 'px', width: r0.w + 'px', height: r0.h + 'px', opacity: 0 });
-      stage.style.opacity = 1;
-    }));
-    setTimeout(() => g.remove(), 800);
-  } else stage.style.opacity = 1;
+  stage.style.opacity = 1;
 }
 
 function setEdge(e) {
   if (e === edge) return;
+  if (e !== 'showcase') lastDockEdge = e;
   edge = e;
   if (!embedded) localStorage.setItem('coreDefender.edge', e);
   UI.closeCard();
@@ -288,25 +286,54 @@ function setEdge(e) {
       stage.style.opacity = 0;
       setTimeout(() => { applyLayout(false); stage.style.opacity = 1; }, 450);
     }
-  } else applyLayout(true);
+  } else applyLayout(false);
+}
+async function toggleFullscreen() {
+  if (LAB || (embedded && !app.prefs) || fullscreenPending) return;
+  if (!app.prefs) {
+    setEdge(edge === 'showcase' ? lastDockEdge : 'showcase');
+    return;
+  }
+  fullscreenPending = true;
+  try {
+    const r = await fetch('/api/window', { method: 'POST', body: JSON.stringify({ op: 'showcase', on: !nativeShowcase }) });
+    if (!r.ok) return;
+    ({ showcase: nativeShowcase } = await r.json());
+    setEdge(nativeShowcase ? 'showcase' : app.prefs.edge);
+  } catch (_) {
+    // The window retains its current size if the shell is unavailable.
+  } finally { fullscreenPending = false; }
+}
+function setPreviewSize(px, forEdge = edge) {
+  if (embedded || app.prefs || forEdge === 'showcase') return;
+  const vert = forEdge === 'left' || forEdge === 'right';
+  const clamped = Math.round(clamp(px, vert ? 180 : 140, 480));
+  localStorage.setItem(vert ? 'coreDefender.previewSizeV' : 'coreDefender.previewSizeH', String(clamped));
+  applyLayout(false);
 }
 $('dock').querySelectorAll('button[data-edge]').forEach((b) => (b.onclick = () => setEdge(b.dataset.edge)));
 addEventListener('resize', () => applyLayout(false));
 
-// drag the inner edge of the docked strip to resize it
+// drag the inner edge of the docked strip to resize it (both desktop app and browser preview)
 const grip = $('grip');
 let gripDrag = null;
 grip.addEventListener('pointerdown', (ev) => {
-  if (!app.prefs) return;
+  if (edge === 'showcase' || (!app.prefs && embedded)) return;
   grip.setPointerCapture(ev.pointerId);
-  gripDrag = { x: ev.screenX, y: ev.screenY, size: app.prefs.size };
+  const r0 = stageRect(edge);
+  const curSize = app.prefs ? app.prefs.size : (edge === 'left' || edge === 'right' ? r0.w : r0.h);
+  gripDrag = { x: ev.screenX, y: ev.screenY, size: curSize };
   ev.stopPropagation();
 });
 grip.addEventListener('pointermove', (ev) => {
   if (!gripDrag) return;
   const d = { bottom: gripDrag.y - ev.screenY, top: ev.screenY - gripDrag.y, left: ev.screenX - gripDrag.x, right: gripDrag.x - ev.screenX }[edge];
-  const size = Math.round(clamp(gripDrag.size + d, 140, 480));
-  if (size !== app.prefs.size) app.set({ size });
+  if (app.prefs) {
+    const size = Math.round(clamp(gripDrag.size + d, 140, 480));
+    if (size !== app.prefs.size) app.set({ size });
+  } else {
+    setPreviewSize(gripDrag.size + d, edge);
+  }
 });
 grip.addEventListener('lostpointercapture', () => { gripDrag = null; });
 
@@ -342,14 +369,35 @@ cv.addEventListener('pointermove', (ev) => {
     cv.className = 'pointer';
     return;
   }
-  if (drag && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 4) drag.moved = true;
+  if (drag && ev.pointerId === drag.id) {
+    if (!drag.panning && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 5) {
+      drag.moved = true;
+      drag.panning = true;
+      try { cv.setPointerCapture(ev.pointerId); } catch (_) {}
+      releaseFocusForManualPan();
+      holdTour(14);
+      UI.syncFocusUI();
+    }
+    if (drag.panning) {
+      const dx = ev.clientX - drag.lastX, dy = ev.clientY - drag.lastY;
+      drag.lastX = ev.clientX; drag.lastY = ev.clientY;
+      panByScreenDelta(dx, dy);
+      cv.className = 'grabbing';
+      UI.showTip(0, 0, null);
+      UI.syncCamHUD();
+      return;
+    }
+  }
   pointerAt(x, y);
   const h = sceneHit(x, y);
   hover.item = h;
-  cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : '';
+  cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : (isArranging() ? '' : 'grab');
   UI.showTip(ev.clientX, ev.clientY, isArranging() ? null : h);
 });
-cv.addEventListener('pointerleave', () => { hover.x = hover.y = -1; hover.item = null; pointerGone(); UI.showTip(0, 0, null); });
+cv.addEventListener('pointerleave', () => {
+  hover.x = hover.y = -1; hover.item = null; pointerGone(); UI.showTip(0, 0, null);
+  if (!drag?.panning) cv.className = '';
+});
 // coming back to the window after a while: someone may notice (throttled to one check a second)
 let touchT = 0;
 document.addEventListener('pointermove', () => { const n = performance.now(); if (n - touchT > 1000) { touchT = n; touch(); } });
@@ -369,7 +417,8 @@ cv.addEventListener('pointerdown', (ev) => {
       return;
     }
   }
-  drag = { x: ev.clientX, y: ev.clientY, moved: false };
+  if (ev.button !== 0) return;
+  drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, lastX: ev.clientX, lastY: ev.clientY, moved: false, panning: false };
 });
 cv.addEventListener('contextmenu', (ev) => {
   if (!isArranging()) return;
@@ -387,13 +436,32 @@ addEventListener('pointerup', (ev) => {
     return;
   }
   const d = drag; drag = null;
+  if (d?.panning) {
+    try { cv.releasePointerCapture(d.id); } catch (_) {}
+    const [x, y] = localXY(ev);
+    const h = sceneHit(x, y);
+    cv.className = h ? (h.kind === 'enemy' ? 'smite' : 'pointer') : 'grab';
+    return;
+  }
   if (!d || d.moved || ev.target !== cv || isArranging()) return;
   const [x, y] = localXY(ev);
   holdTour(14);   // tapping anything while the tour runs means: stay a while
   UI.clickWorld(ev.clientX, ev.clientY, sceneHit(x, y));
 });
+cv.addEventListener('pointercancel', () => { drag = null; });
+cv.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const [x, y] = localXY(ev);
+  const factor = Math.exp(-clamp(ev.deltaY, -160, 160) * 0.0018);
+  holdTour(12);
+  if (isFocused()) adjustFollowZoom(factor);
+  else zoomAtScreen(x, y, factor);
+  UI.syncCamHUD();
+}, { passive: false });
 document.addEventListener('pointerdown', (ev) => { if (!stage.contains(ev.target) && !ev.target.closest('#almanac')) UI.closeCard(); });
 $('almanacBtn').onclick = () => UI.toggleAlmanac();
+$('overviewBtn').onclick = () => { setFocusSpot(null); setOverview(false); UI.syncFocusUI(); UI.syncCamHUD(); };
+$('fullscreenBtn').onclick = () => toggleFullscreen();
 $('focusBtn').onclick = () => UI.toggleFocusUI();
 $('arrangeBtn').onclick = () => UI.toggleArrangeUI();
 $('scenicBtn').onclick = () => cycleMode();
@@ -423,7 +491,10 @@ addEventListener('keydown', (ev) => {
       UI.toggleArrangeUI(false); return;
     }
     if (isFocused()) { UI.toggleFocusUI(false); return; }
-    if (!UI.closeCard()) UI.toggleAlmanac(false);
+    if (!UI.closeCard()) {
+      if (UI.isAlmanacOpen()) UI.toggleAlmanac(false);
+      else if (edge === 'showcase') toggleFullscreen();
+    }
     return;
   }
   if (isFocused() && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
@@ -433,6 +504,18 @@ addEventListener('keydown', (ev) => {
     UI.syncFocusUI();
     return;
   }
+  if (!isFocused() && !isArranging() && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+    ev.preventDefault();
+    const dx = ev.key === 'ArrowLeft' ? 48 : ev.key === 'ArrowRight' ? -48 : 0;
+    const dy = ev.key === 'ArrowUp' ? 36 : ev.key === 'ArrowDown' ? -36 : 0;
+    panByScreenDelta(dx, dy);
+    UI.syncCamHUD();
+    return;
+  }
+  if (ev.key === '0') { setFocusSpot(null); setOverview(false); UI.syncFocusUI(); UI.syncCamHUD(); }
+  if (ev.key === '=' || ev.key === '+') { if (isFocused()) adjustFollowZoom(1.22); else zoomAtScreen(STAGE.w / 2, STAGE.h / 2, 1.22); UI.syncCamHUD(); }
+  if (ev.key === '-' || ev.key === '_') { if (isFocused()) adjustFollowZoom(1 / 1.22); else zoomAtScreen(STAGE.w / 2, STAGE.h / 2, 1 / 1.22); UI.syncCamHUD(); }
+  if (ev.key === 'v' || ev.key === 'V') toggleFullscreen();
   if (ev.key === 'h' || ev.key === 'H') cycleMode();
   if (ev.key === 'f' || ev.key === 'F') UI.toggleFocusUI();
   if (ev.key === 't' || ev.key === 'T') UI.toggleTourUI();
@@ -615,7 +698,7 @@ function tick() {
       updateWonders(dt, { busy: !!(currentGuest() || lifeDebug.M.caravan), glass: glassBusy() });
     }
     fitKingdom(false);
-    updateCam(dt);
+    updateCam(dt, reduceFocusMotion());
     updateSocial(dt);
     updateTour(dt, UI.tourBusy());
     updateFocus(dt);
@@ -658,6 +741,10 @@ window.CD = {
   guests: guestDebug, wonders: wonderDebug, works: worksDebug,
   celeb: celebrationDebug, pasture: pastureDebug, spectacles: spectacleDebug, layout: layoutDebug, focus: focusDebug, follow: followDebug, scenic: setScenic, uiMode: setMode,
   revealKeepsake: UI.revealKeepsake, pingKeepsake, keepsakeSpot, cancelDrag, evaluatePlacement,
-  pin(x) { cam.camX = x; },
+  overview: () => { setFocusSpot(null); setOverview(true); UI.syncFocusUI(); UI.syncCamHUD(); },
+  zoom: (z, sx = cam.W / 2, sy = cam.H / 2, immediate = true) => { zoomAtScreen(sx, sy, z / Math.max(0.01, cam.zoom), { immediate }); UI.syncCamHUD(); },
+  pan: (dx, dy) => { panByScreenDelta(dx, dy); UI.syncCamHUD(); },
+  toggleFullscreen, setPreviewSize, followCart,
+  pin(x) { releaseFocusForManualPan(); setCameraPose({ ...cam, x }); UI.syncCamHUD(); },
 };
 if (LAB) labMod.install({ fitKingdom, setEdge, applyLayout, params, advance: labAdvance });

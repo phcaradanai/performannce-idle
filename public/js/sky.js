@@ -137,9 +137,9 @@ export function drawSkyClouds(ctx, hy) {
   const dt = step();
   const w = S.weather, cloudy = w.cloud;
   const side = cam.view === 'side';
-  const scale = clamp(hy / 260, 0.55, 1.5) * (0.85 + atm.wind * 0.5);
+  const scale = clamp(Math.max(40, hy) / 260, 0.55, 1.5) * (0.85 + atm.wind * 0.5);
   const at = atm.t, W = cam.W;
-  const par = cam.showcase ? -cam.camX * cam.k * 0.03 : 0;
+  const par = -(cam.x - 46) * cam.k * 0.045;
   const d = S.day, glow = Math.max(0, 1 - Math.abs(d - 0.79) / 0.09) + Math.max(0, 1 - Math.abs(d - 0.24) / 0.07);
   const warm = Math.round(clamp(glow) * 3);
   const top = puffSprite('top', warm), belly = puffSprite('belly', warm);
@@ -154,7 +154,7 @@ export function drawSkyClouds(ctx, hy) {
   for (const v of VEIL) v.off += v.v * scale * dt;
   for (const b of BANK) b.off += b.v * scale * dt;
   primed = true;
-  if (!side) return;
+  if (!side || hy <= 10) return;
 
   // a high veil of streaks, far and faint
   const veilA = 0.14 + cloudy * 0.14;

@@ -50,8 +50,10 @@
   #stage.edge-bottom { border-radius: 14px 14px 0 0; } #stage.edge-top { border-radius: 0 0 14px 14px; }
   #stage.edge-left { border-radius: 0 14px 14px 0; } #stage.edge-right { border-radius: 14px 0 0 14px; }
   body.embedded #stage { border-radius: 0 !important; box-shadow: none; }
-  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
   #cv.pointer { cursor: pointer; }
+  #cv.grab { cursor: grab; }
+  #cv.grabbing { cursor: grabbing; }
   #cv.smite { cursor: crosshair; }
   .ghost { position: fixed; z-index: 30; pointer-events: none; transition: all .7s cubic-bezier(.6,0,.2,1); }
 
@@ -96,11 +98,11 @@
   body.quiet.idle #hud { opacity: 0; }
   body.quiet.idle #hud * { pointer-events: none; }
   #grip { display: none; position: absolute; z-index: 5; }
-  body.app #grip { display: block; }
-  body.app #stage.edge-bottom #grip { left: 0; right: 0; top: 0; height: 6px; cursor: ns-resize; }
-  body.app #stage.edge-top #grip { left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
-  body.app #stage.edge-left #grip { top: 0; bottom: 0; right: 0; width: 6px; cursor: ew-resize; }
-  body.app #stage.edge-right #grip { top: 0; bottom: 0; left: 0; width: 6px; cursor: ew-resize; }
+  body.app #grip, body:not(.app) #stage:not(.edge-showcase) #grip { display: block; }
+  #stage.edge-bottom #grip { left: 0; right: 0; top: 0; height: 6px; cursor: ns-resize; }
+  #stage.edge-top #grip { left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+  #stage.edge-left #grip { top: 0; bottom: 0; right: 0; width: 6px; cursor: ew-resize; }
+  #stage.edge-right #grip { top: 0; bottom: 0; left: 0; width: 6px; cursor: ew-resize; }
   #grip:hover { background: color-mix(in srgb, var(--p-core) 35%, transparent); }
   body.app { background: transparent; }
 
@@ -374,6 +376,12 @@
       </button>
       <button class="ibtn" id="lensBtn" data-i18n-title="hud.lens">
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6.3" cy="6.3" r="4.2"/><path d="M9.4 9.4 13.2 13.2"/><path d="M4.2 7.4 5.5 5.6 6.9 7 8.4 4.9" stroke-width="1.1"/></svg>
+      </button>
+      <button class="ibtn" id="overviewBtn" title="Overview (0)" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.2" width="11" height="8.6" rx="1.5"/><path d="M4.5 9.2 6.5 6.8l2 1.8 2-2.4 1.5 1.8"/></svg>
+      </button>
+      <button class="ibtn" id="fullscreenBtn" title="Fullscreen (V)" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.6V2.5h3.1M9.4 2.5h3.1v3.1M12.5 9.4v3.1H9.4M5.6 12.5H2.5V9.4"/></svg>
       </button>
       <button class="ibtn" id="focusBtn" data-i18n-title="hud.focus" aria-pressed="false">
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5V3a1 1 0 0 1 1-1h2M10 2h2a1 1 0 0 1 1 1v2M13 10v2a1 1 0 0 1-1 1h-2M5 13H3a1 1 0 0 1-1-1v-2"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>

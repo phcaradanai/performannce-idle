@@ -7,7 +7,8 @@ import { cam, sceneryScale } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
-import { SB, CRAFT } from './artdir.js';
+import { SB, CRAFT, VALLEY, OVERLOOK, WORKSHOP } from './artdir.js';
+import { contourWidth } from './contours.js';
 import { conform } from './craft.js';
 import { cfElderOak, cfBellTower, cfLibrary, cfObservatory, cfSkyHarbor, cfSpire } from './craft-landmarks.js';
 import { cfProp, cfRiftFrame } from './craft-props.js';
@@ -24,26 +25,35 @@ const glowCache = new Map();
 const puffCache = new Map();
 export function clearSprites() { spriteCache.clear(); glowCache.clear(); puffCache.clear(); }
 
+const SPRITE_LODS = [12, 18, 28, 44];
+const MAX_SPRITES = 260;
+
 // classic painters that Crafted Ink keeps but conforms (rebuilt ones use their own keys, starting with cf)
 const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornament:|riftframe|province:|whale)/;
 export function sprite(key, wU, hU, painter) {
   if (TRACE.on) TRACE.sprites.add(key);
-  const ks = cam.ks, dpr = cam.dpr;
-  const fk = key + '|' + cam.view + '|' + ks.toFixed(2) + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
+  const dpr = cam.dpr;
+  const bakeKs = SPRITE_LODS.find((b) => b >= cam.ks * 0.9) || SPRITE_LODS[SPRITE_LODS.length - 1];
+  const view = VALLEY && cam.showcase ? 'showcase' : cam.view;
+  const fk = key + '|' + view + '|' + bakeKs + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
   let s = spriteCache.get(fk);
-  if (s) return s;
+  if (s) {
+    spriteCache.delete(fk);
+    spriteCache.set(fk, s);
+    return s;
+  }
   const pad = 0.7;
-  const cw = Math.max(2, Math.ceil((wU + pad * 2) * ks * dpr));
-  const ch = Math.max(2, Math.ceil((hU + pad * 2) * ks * dpr));
+  const cw = Math.max(2, Math.ceil((wU + pad * 2) * bakeKs * dpr));
+  const ch = Math.max(2, Math.ceil((hU + pad * 2) * bakeKs * dpr));
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const g = c.getContext('2d');
-  g.scale(ks * dpr, ks * dpr);
+  g.scale(bakeKs * dpr, bakeKs * dpr);
   g.translate(wU / 2 + pad, hU + pad);
   g.lineJoin = 'round'; g.lineCap = 'round';
   // Inkwell in Watercolor: the wash is laid first and the ink goes down after it (ink-and-wash), so lines stay crisp
   if (IW) beginInkSession(isWatercolor());
-  const meta = painter(g, cam.view, 1 / ks) || {};
+  const meta = painter(g, cam.view, 1 / bakeKs) || {};
   if (isWatercolor()) {
     let seed = 17;
     for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) | 0;
@@ -51,9 +61,21 @@ export function sprite(key, wU, hU, painter) {
   }
   if (IW) endInkSession(g);
   // Crafted Ink: a painter not yet rebuilt still gets the standard's edge and form light (see craft.js)
-  if (CRAFT && CONFORM.test(key)) conform(c, ks * dpr * 0.06);
-  if (PAL.snow && !/^(cloud|whale|plot|flowers|isle)/.test(key)) snowfall(c, Math.max(2.5, ks * dpr * 0.22));
-  s = { c, ax: (wU / 2 + pad) * ks, ay: (hU + pad) * ks, w: cw / dpr, h: ch / dpr, meta };
+  if (CRAFT && CONFORM.test(key) && !key.includes(':valley')) conform(c, bakeKs * dpr * 0.06);
+  if (PAL.snow && !/^(cloud|whale|plot|flowers|isle|province:igloo:valley)/.test(key)) snowfall(c, Math.max(2.5, bakeKs * dpr * 0.22));
+  const axU = wU / 2 + pad, ayU = hU + pad;
+  const wU2 = cw / (bakeKs * dpr), hU2 = ch / (bakeKs * dpr);
+  s = {
+    c, meta, bakeKs,
+    get ax() { return axU * cam.ks; },
+    get ay() { return ayU * cam.ks; },
+    get w() { return wU2 * cam.ks; },
+    get h() { return hU2 * cam.ks; },
+  };
+  if (spriteCache.size >= MAX_SPRITES) {
+    const oldest = spriteCache.keys().next().value;
+    if (oldest !== undefined) spriteCache.delete(oldest);
+  }
   spriteCache.set(fk, s);
   return s;
 }
@@ -188,6 +210,10 @@ function eaveShadow(g, x, y, w, h = 0.28, a = 0.30) {
 }
 function outline(g, col, px, w = 1.1) {
   if (isWatercolor()) { wcInkStroke(g, col, px, w); return; }
+  if (OVERLOOK) {
+    g.strokeStyle = mixHex(PAL.ink, shade(col, 0.38), 0.28);
+    g.lineWidth = contourWidth(px, clamp(w / 1.1, 0.55, 1.12)); g.stroke(); return;
+  }
   g.strokeStyle = alpha(shade(col, 0.48), 0.62); g.lineWidth = px * w * 0.87; g.stroke();
 }
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
@@ -1652,11 +1678,9 @@ export function gateSprite(lvl, shore = false) {
     });
   }
   // top view: monumental battlemented curtain wall with real thickness, buttresses, walkway parapet & ground shadow
-  const sc = Math.max(0.55, sceneryScale(46.5, 0));
-  const zr = (cam.kz / Math.max(1, cam.ks)) / sc;
-  const wL = Math.min(-2.4, -7.8 * zr), wR = Math.max(2.4, (shore ? 4.45 : 8.4) * zr), wh = 1.65 + lvl * 0.16;
+  const wL = -6.2, wR = shore ? 6.0 : 6.4, wh = 1.65 + lvl * 0.16;
   const span = Math.max(Math.abs(wL), Math.abs(wR) + 0.8) * 2 + 0.8;
-  return sprite(`gateTop:${lvl}:${shore ? 's' : 'v'}:${zr.toFixed(2)}`, span, wh + 2.2, (g, view, px) => {
+  return sprite(`gateTop:${lvl}:${shore ? 's' : 'v'}`, span, wh + 2.2, (g, view, px) => {
     const rng = mulberry(33 + lvl);
     // deep grounded cast shadow skirt along the south (village-facing) base of the wall
     for (const [a, b] of [[wL, -1.55], [1.55, wR]]) {
@@ -3154,13 +3178,51 @@ export function drawHat(ctx, p, H, hy, f) {
 // e: {kind, phase, s(px/unit), hit(0..1 flash), rank, facing, atk, cd}
 // Every foe has one signature shape that still reads at ten pixels: crowned gel, horned bat-imp, tusked boar,
 // huge-fisted brute, rune-hearted golem, hooded lantern wraith, spined wyrm, plumed champion.
-export function drawEnemy(ctx, sx, sy, s, e, t) {
+// Workshop Ink: one contour for every foe. The figure is painted into a scratch canvas, and its outer silhouette is laid
+// under it a hair wider in soft, palette-tinted charcoal: a clean, slim edge like the strongest assets, while the seams
+// and inner details keep their own lighter lines. Shadows and elite auras stay outside it (they are light, not form).
+const INK = { a: null, ag: null, b: null, bg: null, w: 0, h: 0, busy: false };
+function inkScratch(w, h) {
+  if (!INK.a) { INK.a = document.createElement('canvas'); INK.b = document.createElement('canvas'); INK.ag = INK.a.getContext('2d'); INK.bg = INK.b.getContext('2d'); }
+  if (w > INK.w || h > INK.h) { INK.w = Math.max(w, INK.w); INK.h = Math.max(h, INK.h); for (const c of [INK.a, INK.b]) { c.width = INK.w; c.height = INK.h; } }
+}
+function inkedFigure(ctx, sx, sy, sz, lift, paint) {
+  const m = ctx.getTransform();
+  const pts = [[-2.3, -3.3], [2.3, -3.3], [-2.3, 0.6], [2.3, 0.6]].map(([x, y]) => { const X = sx + x * sz, Y = sy + y * sz - lift; return [m.a * X + m.c * Y + m.e, m.b * X + m.d * Y + m.f]; });
+  const x0 = Math.floor(Math.min(...pts.map((p) => p[0]))) - 3, y0 = Math.floor(Math.min(...pts.map((p) => p[1]))) - 3;
+  const w = Math.ceil(Math.max(...pts.map((p) => p[0]))) + 3 - x0, h = Math.ceil(Math.max(...pts.map((p) => p[1]))) + 3 - y0;
+  if (w < 4 || h < 4 || w > 900 || h > 900) { paint(ctx); return; }   // tiny or huge (a close-up): painted as it is
+  inkScratch(w, h);
+  const g = INK.ag, sg = INK.bg;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w + 2, h + 2);
+  g.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0); g.globalAlpha = 1;
+  INK.busy = true;
+  try { paint(g); } finally { INK.busy = false; }
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, w + 2, h + 2);
+  sg.globalCompositeOperation = 'source-over'; sg.drawImage(INK.a, 0, 0, w, h, 0, 0, w, h);
+  sg.globalCompositeOperation = 'source-in'; sg.fillStyle = mixHex(PAL.ink, theme.shadeCol || PAL.lavender, 0.3); sg.fillRect(0, 0, w, h);
+  sg.globalCompositeOperation = 'source-over';
+  const r = Math.max(0.9, contourWidth(1.05 * Math.hypot(m.a, m.b) / Math.max(0.01, cam.dpr || 1)) * (cam.dpr || 1));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const a0 = ctx.globalAlpha;
+  ctx.globalAlpha = a0 * 0.78;
+  for (let i = 0; i < 8; i++) { const an = (i / 8) * TAU; ctx.drawImage(INK.b, 0, 0, w, h, x0 + Math.cos(an) * r, y0 + Math.sin(an) * r, w, h); }
+  ctx.globalAlpha = a0;
+  ctx.drawImage(INK.a, 0, 0, w, h, x0, y0, w, h);
+  ctx.restore();
+}
+export function drawEnemy(ctx, sx, sy, s, e, t, part = null) {
+  if (WORKSHOP && !part && !INK.busy && typeof document !== 'undefined') {
+    drawEnemy(ctx, sx, sy, s, e, t, 'ground');
+    inkedFigure(ctx, sx, sy, e.size * s, e.alt > 0 ? e.alt * s : 0, (g) => drawEnemy(g, sx, sy, s, e, t, 'body'));
+    return;
+  }
   const sz = e.size * s;
   ctx.save();
   ctx.translate(sx, sy);
   const fly = e.alt > 0;
   // shadow
-  if (!e.noShadow) {
+  if (!e.noShadow && part !== 'body') {
     const depth = cam.view === 'top' ? 0.16 : 0.12;
     const ground = fly ? 1 / (1 + e.alt * 0.38) : 1;
     ctx.fillStyle = alpha(theme.shadeCol, 0.20 * ground);
@@ -3169,7 +3231,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
     ctx.beginPath(); ctx.ellipse(0, 0, 0.32 * sz * ground, depth * 0.62 * sz * ground, 0, 0, TAU); ctx.fill();
   }
   if (fly) ctx.translate(0, -e.alt * s);
-  if (e.rank > 0) {
+  if (e.rank > 0 && part !== 'body') {
     // elite aura + a ring on the ground so a leader reads in the crowd
     const pul = 0.75 + 0.25 * Math.sin(t * 4 + e.seed);
     const ac = e.auraColor;
@@ -3178,6 +3240,7 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, -0.5 * sz, sz * 1.1, 0, TAU); ctx.fill();
     if (!fly) { ctx.strokeStyle = alpha(ac, 0.55 * pul + 0.2); ctx.lineWidth = Math.max(1.2, sz * 0.05); ctx.beginPath(); ctx.ellipse(0, 0, 0.62 * sz, 0.17 * sz, 0, 0, TAU); ctx.stroke(); }
   }
+  if (part === 'ground') { ctx.restore(); return; }
   ctx.scale(e.facing, 1);
   // anticipation, strike and hurt: the body tells you what is about to happen
   const wind = e.cd > 0 && e.cd < 0.4 && !e.moving ? 1 - e.cd / 0.4 : 0;
@@ -3312,7 +3375,22 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       // stacked rubble with a rune-lit heart, a mossy shoulder and fists that float free
       const w = Math.sin(ph) * 0.06 * sz;
       const c = C('#9d97a3');
-      const blk = (x, y, rx, ry, rot = 0) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); const g = ctx.createLinearGradient(x - rx, y - ry, x + rx, y + ry); g.addColorStop(0, tint(c, 0.28)); g.addColorStop(1, shade(c, 0.28)); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = hook(c, 0.85); ctx.lineWidth = Math.max(1, 0.02 * sz); ctx.stroke(); };
+      let bn = 0;
+      const blk = (x, y, rx, ry, rot = 0) => {
+        const g = ctx.createLinearGradient(x - rx, y - ry, x + rx, y + ry); g.addColorStop(0, tint(c, 0.28)); g.addColorStop(1, shade(c, 0.28));
+        if (!WORKSHOP) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = hook(c, 0.85); ctx.lineWidth = Math.max(1, 0.02 * sz); ctx.stroke(); return; }
+        // Workshop: a chiselled stone, not a pebble. Seven cut faces, a lit top plane, a shaded underside and one crack.
+        const k = ++bn, pts = [];
+        for (let i = 0; i < 7; i++) { const an = rot + (i / 7) * TAU - 1.2, j = 0.86 + 0.16 * ((Math.sin(k * 12.9 + i * 78.2) * 43758.5) % 1 + 1) % 1; pts.push([x + Math.cos(an) * rx * j, y + Math.sin(an) * ry * j]); }
+        ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath();
+        ctx.fillStyle = g; ctx.fill();
+        ctx.save(); ctx.clip();
+        ctx.fillStyle = alpha(tint(c, 0.45), 0.55); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]); ctx.lineTo(x + rx * 0.2, y - ry * 0.1); ctx.lineTo(pts[6][0], pts[6][1]); ctx.closePath(); ctx.fill();   // top plane
+        ctx.fillStyle = alpha(shade(c, 0.45), 0.5); ctx.beginPath(); ctx.ellipse(x + rx * 0.1, y + ry * 0.95, rx * 1.05, ry * 0.55, 0, 0, TAU); ctx.fill();   // underside
+        ctx.restore();
+        ctx.strokeStyle = alpha(shade(c, 0.35), 0.75); ctx.lineWidth = Math.max(0.8, 0.014 * sz); ctx.beginPath();   // a hairline crack, lighter than the contour
+        ctx.moveTo(x - rx * 0.1, y - ry * 0.55); ctx.lineTo(x + rx * 0.08, y - ry * 0.1); ctx.lineTo(x - rx * 0.05, y + ry * 0.3); ctx.stroke();
+      };
       blk(-0.19 * sz + w, -0.14 * sz, 0.16 * sz, 0.14 * sz); blk(0.19 * sz - w, -0.14 * sz, 0.16 * sz, 0.14 * sz);
       blk(-0.1 * sz, -0.34 * sz, 0.28 * sz, 0.14 * sz, 0.1); blk(0.12 * sz, -0.34 * sz, 0.24 * sz, 0.14 * sz, -0.1);
       blk(0, -0.62 * sz, 0.42 * sz, 0.3 * sz);
@@ -3342,6 +3420,17 @@ export function drawEnemy(ctx, sx, sy, s, e, t) {
       const gr = ctx.createLinearGradient(0, -1.2 * sz, 0, 0); gr.addColorStop(0, tint(c, 0.35)); gr.addColorStop(1, alpha(c, 0.12));
       ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = alpha(shade(c, 0.5), 0.7); ctx.lineWidth = Math.max(1, 0.022 * sz); ctx.stroke();
       ctx.globalAlpha = 1;
+      if (WORKSHOP) {
+        // Workshop: cloth, not a cut-out. A shaded far side, a hood rim around the dark face and folds falling to the hem.
+        ctx.save(); ctx.clip();
+        const sd = ctx.createLinearGradient(-0.3 * sz, 0, 0.36 * sz, 0); sd.addColorStop(0, alpha(shade(c, 0.4), 0)); sd.addColorStop(0.55, alpha(shade(c, 0.4), 0)); sd.addColorStop(1, alpha(shade(c, 0.45), 0.55));
+        ctx.fillStyle = sd; ctx.fillRect(-0.4 * sz, -1.35 * sz, 0.8 * sz, 1.4 * sz);
+        ctx.fillStyle = alpha(shade(c, 0.5), 0.45); EL(0.06 * sz, -0.9 * sz, 0.2 * sz, 0.17 * sz); ctx.fill();   // the hood's deep rim
+        ctx.strokeStyle = alpha(shade(c, 0.35), 0.6); ctx.lineWidth = Math.max(0.8, 0.016 * sz); ctx.beginPath();
+        for (const [x0, x1] of [[-0.12, -0.2], [0.02, 0.0], [0.17, 0.2]]) { ctx.moveTo(x0 * sz, -0.72 * sz); ctx.quadraticCurveTo((x0 + x1) * 0.5 * sz + Math.sin(t * 2 + x0 * 9) * 0.02 * sz, -0.4 * sz, x1 * sz, -0.12 * sz); }
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = PAL.ink; EL(0.07 * sz, -0.93 * sz, 0.13 * sz, 0.11 * sz); ctx.fill();
       glowEye(0.02 * sz, -0.93 * sz, Math.max(1, 0.033 * sz), PAL.core); glowEye(0.12 * sz, -0.93 * sz, Math.max(1, 0.033 * sz), PAL.core);
       // a long sleeve reaches out with the lantern

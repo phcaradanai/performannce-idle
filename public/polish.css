@@ -28,6 +28,8 @@ html[lang="th"] .pill, html[lang="th"] .toast, html[lang="th"] .tabs button, htm
 }
 #hud .grp { flex-wrap: nowrap; }
 #hud #smiteChip.away { display: none; }
+body.embedded:not(.app) #fullscreenBtn { display: none; }
+#overviewBtn.on, #fullscreenBtn.on { background: var(--on); border-color: var(--on-rim); }
 #hud #realmPill { overflow: hidden; }
 #hud .meter { flex: 0 1 32px; min-width: 8px; }
 body.v #hud { align-items: stretch; gap: 5px; }
@@ -652,6 +654,14 @@ body.scenic #hud #scenicBtn:hover, body.scenic #hud #scenicBtn:focus-visible { o
 body.scenic #hud:has(#scenicBtn:hover) .pill, body.scenic #hud:has(#scenicBtn:hover) .ibtn,
 body.scenic #hud:has(:focus-visible) .pill, body.scenic #hud:has(:focus-visible) .ibtn { opacity: 1; pointer-events: auto; }
 body.scenic #hud:hover .pill, body.scenic #hud:hover .ibtn { opacity: 1; }
+body.scenic:not(.hud-gutter) #stage.edge-showcase #hud {
+  top: 0; left: 0; right: var(--pane-r, 0px); padding: 8px;
+  opacity: 1; pointer-events: auto;
+}
+body.scenic:not(.hud-gutter) #stage.edge-showcase #hud:hover :is(.pill, .ibtn) {
+  pointer-events: auto;
+}
+body.scenic:has(#stage.edge-showcase) #dock:not(:hover):not(:focus-within) { opacity: 0; }
 body.scenic #hud #smiteChip.away { opacity: 0; }
 body.scenic .toast:not(.danger):not(.elite) { display: none; }
 /* notices rest in the quiet foreground corner instead of over the sky and the skyline */
@@ -767,7 +777,7 @@ body.quiet.idle.hud-gutter #hud * { pointer-events: auto; }
 /* (#stage in the selectors outranks the Scenic fade-out above, which would otherwise keep the Almanac button invisible) */
 body.scenic.hud-gutter #stage #hud .pill { opacity: .8; pointer-events: auto; }
 body.scenic.hud-gutter #stage #hud .ibtn { opacity: 1; pointer-events: auto; }
-body.scenic.hud-gutter #stage #hud .ibtn:not(#scenicBtn):not(#almanacBtn), body.scenic.hud-gutter #stage #hud #realmPill { display: none; }
+body.scenic.hud-gutter #stage #hud .ibtn:not(#scenicBtn):not(#almanacBtn):not(#fullscreenBtn), body.scenic.hud-gutter #stage #hud #realmPill { display: none; }
 body.scenic.hud-gutter #stage #hud #scenicBtn { opacity: .85; }
 /* the three resource numbers must stay readable on the narrowest docks (they used to clip to "3…") */
 @container (max-width: 170px) {

@@ -31,7 +31,7 @@ registerFocusSpot({
 });
 registerFocusSpot({
   id: 'rift', labelKey: 'focus.rift', descKey: 'focus.rift.d',
-  anchor: () => [RIFT_X, cam.view === 'top' ? roadZ(RIFT_X) : 0, 2.0],
+  anchor: () => [RIFT_X, roadZ(RIFT_X), 2.0],
   zoom: { side: 2.05, top: 1.85, showcase: 2.0 }, half: [4.8, 3.2], rise: 4.2, ecosystem: 'riftLife',
 });
 // every wonder you have raised becomes a place to visit
@@ -236,17 +236,17 @@ registerCritters('mine', [
 
 registerCritters('rift', [
   { id: 'rift.wisp', size: 0.9, hit: 0.7,
-    pos: (t) => { const a = t * 0.55; return [RIFT_X - 0.4 + Math.cos(a) * 2.0, (cam.view === 'top' ? roadZ(RIFT_X) : 0) + Math.sin(a) * 0.8, 1.9 + Math.sin(t * 1.1) * 0.4]; },
+    pos: (t) => { const a = t * 0.55; return [RIFT_X - 0.4 + Math.cos(a) * 2.0, roadZ(RIFT_X) + Math.sin(a) * 0.8, 1.9 + Math.sin(t * 1.1) * 0.4]; },
     draw: (g, u, t, st) => { glow(g, 0, 0, u * (0.75 + (st.react > 0 ? 0.6 : 0)), PAL.lavender, 0.85); oval(g, 0, 0, u * 0.08, u * 0.08, tint(PAL.lavender, 0.75)); } },
   { id: 'rift.moth', size: 0.8, when: nightish,
-    pos: (t) => [RIFT_X - 2.6 + Math.sin(t * 0.9) * 0.5, (cam.view === 'top' ? roadZ(RIFT_X) : 0) - 0.6, 1.2 + Math.sin(t * 1.7) * 0.25],
+    pos: (t) => [RIFT_X - 2.6 + Math.sin(t * 0.9) * 0.5, roadZ(RIFT_X) - 0.6, 1.2 + Math.sin(t * 1.7) * 0.25],
     draw: (g, u, t) => {
       const fl = Math.abs(Math.sin(t * 11)), col = alpha(tint(PAL.lavender, 0.6), 0.95);
       oval(g, -u * 0.09 * fl, -u * 0.02, u * 0.1 * fl + 0.5, u * 0.07, col, -0.3); oval(g, u * 0.09 * fl, -u * 0.02, u * 0.1 * fl + 0.5, u * 0.07, col, 0.3);
       oval(g, 0, 0, u * 0.02, u * 0.07, PAL.ink);
     } },
   { id: 'rift.shard', size: 1.0,
-    pos: (t) => [RIFT_X + 1.8, (cam.view === 'top' ? roadZ(RIFT_X) : 0) - 0.4, 2.5 + Math.sin(t * 0.9) * 0.2],
+    pos: (t) => [RIFT_X + 1.8, roadZ(RIFT_X) - 0.4, 2.5 + Math.sin(t * 0.9) * 0.2],
     draw: (g, u, t, st) => {
       g.rotate(Math.sin(t * 0.6) * 0.25 + (st.react > 0 ? (1 - st.react) * 6 : 0));
       glow(g, 0, 0, u * 0.55, PAL.core, 0.45);

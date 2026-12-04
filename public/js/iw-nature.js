@@ -2,7 +2,8 @@
 // Broadleaf trees are scalloped clouds of leaves with leaf-tick marks; pines are stacked, jagged tiers; trunks flare at
 // the root and now and then carry a story of their own (a rope swing, a nailed-up bird box, a knot hole).
 import { cam } from './cam.js';
-import { PAL, pc, mixHex, alpha, shade, tint, mulberry, TAU, theme } from './util.js';
+import { PAL, pc, mixHex, alpha, shade, tint, mulberry, TAU, theme, H } from './util.js';
+import { VALLEY, OVERLOOK } from './artdir.js';
 import { sprite } from './art.js';
 import { inkCol, LW, stroke, fill, inked, wpoly, wellipse, scallop, marks, rect } from './inkwell.js';
 
@@ -71,6 +72,7 @@ export function iwCanopy(type, size, seed) {
   const h = (type === 'pine' ? 3.4 : type === 'cypress' ? 4.2 : wil ? 2.8 : 2.5) * size * (top ? 0.85 : 1);
   return sprite(`iwcanopy:${type}:${size.toFixed(1)}:${seed % 4}`, w + 0.5, h + 0.5, (g, view, px) => {
     const lw = LW(px), rng = mulberry(seed * 13 + type.length);
+    const canopyEdge = OVERLOOK ? mixHex(inkCol(), shade(base, 0.22), 0.32) : inkCol();
     if (type === 'pine') {
       // stacked tiers with saw-tooth hems, each tier throwing a dark band on the one below
       for (let i = 0; i < 4; i++) {
@@ -86,7 +88,7 @@ export function iwCanopy(type, size, seed) {
         g.fillStyle = D(base, 0.38); g.beginPath(); g.moveTo(0.02, y - th); g.lineTo(tw + 0.2, y + 0.2); g.lineTo(0.15 * tw, y + 0.2); g.closePath(); g.fill();
         g.fillStyle = alpha(D(base, 0.5), 0.6); g.fillRect(-tw, y - 0.12 * size, tw * 2, 0.2 * size);
         g.restore();
-        stroke(g, p, lw * 1.1);
+        stroke(g, p, lw * (OVERLOOK ? 0.86 : 1.1), canopyEdge);
       }
       if (rng() < 0.35) { g.fillStyle = PAL.coral; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc((rng() - 0.5) * w * 0.5, -h * (0.15 + rng() * 0.5), 0.06 * size, 0, TAU); g.fill(); } }
       return {};
@@ -97,14 +99,49 @@ export function iwCanopy(type, size, seed) {
       fill(g, p, base);
       g.save(); g.clip(p); g.fillStyle = D(base, 0.38); g.fillRect(w * 0.04, -h, w, h); g.restore();
       leafTicks(g, rng, 0, -h * 0.5, w * 0.38, h * 0.42, 14, inkCol(), lw * 0.7, 0.45);
-      stroke(g, p, lw * 1.15);
+      stroke(g, p, lw * (OVERLOOK ? 0.95 : 1.15), canopyEdge);
       return {};
     }
     if (wil) {
+      if (VALLEY) {
+        // The hanging ends share one crown. Overlapping curtains of leaves
+        // keep the willow airy while lending each sweep some thickness.
+        for (const [cx, length, facing] of [[0.21, 0.95, 1], [-0.23, 0.86, -1], [0.02, 1.01, 1]]) {
+          const x = w * cx, foot = -h + h * length, width = w * (cx === 0.02 ? 0.24 : 0.21);
+          const fronds = new Path2D();
+          fronds.moveTo(x - width, -h * 0.64);
+          fronds.bezierCurveTo(x - width, -h, x + width * 0.92, -h * 1.03, x + width, -h * 0.66);
+          fronds.quadraticCurveTo(x + width * 1.24, foot - h * 0.30, x + width * 0.88, foot - h * 0.12);
+          fronds.quadraticCurveTo(x + width * 0.55, foot - h * 0.04, x + width * 0.38, foot - h * 0.14);
+          fronds.quadraticCurveTo(x + width * 0.18, foot + h * 0.05, x - width * 0.03, foot - h * 0.02);
+          fronds.quadraticCurveTo(x - width * 0.34, foot + h * 0.05, x - width * 0.42, foot - h * 0.19);
+          fronds.quadraticCurveTo(x - width * 0.82, foot - h * 0.05, x - width * 0.96, foot - h * 0.21);
+          fronds.closePath();
+          const green = g.createLinearGradient(x - width, -h, x + width, foot);
+          green.addColorStop(0, tint(base, cx > 0 ? 0.07 : 0.19));
+          green.addColorStop(1, shade(base, cx > 0 ? 0.37 : 0.23));
+          fill(g, fronds, green);
+          stroke(g, fronds, lw * 0.93, shade(base, 0.52), 0.76);
+          const folds = new Path2D();
+          for (const offset of [-0.47, 0.06, 0.48]) {
+            const fx = x + width * offset;
+            folds.moveTo(fx, -h * (0.62 + 0.09 * (1 - Math.abs(offset))));
+            folds.quadraticCurveTo(fx + width * facing * 0.18, -h * 0.48, fx + width * facing * 0.09, foot - h * 0.24);
+          }
+          stroke(g, folds, lw * 0.68, tint(base, 0.25), 0.6);
+        }
+        if (type !== 'willow') {
+          g.fillStyle = H(type === 'wisteria' ? '#c9b4f0' : '#f2fbff');
+          for (let i = 0; i < 8; i++) {
+            g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.72, -h * (0.31 + rng() * 0.4), 0.047 * size, 0.083 * size, 0, 0, TAU); g.fill();
+          }
+        }
+        return {};
+      }
       const dome = scallop(0, -h * 0.64, w * 0.46, h * 0.32, 9, 0.12, seed);
       fill(g, dome, base);
       g.save(); g.clip(dome); g.fillStyle = D(base, 0.32); g.beginPath(); g.ellipse(w * 0.22, -h * 0.48, w * 0.4, h * 0.26, 0, 0, TAU); g.fill(); g.restore();
-      stroke(g, dome, lw * 1.15);
+      stroke(g, dome, lw * (OVERLOOK ? 0.95 : 1.15), canopyEdge);
       const strands = new Path2D(), lite = new Path2D();
       for (let i = 0; i < 17; i++) {
         const x = -w * 0.46 + (i / 16) * w * 0.92, len = h * (0.42 + 0.25 * Math.sin(i * 1.7) + rng() * 0.12);
@@ -130,7 +167,7 @@ export function iwCanopy(type, size, seed) {
     leafTicks(g, rng, 0, cy + ry * 0.1, rx * 0.8, ry * 0.7, 18, D(base, 0.55), lw * 0.75, 0.75);
     leafTicks(g, rng, -rx * 0.25, cy - ry * 0.3, rx * 0.45, ry * 0.35, 6, L(base, 0.35), lw * 0.75, 0.8);
     g.restore();
-    stroke(g, crown, lw * 1.2);
+    stroke(g, crown, lw * (OVERLOOK ? 0.96 : 1.2), canopyEdge);
     // fruit, blossom or turning leaves: the tree's own accent
     const acc = type === 'blossom' || type === 'plum' ? PAL.cream : type === 'autumn' || type === 'maple' ? PAL.coral : type === 'ginkgo' ? PAL.cream
       : type === 'jacaranda' ? '#e4d4f8' : type === 'oak' && rng() < 0.55 ? PAL.coral : null;

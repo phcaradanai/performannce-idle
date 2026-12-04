@@ -2,7 +2,9 @@
 // standard in craft.js. They frame the town from the foreground, so they are the largest props on screen and show the
 // standard most plainly: a turned post with end grain, boards with an edge, a tray with a rim, a wheel with a tread,
 // and every foot in a contact shadow. Drawn once into the cached overlook layer (screen pixels).
-import { cam } from './cam.js';
+import { cam, P } from './cam.js';
+import { OVERLOOK } from './artdir.js';
+import { contourWidth } from './contours.js';
 import { PAL, theme, mixHex, alpha, shade, tint, mulberry, TAU, clamp } from './util.js';
 import { inkCol } from './inkwell.js';
 import { contact, post, board, wheel, mass, glint, snowCap, snowOn, litC, sideC, underC, lw, wpoly, wellipse, marks, stroke, fill } from './craft.js';
@@ -12,20 +14,24 @@ import { LW, rect, wline, hatch, inked } from './inkwell.js';
 import { box3, rim } from './craft.js';
 
 
-// where the lantern hangs (screen px), so the renderer can light it at night
+// where the lantern hangs in world coordinates, so the renderer can light it at night across any pan/zoom/resize
 export const framingLights = [];
 // At night the cached overlook is tinted down with the scene, so the lantern's glass is lit again on top: a warm pane
 // with a hot core, drawn after the night tint and before the foreground light pass.
 export function framingGlow(ctx, night) {
   if (night <= 0.15) return;
   const k = Math.min(1, (night - 0.15) / 0.5);
-  for (const [x, y, sz, q] of framingLights) {
-    if (!q) continue;
+  for (const L of framingLights) {
+    const [x, y] = P(L.wx, L.wz, L.wy);
+    const sz = L.szU * cam.ks;
+    const lw2 = sz * 0.22, lh = sz * 0.42;
+    const topY = y - lh * 0.28;
+    const q = [[x - lw2, topY], [x + lw2, topY], [x + lw2 * 0.82, topY + lh * 0.92], [x - lw2 * 0.82, topY + lh * 0.92]];
     ctx.save();
     ctx.beginPath(); q.forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.closePath();
     ctx.globalAlpha = 0.85 * k; ctx.fillStyle = PAL.ember; ctx.fill();
     ctx.clip();
-    const gr = ctx.createRadialGradient(x, y, 0, x, y, sz * 0.14);
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, sz * 0.22);
     gr.addColorStop(0, tint(PAL.emberHot, 0.6)); gr.addColorStop(0.5, PAL.emberHot); gr.addColorStop(1, alpha(PAL.emberHot, 0));
     ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fillRect(x - sz, y - sz, sz * 2, sz * 2);
     ctx.restore();
@@ -37,6 +43,33 @@ const iron = () => mixHex(PAL.stoneDark, inkCol(), 0.45);
 function fern(g, x, y, sz, flip, px, seed) {
   const leaf = mixHex(PAL.forest, PAL.pineDark, 0.5);
   contact(g, x + flip * sz * 0.1, y - sz * 0.02, sz * 1.1, sz * 0.18, 0.28);
+  if (OVERLOOK) {
+    const rng = mulberry(seed);
+    const edge = mixHex(inkCol(), leaf, 0.47);
+    for (let i = 0; i < 6; i++) {
+      const reach = (-1 + i * 0.4) * sz * flip;
+      const rise = sz * (0.55 + 0.52 * Math.sin(i * Math.PI / 5) + rng() * 0.14);
+      const stem = new Path2D();
+      stem.moveTo(x, y);
+      stem.quadraticCurveTo(x + reach * 0.2, y - rise * 0.9, x + reach, y - rise);
+      stroke(g, stem, lw(px, 'fine'), shade(leaf, 0.33));
+      for (let j = 1; j <= 6; j++) {
+        const t = j / 6, v = 1 - t;
+        const tx = x + reach * (2 * v * t * 0.2 + t * t);
+        const ty = y - rise * (2 * v * t * 0.9 + t * t);
+        const lx = sz * (0.08 + 0.20 * v) * (j % 2 ? -1 : 1);
+        const ly = sz * (0.05 + 0.11 * v);
+        const pinna = new Path2D();
+        pinna.moveTo(tx, ty);
+        pinna.quadraticCurveTo(tx + lx * 0.25, ty - ly * 1.6, tx + lx, ty - ly);
+        pinna.quadraticCurveTo(tx + lx * 0.74, ty + ly * 0.20, tx, ty);
+        pinna.closePath();
+        fill(g, pinna, tint(leaf, 0.07 + i * 0.035 + rng() * 0.09));
+        stroke(g, pinna, lw(px, 'fine'), edge, 0.75);
+      }
+    }
+    return;
+  }
   // two overlapping clumps: the far one in shade, the near one lit, so the bush has a front and a back
   const back = scallop(x - flip * sz * 0.45, y - sz * 0.72, sz * 0.95, sz * 0.62, 7, 0.3, seed + 1);
   mass(g, back, x - flip * sz * 0.45, y - sz * 0.72, sz * 0.95, sz * 0.62, shade(leaf, 0.12), px);
@@ -105,7 +138,7 @@ function lanternPost(g, x, y, sz, px) {
   fill(g, plate, ir); stroke(g, plate, lw(px, 'in'));
   glint(g, lx - lw2 * 0.55, ly + sz * 0.16, sz * 0.03, px);
   snowCap(g, lx - lw2 * 1.35, lx + lw2 * 1.35, ly + sz * 0.02, sz * 0.06, px, 8);
-  framingLights.push([lx, ly + lh * 0.6, sz, [[lx - lw2, ly + sz * 0.08], [lx + lw2, ly + sz * 0.08], [lx + lw2 * 0.82, ly + lh], [lx - lw2 * 0.82, ly + lh]]]);
+  return { lx, ly: ly + lh * 0.6 };
 }
 
 function barrow(g, x, y, sz, px) {
@@ -176,12 +209,42 @@ export function craftFraming(ctx, trailY, top) {
   ctx.restore();
 }
 
+// World-space overlook vignettes: anchored at real world coordinates so panning, zooming, and dock resizes keep them steady.
+export function craftFramingWorld(ctx, mapX, mapZ, u, trailZAt) {
+  framingLights.length = 0;
+  const px = 1 / Math.max(1, cam.dpr);
+  const scale = OVERLOOK ? 0.75 : 1;
+  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const put = (wx, dz, fn, szU) => {
+    const x = mapX(wx), y = mapZ(trailZAt(wx) + dz * (OVERLOOK ? 0.65 : 1));
+    if (OVERLOOK) {
+      // Uprights stay plumb after the ground raster is sheared into the scene.
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.transform(1, 0, cam.pitch / cam.depthF, 1, 0, 0);
+      fn(0, 0, szU * u * scale);
+      ctx.restore();
+    } else fn(x, y, szU * u);
+  };
+  put(0.8, -1.0, (x, y, s) => fern(ctx, x, y, s, 1, px, 1), 2.1);
+  put(8.5, -0.75, (x, y, s) => signpost(ctx, x, y, s, px), 1.45);
+  put(24.0, -1.1, (x, y, s) => fern(ctx, x, y, s, 1, px, 2), 1.4);
+  const lx = 38.2, lz = trailZAt(lx) - 0.88 * (OVERLOOK ? 0.65 : 1), lsz = 1.35 * scale;
+  put(lx, -0.88, (x, y, s) => lanternPost(ctx, x, y, s, px), 1.35);
+  framingLights.push({ wx: lx + lsz * 0.62, wz: lz, wy: lsz * 2.22 / (OVERLOOK ? cam.heightF : 1), szU: lsz });
+  put(56.0, -0.82, (x, y, s) => barrow(ctx, x, y, s, px), 1.4);
+  put(77.5, -0.85, (x, y, s) => signpost(ctx, x, y, s, px), 1.2);
+  put(96.5, -1.0, (x, y, s) => fern(ctx, x, y, s, -1, px, 7), 2.1);
+  ctx.restore();
+}
+
 // ------------------------------------------------------------------ fences along the lanes (drawn per frame)
 // Posts are little turned posts (lit left, shaded right, a cap, a contact shadow), rails are boards with an edge,
 // a stone wall is coursed blocks with a lit coping, a hedge is a clipped mass with a lit top. a, b: screen points of
 // the run's ends on the ground; s: pixels per unit.
 export function craftFence(ctx, a, b, s, fn) {
-  const ink = inkCol(), w = Math.max(1, s * 0.035), n = Math.max(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (s * 1.4)));
+  const ink = inkCol(), w = OVERLOOK ? s * contourWidth(1 / s, 0.7) : Math.max(1, s * 0.035);
+  const n = Math.max(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (s * 1.4)));
   const P = (u, up) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - up * s];
   ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   // the run's shadow on the ground, offset away from the light

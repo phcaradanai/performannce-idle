@@ -175,6 +175,18 @@ export function paintOcclusionItem(ctx, it, hits) {
   if (target) {
     const hit = hits.slice(start).find(h => data.hit ? data.hit(h) : true)
       || (data.hit && hits.find(data.hit));
+    if (data.mask) {
+      // Ground that belongs to the subject but is painted in the ground pass (a mine's loop of track) counts as its shape
+      // for what must clear in front of it. It is added only after the layer is on the canvas, so it is never painted twice.
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(layerCanvas, 0, 0, layer.w, layer.h, layer.left, layer.top, layer.w, layer.h);
+      ctx.restore();
+      const { g, m, left, top } = layer;
+      g.save(); g.setTransform(m.a, 0, 0, m.d, m.e - left, m.f - top); data.mask(g); g.restore();
+      const shape = silhouette(layer, it, hit);
+      if (shape) frame.painted.push(shape);
+      return;
+    }
     const shape = silhouette(layer, it, hit);
     if (shape) frame.painted.push(shape);
   } else {

@@ -244,8 +244,8 @@ Bible §9). The previous flat painters remain for Inkwell and Original and for t
 
 ## 10. Crafted Ink pass (2026-12-04)
 
-Crafted Ink (`dir=crafted`) is now the default look. Settings > Drawing offers Crafted Ink, Living Ink, Inkwell and
-Original. The audit started from the winter bottom dock (`season=3`) and covered every family against the standard
+Crafted Ink (`dir=crafted`) was the default for this pass. The audit started from the winter bottom dock (`season=3`)
+and covered every family against the standard
 in the Art Bible's *Crafted Ink* section: one light, a second face where there is depth, three ink weights, contact
 shadows and material marks. Three outcomes are recorded:
 - **Rebuilt**: new painter on the `craft.js` kit;
@@ -322,6 +322,71 @@ Found and fixed by the check:
 - a **render crash**: `iw-people.js` drew a head shade with a negative `arc` radius when a villager was very small (the
   330 px dock). The throw stopped the frame drawing. It is now clamped.
 
+## 13. Valley Ink catalog audit (2026-12-04)
+
+Classic was the judging mode. The same registry and painters drive the
+playable kingdom and the Visual Lab. **Valley Ink** is selectable in
+Settings → Drawing alongside **Crafted Ink**, the previous version.
+
+| Catalog family | Entries | What the pass checked or changed |
+| --- | ---: | --- |
+| Buildings | 29 | Reviewed silhouettes, upgrade forms, roof returns and contact. Redrew the Cozy Barn at all three levels. The four house forms reveal more of their roofs in fullscreen. Masonry landmarks retain their existing structure and use lighter shared ink. |
+| Farm | 4 | Rebuilt the scarecrow's coat and straw hat, the wicker hive courses, and the trough's rim, water and legs. Checked them beside the Barn and crops. |
+| Props | 36 | Reviewed tools, furniture, keepsakes, statues and their plinths. Retained the prop kit and softened the edges of cached holdovers. |
+| Provinces | 36 | Rebuilt the Igloo, drying nets, crab pot, buoy, shell, gull, skull, lizard and ice-fishing vignette. Checked shore, dune and snow forms against neighboring wood and stone props. |
+| Vegetation | 12 | Rebuilt the willow's hanging leaf masses. Checked trees, bushes, rocks and flowers against their neighbors and in both views. Land and far vegetation use quieter chroma. |
+| Terrain | 8 | Reviewed the pond, seasonal ground, roads, fences and overlook. Added small courts and three stone connections between the overlook trail and the town paths. |
+| Sky | 13 | Reviewed clouds, sky charms, isles, stars and the horizon in daylight and at night. Retained the soft, layered cloud edges and checked the sky against the steeper projection. |
+| Weather | 8 | Exercised clear, clouds, breeze, rain, gale, storm, snow and lightning through the catalog. Retained atmosphere-clock timing. |
+| Effects | 5 | Checked fire, banners, glow, telemetry and combat cues. Retained source-bound lights and the existing signal contrast. |
+| Characters | 47 | Reviewed villager trades, original visitors, heroes and event figures. Added stronger material turns and selective vehicle contours. Thinned rig outlines while keeping the crew's facial cues and gestures. |
+| Creatures | 57 | Checked farm coats, companions, foes, rare wildlife and expedition guardians. Deepened body turns on farm animals, companions and Rift creatures. Kept the crab's carapace edge and its softer interior detail distinct. |
+| Cameos | 26 | Checked rig contact, silhouettes and scale through the shared rig painter. The thinner edge applies to all existing rigs and their animation clips. |
+| Events | 85 | Exercised the catalog triggers. Reviewed the Starlight Concert in a matched dusk scene. Redrew the wagon's return, calmed the backdrop around Lumen and reopened the camera push during the curtain reveal. |
+| Atelier | 121 | Exercised all cosmetic selections in the Lab and kept their material, placement and palette hooks. |
+| Grand works | 24 | Checked the existing styles against the new ground view and shared edge in the horizontal and vertical docks. |
+| Scenes and tools | 2 | Checked focus and simulated machine readings against the bounded camera. Lab reveals can reframe distant targets and show the requested animal coat in the scene. |
+
+**Coverage.** `node tools/lab-coverage.mjs --quick` passed in Classic across
+the 1600×230 bottom dock and 330×800 left dock. Each found all 513 entries,
+painted 398 stills and states, and placed or located 192 entries. It claimed
+195 bottom-dock scene tokens and 188 left-dock scene tokens. The quick
+check runs triggers and validates coverage of painters and scene objects.
+The longer check observed 509 entries rendering across four runs. The road,
+overlook, fences and ambient sky life were checked in the scene. A narrow-dock
+run exposed intermittent scene locators for the statues and Biscuit. Their
+Lab entries now reframe from their actual world positions. The shooting star
+and aurora both passed targeted live-render checks in the Classic showcase.
+The concert was watched at normal scale and with the staged follow camera.
+
+**In play.** The Barn opened its farm panel in the normal browser game.
+Clicking a Frostmere Igloo opened its close-up. The Barn stayed in frame
+when switching from fullscreen to 330 px left and right docks. The camera
+test suite covers both road edges, eased follow and zoom, cursor pinning,
+oversized margins and steady resize. The scene checks used Meadow and
+Ember by day, Seaglass by night and Plum Watercolor in the mirrored dock.
+The Windows WebView2 host filled the 1920×1200 display and returned to its
+230 px dock in the same window.
+
+**Matched comparison.** In Lab, choose **Valley vs Crafted · Classic**.
+Both frames run the same fixture and camera projection. Use the Barn and
+Igloo asset links to compare the real painters and their scene crops.
+The concert comparison holds both sides at the same beat and hour.
+
+## 14. Overlook Ink Showcase follow-up (2026-12-04)
+
+| Family | Review and treatment |
+| --- | --- |
+| Buildings, upgrades and grand works | Kept the existing builds and upgrade geometry. Benchmarked the Barn, forge, cottages and towers at Showcase distance and close-up. Architecture uses the shared silhouette weight, with quieter stone courses and shingle marks. |
+| Province and scene props | Held the Igloo's snow collar, rounded joints and warm entry against the architecture benchmark. Refined the smaller province silhouettes, fence rails, legacy silhouettes and cached outlines. |
+| Vegetation, fields and terrain | Reduced charcoal contrast on tree crowns, and retained the foliage, fields and town layout. Rebuilt the near trail, spur stairs, hillside shoulders and stone shelves. Scaled down the trail props, rooted the ferns and kept the lantern upright in projection. |
+| Sky and weather | Kept the layered panoramas and ordinary cumulus. Reworked the telemetry clouds over the Rift, whose dark deck and hard highlights overwhelmed the skyline at high load. |
+| Characters, creatures, cameos and events | Kept the original models, expressions, colour cues and animations. Used the shared outline in rigs and live wraps, reduced the air-lane contrast, and adjusted the concert wagon contours and trim. |
+| Effects and tools | Kept the existing light, weather, particle and action timings. Compared the two drawings under the same Classic camera and conditions with the Visual Lab's widest and close-up presets. |
+
+The quick catalog pass opened all 513 entries in the 1600 × 230 and 330 × 800 docks. It checked catalog routing,
+painter coverage and traced scene placement. Live motion was reviewed separately in selected scenes.
+
 ## 11. Open issues
 
 Observed but not changed:
@@ -367,6 +432,36 @@ Observed but not changed:
   road reads narrower in a square or vertical window. The layout is the same.
 - **Model-file edits replace the file.** *Save to file* writes the whole model as JSON, so hand comments inside a
   model file are not kept. Only the header line is written back.
+
+### Workshop Ink audit (2026-12-04)
+
+| Family | Finding | Status |
+| --- | --- | --- |
+| Foes (all 26 kinds) | The small mobs (crab, jelly, snail, tin soldier) had outlines; the large ones (brute, golem, wyrm, wraith, champion, imp) had none and sat flat on busy ground. | **Fixed** under Workshop Ink: one silhouette contour for every foe (`inkedFigure()`), checked on the *Creatures* sheet at `ks` 100 and on the road at playing size. |
+| Golem | Stacked round pebbles that read as blobs. | **Redrawn**: chiselled seven-faced stones with a lit top plane, a shaded underside and one crack. |
+| Wraith | A flat gradient cut-out. | **Redrawn**: shaded far side, deep hood rim, robe folds to the hem. |
+| Brute, wyrm, champion | Read well once contoured; their inner lines already sit lighter than the edge. | Approved. |
+| Forge (GPU) | A chimney flame with sparks and glow read as the building on fire. | **Fixed**: smoke-only chimney scaled by GPU load, fire kept in the hearth. |
+| Mine rail (disk) | The track ran out of the yard into neighbouring buildings. | **Fixed**: compact loop, shared yard footprint, carts spaced on the rails. |
+| Starlight Concert | Its wagon sat over the forge; the forge chimney looked as though it rose from the wagon. | **Restaged** under Workshop Ink in front of the east wheat field, with a halo and floor pool on Lumen. |
+
+Open after this audit:
+
+- **The mine yard at its default spot** is partly behind the gate and cottage 4 in the side view. Focusing the mine
+  (Lab `shot=mine`, or the player's close-up) fades them; in the plain wide view the gate still covers the loop's right end.
+- **Foe contour cost**: two scratch canvases and nine `drawImage` calls per foe. Measured in the browser at `ks` 40:
+  crab 54 µs, brute 53 µs, wraith 49 µs, golem 77 µs per draw (before: 22–36 µs), so a 30-foe wave adds about 1 ms a frame.
+  Check a very large wave on a slow machine before adding more per-foe work.
+- **Fireworks and the fair** are in the *Events at the forge* preset but have not had a close readability pass. The
+  carnival, night market and dance were checked for placement only (none covers the forge), not given the full
+  silhouette, feature and action pass the concert had.
+- **Concert in the narrow top view** (330×800): the stage now stands clear of the forge, but its wagon overlaps the edge of
+  a thatched cottage's roof.
+- **Mine yard in the narrow top view**: the mine sits at the dock's right edge behind the Bell Tower and windmill, as
+  before, so the loop is hard to see there. Use the side view or the mine close-up.
+- **Carts at high load**: today's loops (4.3–6.1 units) hold two well-spaced carts, so high load shows two carts racing
+  with short stops and dust rather than a third cart (`cartCap()`).
+- Villagers, animals, companions and visitors were not part of this contour pass; they keep their current linework.
 
 The original coverage matrix records the first inventory pass. The later checks above extend it. Individual keepsakes,
 every Atelier and Grand Work variation, and every frame of longer events still have partial visual coverage.

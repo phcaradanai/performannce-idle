@@ -16,6 +16,13 @@ Hover the strip to show the HUD: two small frosted pills (resources; rank and se
 the Almanac button, whose corner dot shows live (teal) or simulated (peach) telemetry. A Smite button appears
 only while foes are on the road. The HUD fades away while you work.
 
+Press **V** or use the fullscreen button to explore the kingdom at a higher
+three-quarter angle. Drag the canvas to pan, scroll to zoom and press **0**
+for the kingdom overview. **H** cycles the display modes. In fullscreen
+Scenic, move the pointer to the top edge to bring the controls back. Press
+**V** again to return to the dock. The Barn opens its farm page when clicked,
+and clicking an Igloo in Frostmere brings it into close view.
+
 The **Almanac** (book button, or the `A` key) slides out of the strip as a paper drawer with tabs for
 **Kingdom** (season, festivals, Steward), **Projects**, **Realms** (locations and Rift Packs), **Guestbook** (visitors, keepsakes, heraldry,
 statues, album, letters), **Journal** (expeditions, relics, sightings),
@@ -55,14 +62,15 @@ Defender never names itself: its own process tree is excluded.
 No numbers needed, even on the slimmest strip. Each reading has its own place, its own kind of
 motion and three clear states (quiet / busy / straining) that change what happens, not just how much:
 
-- **GPU**: the forge. Smoke when quiet, a flame when busy, a roaring column, spark fountain and
-  heat glow when straining.
+- **GPU**: the forge chimney. A thin wisp of smoke when quiet, steady billows when busy, a full
+  rolling column when straining. The fire stays in the hearth. (Older art versions keep the chimney flame.)
 - **CPU**: the sky over the Rift. A few white clouds, then grey clouds and wind streaks across
   the strip, then one dark thunderhead with rain and lightning.
 - **RAM**: four silos beside the granary, a quarter each. All four full, glowing coral, with
   sacks piling up means memory is nearly out.
-- **Disk**: the mine rail. One parked cart, then carts rolling, then a racing train and a plume
-  of ochre dust.
+- **Disk**: the mine yard's loop of track. One cart ambling between the mine mouth and the stockpile,
+  then two, then carts racing round with hardly a stop and a plume of ochre dust. Carts load at the
+  mouth, tip at the stockpile and never bunch up.
 - **Network**: carrier doves at the keep. One circling, then a stream, then a flurry and a
   flashing signal lamp.
 - **Processes**: the village hearths. One smoking chimney for each share of running programs;

@@ -1,14 +1,26 @@
 // Art-direction versions: named looks of the same kingdom.
-// `crafted` (Living Ink held to one shared standard of light, thickness, edges and contact) is the default. `living` (Inkwell
-// plus rebuilt models), `inkwell` (the first redesign), `current` (the soft painted look shipped before the redesign) and
-// `storybook` stay selectable: a player can switch back in Settings → Art style (stored apart from the kingdom save,
-// under `coreDefender.artDir`), and the Visual Lab picks any version per frame with `dir=`.
+// Workshop Ink is the default. Earlier drawings stay selectable under Settings → Drawing
+// (stored apart from the kingdom save) and the Visual Lab can pick any version with `dir=`.
 // A version changes how things are painted, never where they are, what they do or how long they last, and it is never
 // written to the kingdom save. Keep every version here once added, so later directions can be compared with earlier ones.
 export const VERSIONS = {
+  workshop: {
+    name: 'Workshop Ink',
+    note: 'Overlook Ink with the working kingdom made readable: the forge keeps its fire in the hearth and sends up smoke that ' +
+      'thickens with the GPU, the event figures staged at buildings get clear silhouettes and lit places, and every model ' +
+      'shares one slim palette-tinted charcoal contour with lighter seams and shaded faces.',
+  },
+  overlook: {
+    name: 'Overlook Ink',
+    note: 'A contoured lookout trail and slim, palette-tinted charcoal around the kingdom’s buildings, foliage, props and models.',
+  },
+  valley: {
+    name: 'Valley Ink',
+    note: 'Drawn for a higher view of the kingdom. Rebuilt farm and snow architecture, quieter material seams and connected routes through town.',
+  },
   crafted: {
     name: 'Crafted Ink',
-    note: 'One illustrated world (default): everything Living Ink draws, held to a single standard (docs/ART_BIBLE.md, "The crafted standard"). ' +
+    note: 'The previous drawing: everything Living Ink draws, held to a single standard (docs/ART_BIBLE.md, "The crafted standard"). ' +
       'One upper-left light, palette-tinted shade faces, visible thickness on boards, rims and roofs, contact shadows under every post, ' +
       'wheel and trunk, ink weight by size, and layered self-shadowed clouds. Props, garden pieces and the remaining painted ' +
       'landmarks (bell tower, elder oak, market, library, observatory...) are redrawn to match the houses.',
@@ -34,19 +46,23 @@ export const VERSIONS = {
       'motley half-cape, a bow with paper confetti on arrival, a glint running up the lute).',
   },
 };
-export const DEFAULT_DIR = 'crafted';
+export const DEFAULT_DIR = 'workshop';
 export const DIR_KEY = 'coreDefender.artDir';
 const browser = typeof location !== 'undefined';
 const q = new URLSearchParams(browser ? location.search : '');
 const lab = browser && q.get('lab') === '1' && window.CD_LAB === true;
-// the Lab names a version per frame; a normal page reads the player's choice (`crafted`, `living`, `inkwell` and `current` are offered)
+// The Lab names a version per frame. A normal page reads the player's choice.
 const want = lab ? q.get('dir') : !browser ? null : (() => { try { return localStorage.getItem(DIR_KEY); } catch (_) { return null; } })();
-export const PLAYER_DIRS = ['crafted', 'living', 'inkwell', 'current'];
+export const PLAYER_DIRS = ['workshop', 'overlook', 'valley', 'crafted', 'living', 'inkwell', 'current'];
 const allowed = lab ? Object.keys(VERSIONS) : PLAYER_DIRS;
 export const DIR = allowed.includes(want || '') ? want : DEFAULT_DIR;
 export const SB = DIR === 'storybook';
+// Workshop Ink is Overlook Ink plus its own fixes: every Overlook path stays on, and WORKSHOP switches the new work in
+export const WORKSHOP = DIR === 'workshop';
+export const OVERLOOK = WORKSHOP || DIR === 'overlook';
+export const VALLEY = OVERLOOK || DIR === 'valley';
 // Crafted Ink is Living Ink held to one standard: CRAFT switches the shared standard and the redrawn holdovers in
-export const CRAFT = DIR === 'crafted';
+export const CRAFT = VALLEY || DIR === 'crafted';
 // Living Ink is Inkwell plus rebuilt models: every Inkwell path stays on, and RIG switches the rebuilt fire and models in
 export const RIG = DIR === 'living' || CRAFT;
 export const IW = DIR === 'inkwell' || RIG;

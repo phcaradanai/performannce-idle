@@ -24,7 +24,7 @@ composition, and artwork. [Official Steam page](https://store.steampowered.com/a
 - **Stage rare events around the character.** Give each important visitor or event a recognizable silhouette, an expressive
   action, and a moment to read it. A small shimmer can travel along a moving prop or catch on a costume detail.
   Keep the face and gesture clear in daylight and at night. Let ordinary activity settle back into the scenery afterward.
-- **Compare before promoting.** Keep the current art as the default baseline and retain experiments as named, selectable
+- **Compare before promoting.** Keep the previous art selectable as the baseline and retain experiments as named, selectable
   Visual Lab variants. Compare the same scene and event moment with camera, lighting, and timing held constant.
   Check one ordinary scene and one event at playing size, in horizontal and vertical docks, in Normal and Watercolor.
   Let artists choose their tools and techniques based on what those comparisons show.
@@ -88,10 +88,12 @@ Accents may be saturated; large areas should not be. Use `shade()` / `tint()` (O
 black/white mixes. If a piece is drawn from fixed hex values (visitors, mobs, companions, eggs, spectacles), wrap each
 colour in `H('#rrggbb')` so it picks up the palette's key light and shadow hue while keeping its own values.
 
-**Brushwork and edges.** Soft gradients and a few dabs of paint inside shapes. Where an edge line is needed (buildings,
-cameos, eggs) it is thin, a darker tint of the object's own colour or the palette's shadow hue, partly transparent —
-see `outline()` in `art.js` and the ink handling in `wonders.js`/`easter-eggs.js`. Figures that are fully soft-edged
-(guests, mobs, most villagers) need no outline at all. Never `#000`, never a uniform 2 px line round everything.
+**Brushwork and edges.** Overlook Ink uses a slim, near-black charcoal derived from `PAL.ink` and the scene's shade.
+Use `contourWidth()` for exterior edges on comparable models so a tree crown, roof or character in the same plane
+carries similar weight. At typical Showcase scale the contour is about one screen pixel. It thickens gently up close.
+Use about two-thirds of that weight for joints and half for grain, roof marks and other surface details. Tint those
+details with the material, and keep the outer line continuous where the silhouette needs it. Soften foliage and far
+models toward their local colour. Clouds and haze get painterly falloff and broad shadow shapes.
 
 **Materials.** Cloth is matte with a seam or fold, wood has a grain dab, stone a few block edges, metal one highlight,
 glass a pale gradient with one streak, water holds the sky colour. One rendering idea per material, applied lightly.
@@ -120,6 +122,58 @@ Transitions ease out over about 0.3–0.6 s (`polish.css`); nothing bounces or f
 clipping, and text sits on opaque cream for readability over any scene.
 
 ## Depth and layers
+
+### The Showcase composition
+
+Fullscreen Scenic opens at a higher three-quarter view. The ground has more
+visible depth and the rows drift gently right as they recede. Cottages use
+shorter front walls and deeper roof returns in this view. The game projects
+the road, ground art, props and hit targets together. Use the same location
+anchors in every view.
+
+At the widest setting, fit a deliberate vertical composition between the upper sky, the town and the near slope.
+The projected height budget is 36 world units, from −14 at the near lip to +22 at the far edge. The zoom floor is
+the larger of the scale needed for that height and the scale needed to keep the sheared ground footprint
+inside x = −4 to 103. Use the drawable canvas for both. A portrait window sees one section at a time. Leave room
+to pan to the castle and Rift and keep the chosen view steady through valid resizes and dock changes.
+
+The castle and pond mark the west entrance, the well and Barn open up the
+farm and market, and the mine court pulls the eye toward the gate. The ridge
+steps connect the near trail to the town and to the Rift approach. Keep
+these junctions open. Use a few flat paving stones and let lantern pools,
+the forge and the mill sails lead the eye. The far trees and cloud bellies
+can stay quiet so a person moving through the town remains easy to spot.
+
+Judge the scene in Classic before looking at the wash. At game size a
+silhouette should read first, a joint or seam next, and a scratch or shingle
+last. Timber has a visible lip and intermittent grain. Snow carries cool
+blue into its underside and takes lighter, bowed joints. Stone has broken
+courses and a shaded return. Cloth needs broad folds and a clear gesture.
+Clouds keep the edge soft and build volume through overlapping lobes.
+Classic is the art mode. Valley Ink and Crafted Ink are drawing versions
+that can both use it.
+
+During the Starlight Concert, the colored end panel gives the wagon a
+return face. Keep the brightest shapes away from Lumen's face and hands.
+The camera can follow the approach and push in once the curtain opens. Use
+the approach, reveal, high note and bow to check that the gesture survives
+the scene grade.
+
+Use the Lab's **Overlook vs Valley** presets to compare the widest view and a close-up at the same hour, camera and
+event time. Bit Egg's reference shows how
+several readable activity pockets can share one scene, with clear paths and
+enough space around the action. [Official Steam screenshots](https://store.steampowered.com/app/2101390/Lost_and_Found_Co/) · [Launch trailer](https://www.youtube.com/watch?v=I6fk7ZJqnp4)
+
+[Classic showcase](art/valley/vale-day.jpg) · [Matched Barn](art/valley/barn-matched.jpg) ·
+[Matched Igloo](art/valley/igloo-matched.jpg) · [Matched concert high note](art/valley/concert-matched.jpg)
+
+The camera bounds are measured by projecting the viewport corners back
+onto the ground. While the road fits across the frame, its visible extent
+stays between x = −4 and x = 103. At an overview scale with spare room,
+the frame divides that room between the two ends. The depth limits allow
+room for sky, overlook and shoreline. Dragging, wheel zoom, follow and
+easing all use the bounds. A resize holds the chosen zoom and look-at
+where the new footprint permits it.
 
 Read the world as five zones, far to near, and keep each in its place:
 
@@ -160,7 +214,9 @@ thin cream ring on the ground, nothing more.
 
 Cameos, visitors, wonders and Easter eggs use the same projected trail through the nearby turf. Place travelers
 on `foregroundY()`, including beyond the screen edges. The crest in `event-land.js` hides the foot of the slope and
-occludes valley glow. Small exposed patches and close grasses show where the land falls away.
+occludes valley glow. The trail cuts into the rounded crest. Paving and steps connect it to the valley spurs.
+Shape irregular faces below it with exposed shelves and grass at their feet. Keep the props at footpath scale
+and pin their feet to the same crest and trail coordinates as the terrain.
 
 ### Focus occlusion
 
@@ -169,6 +225,9 @@ fade locally, while small props can fade as a whole. Layers stay in the scene gr
 subject is clear. Sampling uses bounded alpha patches, and clicks reach the interactive subject at points where
 those silhouettes intersect. A celebration can reveal its performers for up to six seconds after the first overlap.
 A selected focus takes priority. Quiet and Scenic close-ups use the full pane.
+A subject can own ground painted in the ground pass: under Workshop Ink the mine's occlusion box covers its whole
+yard, and its `mask` adds the loop and stockpile to the sampled silhouette (never to the picture), so focusing the
+mine fades the gate and cottages standing in front of the track.
 
 ## World scale
 
@@ -276,7 +335,7 @@ the light, shadow and palette pull before touching the design.
 ## Art-direction versions
 
 A new direction is tried as a **named version** beside the earlier art, never in place of it. Versions live in
-`public/js/artdir.js`. **Crafted Ink** is the default (`DEFAULT_DIR`). A player can choose Crafted Ink, Living Ink,
+`public/js/artdir.js`. **Workshop Ink** is the default (`DEFAULT_DIR`). A player can choose Workshop Ink, Overlook Ink, Valley Ink, Crafted Ink, Living Ink,
 Inkwell or Original under **Settings > Drawing** (`PLAYER_DIRS`); the Lab can paint any version per frame (*Version* select, or
 `dir=` on a Lab frame). A version changes how things are painted, never where they
 are, what they do or how long they last, so the same scene and the same event can be compared frame for frame (the
@@ -284,7 +343,10 @@ Lab's *Versions · docks · modes* preset, held and stepped together). Keep ever
 
 | Version | What distinguishes it |
 | --- | --- |
-| **Crafted Ink** (default) | Living Ink with every asset family held to one crafted standard: one light, a second face wherever there is depth, three ink weights, contact shadows and material marks. Props, clouds, ridges and landmarks rebuilt on a shared kit. See *Crafted Ink* at the end of this page. |
+| **Workshop Ink** (default) | Overlook Ink with the five workshop fixes (see *Workshop Ink* below): a forge whose only flame is in the hearth and whose chimney smokes with GPU load, a compact mine yard with a loop of track, the castle end reachable in Showcase, events staged where their subject reads, and one ink contour on every foe. |
+| **Overlook Ink** | Slim charcoal silhouettes shared across asset painters, soft distant edges and a narrow trail cut into a planted hillside. |
+| **Valley Ink** | Lighter structure lines, material-led architecture, village courts and paths that meet the overlook. The Barn, Igloo and small province props are redrawn to share the surrounding buildings' line and volume. |
+| **Crafted Ink** | Living Ink with a shared standard for light, faces, edges and contact. Props, clouds, ridges and landmarks rebuilt on a shared kit. |
 | **Living Ink** | Inkwell plus the model rebuild: a living forge fire, and every cameo and event character as a jointed 2.5D model that turns, bends and acts. See *Living Ink* at the end of this page. |
 | **Inkwell** | The first redesign: hand-inked contours, cel shadows, picture-book folk, a staged concert. See *Inkwell* below. |
 | **Current** (shown to players as *Original*) | The first shipped look described in the pillars above: soft painted volumes, one warm light, no contour lines. |
@@ -337,6 +399,48 @@ the browser at about 85 % and as JPEG.
 When you add something distinctive that works, add its screenshot to `docs/art/` and one line to the table above. When a
 rule here is outgrown, change the rule and say why in the commit. Prefer examples from the game to more words.
 
+## Workshop Ink (the five fixes)
+
+Workshop Ink keeps everything in Overlook Ink and fixes five things that read wrongly in the scene. Every fix is gated by
+`WORKSHOP` in `artdir.js`, so Overlook Ink and the older versions still draw as before (Lab: *Forge at full GPU ·
+Workshop vs Overlook*, *Starlight Concert · Workshop vs Overlook*).
+
+- **Forge and GPU.** Flames stay inside the hearth. The opening keeps its warm glow, coal bed and a warm pool on the
+  ground, and nothing burns over the lintel. The chimney gives **soft smoke only**. Each puff rises, spreads and fades,
+  a lobed billow with a shaded underside, a lit body and a faint lavender-charcoal rim (`forgeSmoke()` in `vitals.js`,
+  at most 16 puffs). GPU load sets how much there is: low gives an occasional thin wisp, medium a steady trail of
+  billows, high a full, frequent column. The forge's sparks, chimney flame and glow are gone. Lab: *Forge · GPU low,
+  medium, high*.
+- **Mine yard and storage.** The rail is a compact loop around the mine instead of a line running into its
+  neighbours. It is an ellipse from the mine mouth (loading) to a tipple over the stockpile (unloading), measured by arc
+  length. `mineYard()` in `world.js` is the one footprint shared by rendering, the stockpile site, Arrange mode
+  (`evaluatePlacement` refuses a drop whose yard would touch the road, gate, Bell Tower, fields, shore or pond:
+  *mine_rail*), the dashed loop drawn while dragging, and focus occlusion. Rails, sleepers, ballast and the tipple
+  are ground (`drawMineYard()`). An older save whose mine sits where no yard fits is drawn at the nearest spot that
+  does; the save itself is never rewritten. Disk activity sets the traffic: one slow cart; two carts; then two carts
+  racing with short stops and a plume of dust. A third cart joins only on a loop long enough to space it (`cartCap()`),
+  and today's compact loops (4.3–6.1 units) all hold two.
+  Each cart stops to load at the mouth and to unload (with dust) at the tipple, and keeps at least `CART_GAP` of track
+  from the cart ahead (`updateCarts()`). Lab: *Mine yard · storage low, medium, high*.
+- **Castle and pond.** In the Showcase side view the left pan limit is derived from the visible viewport and the
+  castle's and pond's real extents (`LANDMARKS`, with the castle's measured from its sprite each frame). The relaxation
+  phases in above the widest zoom, so the widest view keeps its framing and every closer zoom can pan until both
+  landmarks are in frame (`test/castle-frame.test.mjs`). Lab: *Castle and pond · panned to the castle end*.
+- **Events staged in buildings.** The close-up "event in the forge" was the **Starlight Concert**: Lumen, the Lantern
+  Songstress, on her stage wagon (`iw-concert.js`). The wagon was parked right over the forge, so the chimney seemed to
+  rise from its roof and the singer read as a smudge in the hearth. Under Workshop Ink the stage stands by
+  the east wheat field (`SIDE_STAGE`, in the side and the top view), clear of the forge door, and a soft halo behind Lumen's head and a warm floor pool
+  make the subject and her action (singing, lantern raised) readable at playing size. The carnival, night market and
+  dance were checked at playing size and none covers the forge (fireworks and the fair are in the same preset but
+  have not yet had a close readability pass). Lab:
+  *Events at the forge · playing size*, or `play=<id>` on a Lab frame.
+- **Foe linework.** Every foe is painted into a scratch canvas, and its outer silhouette is laid under it a hair wider in
+  soft palette-tinted charcoal (`inkedFigure()` in `art.js`, using `contourWidth`). Seams and inner details keep their own
+  lighter lines; shadows and elite auras stay outside the contour. The golem is now built from chiselled seven-faced
+  stones (lit top plane, shaded underside, one hairline crack) instead of round pebbles. The wraith's robe has a shaded far
+  side, a deep hood rim and folds falling to the hem, instead of a flat cut-out. Judge them on the Lab's *Creatures*
+  contact sheet beside the crab, beetle and tin soldier, and in the scene on the road.
+
 ## Inkwell (the first redesign)
 
 Inkwell (`dir=inkwell`) was the default before Living Ink, which still draws everything below and adds to it. **Settings > Drawing** offers Living Ink, Inkwell and **Original**; Original keeps the first look unchanged. In the Lab, use `dir=living|inkwell|current` to compare them.
@@ -376,7 +480,7 @@ baseline (Inkwell and Original draw them; the Lab shows them beside the new mode
 ### Fire
 
 The old forge fire was a stack of round glowing blobs. At dock size it read as a lamp, not a fire. `fire.js` replaces
-it everywhere a real flame is wanted (the forge hearth, the forge chimney at full tilt, model `flame` parts):
+it everywhere a real flame is wanted (the forge hearth, model `flame` parts, and in the older versions the forge chimney at full tilt; under Workshop Ink the chimney only smokes):
 
 - **Tongues, not blobs.** Two to four asymmetric tongues grow from one bed. The middle one leads. Each tongue swells,
   leans with the draught, curls its tip and, at the top of its cycle, **pinches off a lick** that rises, shrinks and
@@ -434,9 +538,9 @@ For a live check, use the Lab's **Models** tab (`lab.html#preset=versions&model=
 [VISUAL_LAB.md](VISUAL_LAB.md)). It shows the previous painting and the model side by side at the same scale, time and
 light, a strip at true game size, and the event in every version.
 
-## Crafted Ink (the default: one crafted standard)
+## Crafted Ink (the previous drawing)
 
-Crafted Ink (`dir=crafted`, `DEFAULT_DIR`) keeps all of Living Ink and holds every asset family to one standard. The
+Crafted Ink (`dir=crafted`) keeps all of Living Ink and holds every asset family to one standard. The
 audit started from the winter bottom dock. There the Inkwell cottages already had volume: a lit front, a shaded
 return wall and a contact shadow. Their neighbours did not. The wheelbarrow was a flat tray, the signposts were
 sticks with flat boards, and the lamp posts were lines. The cloud was a dark stamp. The fences, the clock tower and the

@@ -215,7 +215,7 @@
   <div id="log"></div>
 </main>
 <script type="module">
-import { VERSIONS } from './js/artdir.js';
+import { VERSIONS, DEFAULT_DIR } from './js/artdir.js';
 import * as MD from './lab-models.js';
 const $ = (id) => document.getElementById(id);
 const PALS = ['meadow', 'blossom', 'lavender', 'honey', 'seaglass', 'plum', 'moss', 'ember'];
@@ -230,6 +230,12 @@ const PRESETS = {
   provinces:['Four provinces', [['vale', 'showcase', 760, 428, { loc: 'vale' }], ['coast', 'showcase', 760, 428, { loc: 'coast' }], ['dune', 'showcase', 760, 428, { loc: 'dune' }], ['tundra', 'showcase', 760, 428, { loc: 'tundra' }]]],
   // art-direction versions with camera, light and timing matched: the same seed, size, hour and palette in every frame
   versions: ['Versions side by side', Object.keys(VERSIONS).map((d) => [VERSIONS[d].name, 'showcase', 960, 540, { dir: d, hold: '1' }])],
+  valley:   ['Valley vs Crafted · Classic', ['valley', 'crafted'].map((dir) =>
+    [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', hold: '1' }])],
+  overlook: ['Overlook vs Valley · widest', ['overlook', 'valley'].map((dir) =>
+    [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', ui: 'scenic', hold: '1', shot: 'overview' }])],
+  overlookClose: ['Overlook vs Valley · close-up', ['overlook', 'valley'].map((dir) =>
+    [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', ui: 'scenic', hold: '1', shot: 'overlook' }])],
   vdocks:   ['Versions · docks · modes', Object.keys(VERSIONS).flatMap((d) => [['classic', 'Classic'], ['watercolor', 'Watercolor']].flatMap(([a, an]) => [
     [VERSIONS[d].name + ' · ' + an + ' · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: a, hold: '1' }],
     [VERSIONS[d].name + ' · ' + an + ' · left 330×800', 'left', 330, 800, { dir: d, art: a, hold: '1' }]]))],
@@ -243,11 +249,26 @@ const PRESETS = {
     ...[['living', 'Living Ink'], ['crafted', 'Crafted Ink']].map(([d, n]) =>
       [n + ' · Starlight Concert · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: 'classic', day: '0.62', hold: '1', run: ['celebrations', 'concert'] }]),
   ]],
+  // Workshop Ink checks, in Classic so forms, materials and linework show: each frame is a direct view (its link opens the
+  // same shot: &vital=…, &shot=…, &play=…)
+  forgeGpu: ['Forge · GPU low, medium, high', ['low', 'medium', 'high'].map((l) =>
+    ['GPU ' + l, 'showcase', 760, 428, { dir: 'workshop', art: 'classic', vital: 'gpu:' + l, shot: 'forge', day: '0.55' }])],
+  forgeVs:  ['Forge at full GPU · Workshop vs Overlook', ['workshop', 'overlook'].map((dir) =>
+    [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', vital: 'gpu:high', shot: 'forge', day: '0.55' }])],
+  mineDisk: ['Mine yard · storage low, medium, high', ['low', 'medium', 'high'].map((l) =>
+    ['storage ' + l, 'showcase', 760, 428, { dir: 'workshop', art: 'classic', vital: 'disk:' + l, shot: 'mine', day: '0.5' }])],
+  castleEnd:['Castle and pond · panned to the castle end', [['Showcase 1440×820', 'showcase', 1440, 820, { art: 'classic', shot: 'castle' }],
+    ['fullscreen 1920×1080', 'showcase', 1920, 1080, { art: 'classic', shot: 'castle' }], ['Showcase 1280×720', 'showcase', 1280, 720, { art: 'classic', shot: 'castle' }]]],
+  forgeEvents: ['Events at the forge · playing size', ['concert', 'carnival', 'nightMarket', 'dance', 'fireworks', 'fair'].map((ev) =>
+    [ev, 'showcase', 760, 428, { dir: 'workshop', art: 'classic', play: ev, day: ev === 'fireworks' || ev === 'nightMarket' ? '0.9' : '0.62' }])],
+  concertVs: ['Starlight Concert · Workshop vs Overlook', ['workshop', 'overlook'].map((dir) =>
+    [VERSIONS[dir].name, 'showcase', 960, 540, { dir, art: 'classic', play: 'concert', day: '0.62' }])],
   seasons:  ['Four seasons', [['spring', 'showcase', 760, 428, { season: 0 }], ['summer', 'showcase', 760, 428, { season: 1 }], ['autumn', 'showcase', 760, 428, { season: 2 }], ['winter', 'showcase', 760, 428, { season: 3 }]]],
 };
 for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n, k));
 for (const p of PALS) $('pal').append(new Option(p, p));
 for (const [k, v] of Object.entries(VERSIONS)) $('dir').append(new Option(v.name, k));
+$('dir').value = DEFAULT_DIR;
 const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 // view keys that survive a rebuild (read from the current hash, so an asset opened since load is kept too)
 const KEEPK = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery', 'model', 'asset', 'variant'];
@@ -260,13 +281,19 @@ const settings = () => ({ preset: $('preset').value, dir: $('dir').value, pal: $
   loc: $('loc').value, ui: $('ui').value, fixture: $('fixture').value, lang: $('lang').value, calm: $('calm').checked ? '1' : '0' });
 let frames = [];
 function build() {
+  const matchedOverlook = ['overlook', 'overlookClose'].includes($('preset').value);
+  if ($('preset').value === 'valley' || matchedOverlook) $('art').value = 'classic';
   const s = settings();
   const kp = keep(); location.replace('#' + new URLSearchParams(s) + (kp ? '&' + kp : ''));
   const box = $('frames'); box.textContent = ''; frames = [];
-  const avail = Math.max(320, box.clientWidth - 30);
+  // Two 14px figure borders/padding and the 14px gap, with room for rounding.
+  const avail = Math.max(320, matchedOverlook && box.clientWidth >= 912 ? (box.clientWidth - 44) / 2 : box.clientWidth - 30);
   for (const [name, edge, w, h, over] of PRESETS[s.preset][1]) {
     const o = { ...s, ...over };
     const q = new URLSearchParams({ lab: '1', embed: '1', edge, hold: o.hold || '0', dir: o.dir, art: o.art, pal: o.pal, day: o.day, season: o.season, weather: o.weather, loc: o.loc, ui: o.ui, fixture: o.fixture, calm: o.calm, qa: 'lang:' + o.lang });
+    if (o.shot) q.set('shot', o.shot);
+    if (o.vital) q.set('vital', o.vital);
+    if (o.play) q.set('play', o.play);
     const fig = document.createElement('figure'), cap = document.createElement('figcaption'), clip = document.createElement('div'), fr = document.createElement('iframe');
     const k = Math.min(1, avail / w);
     cap.innerHTML = `<span>${name}</span><span>${w}×${h}${k < 1 ? ' · shown at ' + Math.round(k * 100) + '%' : ''}</span>`;
@@ -459,6 +486,8 @@ async function openAsset(id, variant, o = {}) {
   $('insp').scrollIntoView({ block: 'nearest' });
   // a still is previewed right away; an event or a scene-only thing is put in the scene so it can be seen at once
   if (!e.still || o.show) await showInScene();
+  await Promise.all(frames.map((f) => waitReady(f)));
+  if (IN.id !== id) return;
   drawViews(true);
 }
 const delHash = (k) => { const h = new URLSearchParams(location.hash.slice(1)); h.delete(k); location.replace('#' + h); };

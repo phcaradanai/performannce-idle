@@ -5,7 +5,7 @@
 // from the game's registries wherever one exists, so new content appears by itself; coverage() checks the rest against
 // what the renderer really draws (lab-trace.js) and against every exported painter.
 import * as W from './world.js';
-import { cam, P } from './cam.js';
+import { cam, P, setCameraPose } from './cam.js';
 import { PAL, THEMES } from './util.js';
 import { t as tr } from './i18n.js';
 import * as A from './art.js';
@@ -29,7 +29,7 @@ import { CELEB_KEYS } from './celebrations.js';
 import { SPECTACLE_KEYS, SKY_CHARMS } from './spectacles.js';
 import { MOMENT_KEYS, CREATURE_KEYS } from './moments.js';
 import { TRACE, traceReset } from './lab-trace.js';
-import { hits as frameHits, invalidateStatic } from './render.js';
+import { hits as frameHits, invalidateStatic, POND } from './render.js';
 import { focusWorldTarget, sceneToScreen } from './focus.js';
 
 // ------------------------------------------------------------------ categories (the order the Lab lists them in)
@@ -42,7 +42,10 @@ const nm = (keys, fb) => { for (const k of [].concat(keys)) { const s = tr(k); i
 const lv = (n, word = 'Lv') => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: word + ' ' + (i + 1) }));
 const withKs = (ks, fn) => { const k0 = cam.ks; cam.ks = ks; try { return fn(); } finally { cam.ks = k0; } };
 // a cached sprite drawn at the preview's own scale (the cache is keyed by scale, so close-ups are painted, not blown up)
-const spr = (mk) => (g, ks, t, o) => { const s = withKs(ks, () => mk(o.variant, o)); if (s) A.blit(g, s, 0, 0, 1); };
+const spr = (mk) => (g, ks, t, o) => withKs(ks, () => {
+  const s = mk(o.variant, o);
+  if (s) A.blit(g, s, 0, 0, 1);
+});
 const S = () => W.S;
 const repaint = () => { A.clearSprites(); invalidateStatic(); };
 
@@ -95,12 +98,13 @@ function build() {
     ['mine', () => A.mineSprite(), 'lbl.mine', ['mine', 'quarry', 'cave'], 'mineSprite'],
     ['elderOak', () => A.elderOakSprite(), 'lbl.elder', ['elder oak', 'big tree', 'great oak', 'tree house', 'swing'], 'elderOakSprite']]) {
     const site = { windmill: 'mill', elderOak: 'elder' }[id] || id;
-    add('Buildings', id, { name: nm(lbl, id), aliases: al, w: 6, paint: spr(mk), uses: ['art.' + use],
+    add('Buildings', id, { name: nm(lbl, id), aliases: id === 'mine' ? [...al, 'mine yard', 'ore rail', 'cart loop', 'tipple'] : al, w: 6, paint: spr(mk),
+      uses: ['art.' + use, ...(id === 'mine' ? ['vitals.drawMineYard'] : [])],
       probe: [{ windmill: 'hit:farm:mill', granary: 'hit:farm:granary', forge: 'hit:info:forge', mine: 'hit:quarry:mine', elderOak: 'hit:info:elder' }[id]],
       hit: (h) => (h.ref === site || (id === 'mine' && h.ref === 'mine')), anchor: () => { const p = W.siteAt(site); return p ? [p.x, p.z, 2] : null; } });
   }
   add('Buildings', 'barn', { name: nm('lbl.barn', 'barn'), aliases: ['barn', 'cozy barn', 'farmyard', 'stable', 'shed', 'farm'], w: 4.5,
-    variants: lv(3), def: '1', paint: (g, ks, t, o) => Pa.drawBarn(g, 0, 0, ks, +o.variant, { top: o.top }), uses: ['pasture.drawBarn'],
+    variants: lv(3), def: '1', paint: (g, ks, t, o) => Pa.drawBarn(g, 0, 0, ks, +o.variant, { top: o.top, night: 1 - W.daylight() }), uses: ['pasture.drawBarn'],
     focusId: 'pasture', probe: ['hit:barn:barn', 'item:barn'], hit: (h) => h.kind === 'barn', anchor: () => { const p = W.siteAt('barn'); return [p.x, p.z, 1.4]; },
     need: (v) => ({ setup: () => { S().farm.barn = +v; } }) });
   for (const p of W.PROJECTS) {
@@ -154,11 +158,12 @@ function build() {
   add('Props', 'statue', { name: 'Statue', aliases: ['statue', 'statue walk', 'plinth', 'monument'], w: 3, variants: Object.keys(Gu.KEEPS).map((g) => ({ id: g, name: nm('g.' + g, g) })), def: Object.keys(Gu.KEEPS)[0],
     paint: (g, ks, t, o) => { const sp = Gu.statueSprite(o.variant); const k2 = Math.min((1.9 * ks) / sp.c.height, (2.1 * ks) / sp.c.width); g.fillStyle = PAL.stone2; g.fillRect(-0.62 * ks, -0.55 * ks, 1.24 * ks, 0.55 * ks); g.fillStyle = PAL.stone; g.fillRect(-0.7 * ks, -0.68 * ks, 1.4 * ks, 0.16 * ks); g.drawImage(sp.c, -sp.c.width * k2 / 2, -0.66 * ks - sp.c.height * k2, sp.c.width * k2, sp.c.height * k2); },
     uses: ['guests.statueSprite'], probe: ['hit:statue'], hit: (h, v) => h.kind === 'statue' && h.ref === v,
+    anchor: (v) => { const [x, z] = Gu.statueSpot(S().statues.indexOf(v)); return [x, z, 1.2]; },
     need: (v) => ({ setup: () => { const st = S().statues; if (!st.includes(v)) st[0] = v; } }) });
   for (const id of Rf.PROP_LIST()) {
     const [loc, k] = id.split(':');
     add('Provinces', 'pprop:' + k, { name: nm('prop.' + k, k), aliases: [k, loc + ' prop', ...({ igloo: ['snow house'], lighthouse: ['beacon'], ship: ['boat'], dock: ['pier', 'jetty'], head: ['stone head', 'statue'], totem: ['totem pole'] }[k] || [])],
-      tags: loc, focusId: 'prov:' + k, paint: (g, ks, t) => Rf.drawPropAt(g, k, 0, 0, ks, t, 0), anchor: () => { const p = Rf.propSpot(loc, k); return p && [p.x, p.z, 1.4 * p.big]; }, uses: ['rifts.drawPropAt', 'rifts.drawProvince', 'rifts.drawProvinceLive'], probe: ['sprite:province:' + loc, 'item:prov:' + k],
+      tags: loc, focusId: 'prov:' + k, paint: (g, ks, t) => Rf.drawPropAt(g, k, 0, 0, ks, t, 1 - W.daylight()), anchor: () => { const p = Rf.propSpot(loc, k); return p && [p.x, p.z, 1.4 * p.big]; }, uses: ['rifts.drawPropAt', 'rifts.drawProvince', 'rifts.drawProvinceLive'], probe: ['sprite:province:' + loc, 'item:prov:' + k, ...(k === 'igloo' ? ['hit:province'] : [])],
       need: () => ({ loc }) });
   }
 
@@ -189,15 +194,24 @@ function build() {
     add('Characters', 'npc:' + id, { name: label(id), aliases: [id, 'expedition character', 'npc'], tags: 'expedition', w: 3, paint: (g, ks, t) => Ae.drawNpc(g, id, 0, 0, ks, t, false, {}), uses: ['adv-art.drawNpc'] });
   }
   add('Characters', 'biscuit', { name: nm('lbl.cat', 'biscuit'), aliases: ['cat', 'biscuit', 'village cat', 'kitty'], w: 2, paint: (g, ks, t) => Mo.drawBiscuit(g, t, [0, 0], ks * Mo.BISCUIT_S, { face: 1, state: 'sit', x: 0, z: 0 }),
-    uses: ['moments.drawBiscuit'], probe: ['hit:info:cat'], hit: (h) => h.ref === 'cat' });
+    uses: ['moments.drawBiscuit'], probe: ['hit:info:cat'], hit: (h) => h.ref === 'cat',
+    anchor: () => [Mo.biscuit.x, Mo.biscuit.z, 0.3] });
 
   // ---------------- Creatures
   for (const sp of Pa.ANIMAL_SPECIES) {
+    const animal = () => S().farm?.animals.find((a) => a.kind === sp.id);
     add('Creatures', 'animal:' + sp.id, { name: nm('ani.' + sp.id, sp.id), aliases: [sp.id, 'farm animal', 'animal', 'pasture'], tags: 'farm', w: 2,
       variants: [0, 1, 2].map((c) => ({ id: String(c), name: 'Coat ' + (c + 1) })), def: '0',
       paint: (g, ks, t, o) => Pa.drawAnimal(g, { id: 1, kind: sp.id, coat: +o.variant, acc: 'none', state: 'graze', phase: 0, face: 1 }, ks * sp.size * Pa.ANIMAL_U, t, { top: o.top }),
       uses: ['pasture.drawAnimal'], probe: ['hit:animal', 'item:a'], hit: (h) => h.kind === 'animal' && h.ref?.kind === sp.id,
-      need: () => ({ setup: () => { const f = S().farm; if (!f.animals.some((a) => a.kind === sp.id)) f.animals.push({ id: 90 + f.animals.length, kind: sp.id, nameIdx: 0, coat: 0, acc: 'none', x: 16, z: -4.2, tx: 16, tz: -4.2, state: 'graze', wait: 3, face: 1, phase: 0, happy: 0 }); if (!(f.barn > 0)) f.barn = 1; } }) });
+      anchor: () => { const a = animal(); return a && [a.x, a.z, 0.6]; },
+      focusId: () => 'a' + animal()?.id,
+      need: (v) => ({ setup: () => {
+        const f = S().farm;
+        if (!animal()) f.animals.push({ id: 90 + f.animals.length, kind: sp.id, nameIdx: 0, coat: 0, acc: 'none', x: 16, z: -4.2, tx: 16, tz: -4.2, state: 'graze', wait: 3, face: 1, phase: 0, happy: 0 });
+        animal().coat = +v;
+        if (!(f.barn > 0)) f.barn = 1;
+      } }) });
   }
   for (const k of Object.keys(Lv.COMPANIONS)) {
     const c = Lv.COMPANIONS[k];
@@ -238,8 +252,8 @@ function build() {
   for (const k of MOMENT_KEYS) {
     const sky = { aurora: 'tundra', sandstorm: 'dune', pirateFleet: 'coast', starryNight: 'night' }[k];
     add(sky ? 'Sky' : 'Events', 'moment:' + k, { name: label(k), aliases: [k, 'sighting', 'sky event', 'rare'], tags: sky ? sky + ' · rare' : 'sighting', run: ['moments', k], scene: true,
-      uses: ['sky-events.drawSkyEventNight', 'sky-events.drawSkyEventAir', 'sky-events.drawSkyEventHorizon', 'sky-events.drawSkyEventTopSea', 'sky-events.drawSkyEventWeather', 'aurora.drawAurora', 'moments.drawSkyLife'],
-      need: () => ({ loc: sky && sky !== 'night' ? sky : undefined, day: sky === 'night' || k === 'aurora' ? '0.95' : undefined }) });
+      uses: k === 'star' ? ['moments.drawNightLife'] : ['sky-events.drawSkyEventNight', 'sky-events.drawSkyEventAir', 'sky-events.drawSkyEventHorizon', 'sky-events.drawSkyEventTopSea', 'sky-events.drawSkyEventWeather', 'aurora.drawAurora', 'moments.drawSkyLife'],
+      need: () => ({ loc: sky && sky !== 'night' ? sky : undefined, day: sky === 'night' || k === 'aurora' || k === 'star' ? '0.95' : undefined, weather: k === 'star' ? 'clear' : undefined }) });
   }
   for (const k of ['moths', 'kites', 'seeds', 'glassMoth']) add('Events', 'wonder:' + k, { name: label(k), aliases: [k, 'small wonder', 'wonder'], run: ['wonders', k], scene: true, uses: ['wonders.drawWonders', 'wonders.drawWonderLabels'] });
   for (const k of ['peek', 'washer', 'plane', 'knock', 'morning', 'night', 'photo']) add('Events', 'glass:' + k, { name: 'On the glass: ' + label(k), aliases: [k, 'moment on the glass', 'glass'], run: ['glass', k], scene: true });
@@ -249,7 +263,7 @@ function build() {
   }
 
   // ---------------- Sky, weather, terrain, effects (seen in the scene; each opens on the frame where it shows)
-  add('Sky', 'clouds', { name: 'Clouds', aliases: ['cloud', 'clouds', 'sky'], scene: true, uses: ['sky.drawSkyClouds', 'sky.drawPaneClouds', 'sky.drawCloudShadows', 'art.drawPuff'], need: () => ({ weather: 'clouds' }) });
+  add('Sky', 'clouds', { name: 'Clouds', aliases: ['cloud', 'clouds', 'sky'], scene: true, run: ['weather', 'clouds'], uses: ['sky.drawSkyClouds', 'sky.drawPaneClouds', 'sky.drawCloudShadows', 'art.drawPuff'], need: () => ({ weather: 'clouds' }) });
   add('Sky', 'sunMoon', { name: 'Sun, moon and stars', aliases: ['sun', 'moon', 'stars', 'night sky'], scene: true, variants: [{ id: '0.5', name: 'Noon' }, { id: '0.8', name: 'Dusk' }, { id: '0.95', name: 'Night' }], def: '0.95', need: (v) => ({ day: v }) });
   add('Sky', 'shafts', { name: 'Light shafts and motes', aliases: ['sunbeams', 'god rays', 'dust motes'], scene: true, uses: ['atmos.drawShafts', 'atmos.drawMotes'], need: () => ({ day: '0.3' }) });
   add('Sky', 'skyLife', { name: 'Birds and sky life', aliases: ['birds', 'flock', 'butterflies'], scene: true, uses: ['moments.drawSkyLife', 'moments.drawAirLife', 'moments.drawNightLife', 'moments.drawGroundShadows'] });
@@ -258,7 +272,8 @@ function build() {
   add('Weather', 'snow', { name: 'Snow and snow banks', aliases: ['snow', 'winter', 'snowfall', 'snow banks'], run: ['weather', 'snowBanks'], scene: true, need: () => ({ season: '3' }), uses: ['weathering.drawGroundWeather', 'moments.drawWeatherLife'] });
   add('Weather', 'lightning', { name: 'Lightning', aliases: ['bolt', 'thunderbolt', 'lightning'], run: ['weather', 'bolt'], scene: true, need: () => ({ weather: 'storm' }) });
   for (const s of [0, 1, 2, 3]) add('Terrain', 'season:' + s, { name: ['Spring', 'Summer', 'Autumn', 'Winter'][s] + ' landscape', aliases: [['spring', 'summer', 'autumn', 'winter'][s], 'season', 'ground', 'grass', 'hills'], scene: true, need: () => ({ season: String(s) }) });
-  add('Terrain', 'pond', { name: nm('lbl.pond', 'pond'), aliases: ['duck pond', 'pond', 'water', 'ducks'], scene: true, probe: ['hit:spot:pond'], hit: (h) => h.ref === 'pond' });
+  add('Terrain', 'pond', { name: nm('lbl.pond', 'pond'), aliases: ['duck pond', 'pond', 'water', 'ducks'], scene: true, probe: ['hit:spot:pond'], hit: (h) => h.ref === 'pond',
+    focusId: 'pond', anchor: () => [POND.x, POND.z, 0.3] });
   add('Terrain', 'road', { name: 'Road and trail', aliases: ['road', 'path', 'trail', 'cobbles'], scene: true });
   add('Terrain', 'overlook', { name: 'Near bank and overlook', aliases: ['foreground', 'signpost', 'wheelbarrow', 'ferns', 'lantern post', 'overlook'], scene: true });
   add('Terrain', 'fences', { name: 'Fences', aliases: ['fence', 'hedge', 'wall', 'picket'], scene: true });
@@ -384,7 +399,12 @@ export function preview(id, canvas, o = {}) {
 let SCR = null;
 const scratch = (w, h) => { if (!SCR) SCR = document.createElement('canvas'); if (SCR.width < w || SCR.height < h) { SCR.width = Math.max(SCR.width, w); SCR.height = Math.max(SCR.height, h); } return SCR; };
 const themeKey = () => PAL.grass + PAL.roofRed;
-function withView(top, fn) { const v0 = cam.view; cam.view = top ? 'top' : 'side'; try { return fn(); } finally { cam.view = v0; } }
+function withView(top, fn) {
+  const { view, showcase } = cam;
+  cam.view = top ? 'top' : 'side';
+  cam.showcase = false;
+  try { return fn(); } finally { cam.view = view; cam.showcase = showcase; }
+}
 
 // ------------------------------------------------------------------ reveal it in the playable scene
 // Apply what the entry needs to be on screen (province, season, hour, weather, a built level) in this sandbox frame.
@@ -425,13 +445,34 @@ export function focus(id, variant, zoom = 2.2) {
   const a = e.anchor?.(variant ?? e.def) || (e.at && entry(e.at)?.anchor?.());
   if (!a) return false;
   // the game's own focus id where the thing has one: whatever stands in front of it then fades, as it does for players
-  focusWorldTarget({ id: e.focusId || 'lab:' + id, anchor: () => e.anchor?.(variant ?? e.def) || a, label: e.name, zoom });
+  const focusId = typeof e.focusId === 'function' ? e.focusId() : e.focusId;
+  focusWorldTarget({ id: focusId || 'lab:' + id, anchor: () => e.anchor?.(variant ?? e.def) || a, label: e.name, zoom });
   return true;
 }
 export const unfocus = () => focusWorldTarget(null);
 
+export function revealInFrame(id, variant) {
+  const e = entry(id);
+  const a = e?.anchor?.(variant ?? e.def) || (e?.at && entry(e.at)?.anchor?.());
+  if (!a) return;
+  const [x, z, y = 0] = a;
+  const [sx, sy] = P(x, z, y * 0.55);
+  const padding = Math.min(32, cam.W * 0.1, cam.H * 0.12);
+  if (sx > padding && sx < cam.W - padding && sy > padding && sy < cam.H - padding) return;
+  setCameraPose({ x, z, y: cam.view === 'top' ? 0 : Math.min(2, y * 0.55), zoom: cam.zoom });
+  cam.overview = false;
+}
+
 // ------------------------------------------------------------------ coverage: can every drawn thing be found, opened and rendered?
 // Painter exports that are not assets of their own (helpers, overlays, whole-layer passes) and why.
+// Scene layers drawn on every frame, with no condition or trigger that adds or removes them, so no before/after exists to
+// prove them by: they are checked by eye in the showcase and listed (not counted as verified) in the coverage report.
+export const ALWAYS_ON = {
+  road: 'the road and trail are part of the ground layer, drawn on every frame',
+  overlook: 'the near bank (signpost, lantern post, wheelbarrow, ferns) is drawn on every frame',
+  fences: 'fences are part of the ground layer, drawn on every frame (their styles are verified as Atelier entries)',
+  skyLife: 'birds and butterflies drift through every daytime frame',
+};
 export const NOT_ASSETS = {
   'art.clearSprite': 'cache helper', 'art.clampSprite': 'math helper', 'art.drawPuff': 'cloud and smoke helper (Clouds)',
   'easter-eggs.drawStagedLabels': 'labels over staged eggs', 'easter-eggs.drawStagedRoad': 'event road under staged eggs (Events · eggs)',
@@ -443,11 +484,13 @@ export const NOT_ASSETS = {
 // renderer trace names (scene items and click kinds) that are parts of an entry rather than assets, and why
 export const TRACE_PARTS = { 'item:object': 'anonymous depth-sorted helpers', 'item:plaza': 'the well (Props · well)', 'item:lamp': 'street lamps (Props · lamp)', 'item:prop': 'village props (Props)',
   'item:mill': 'windmill', 'item:granary': 'granary', 'item:forge': 'forge', 'item:mine': 'mine', 'item:elder': 'Elder Oak', 'item:statue': 'statue walk (Props · statue)', 'item:project': 'grand projects (Buildings)',
+  'item:bush': 'bush (Vegetation)', 'item:flowers': 'flowers (Vegetation)', 'item:rock': 'rocks (Vegetation)',
+  'item:cart': 'mine carts (Mine and Machine readings)', 'hit:cart': 'mine cart focus (Mine and Machine readings)', 'item:wall': 'outer wall (Kingdom gate)',
   'hit:lumber:lumber': 'log pile (Props · logs)', 'hit:quarry:stones': 'stone pile (Props · stones)', 'hit:farm:hay': 'hayrick (Props · hay)', 'hit:info:well': 'well (Props · well)',
   'hit:keep': 'castle keepsake (Props)', 'item:fence': 'fences (Terrain · fences)', 'item:pond': 'pond (Terrain · pond)', 'item:event': 'staged event props (Events)',
   'item:guest': 'visitors (Characters)', 'item:a': 'animals (Creatures)', 'item:v': 'villagers (Characters)', 'hit:villager': 'villagers', 'hit:guard': 'gate guards (Characters · villager)', 'hit:animal': 'animals',
   'item:fixed': 'arranged decor (Props)', 'hit:spot:pond': 'pond', 'item:keep': 'castle keep' };
-const norm = (tok) => tok.replace(/^(item|hit):([a-zA-Z]+?)\d+$/, '$1:$2').replace(/^(item:project:[a-zA-Z]+):.*$/, '$1').replace(/^(item:statue):\d+$/, '$1').replace(/^(hit:statue):.*$/, '$1');
+const norm = (tok) => tok.replace(/^(item|hit):([a-zA-Z]+?)\d+$/, '$1:$2').replace(/^(item:project:[a-zA-Z]+):.*$/, '$1').replace(/^(item:(?:statue|cart|wall)):.*$/, '$1').replace(/^(hit:statue):.*$/, '$1');
 function claimed() {
   const set = new Set();
   for (const e of entries()) for (const p of e.probe || []) set.add(p);
@@ -477,12 +520,15 @@ function spriteFamily(k) {
   if (/^(bell|spire|castle|gate|granary|mill|mine|forge|elderoak|riftframe|archer|mage|house|lhouse|rhouse|thouse|plot|isle|trunk|canopy|bush|rock|flowers|site|scaffold|whale|cloud|statue)$/.test(a)) return a;
   return a;
 }
-const SPRITE_CLAIM = { bell: 'bell', spire: 'spire', castle: 'castle', gate: 'gate', gateTop: 'gate', granary: 'granary', mill: 'windmill', mine: 'mine', forge: 'forge', elderoak: 'elderOak', riftframe: 'rift',
+const SPRITE_CLAIM = { barn: 'barn', bell: 'bell', spire: 'spire', castle: 'castle', gate: 'gate', gateTop: 'gate', granary: 'granary', mill: 'windmill', mine: 'mine', forge: 'forge', elderoak: 'elderOak', riftframe: 'rift',
   archer: 'archerTower', mage: 'mageTower', house: 'cottage', lhouse: 'tallHouse', rhouse: 'roundHouse', thouse: 'thatchHouse', plot: 'plot', isle: 'skyIsle', trunk: 'tree', canopy: 'tree',
   bush: 'bush', rock: 'rock', flowers: 'flowers', site: 'construction', scaffold: 'construction', proj: 'project', whale: 'cameo:fireflyWhale', cloud: 'clouds', puff: 'clouds', glow: 'glow' };
 
 export async function coverage(look, o = {}) {
   const t0 = performance.now(), list = entries(), report = { view: cam.view, entries: list.length, variants: 0, problems: [], allowlisted: [], byCat: {} };
+  // how each entry was proven to render: still (its painter), scene (drawn in the live frame), event (the frame changed
+  // when it was triggered), condition (the frame changed when its province, season, hour or weather was applied)
+  const ver = new Map(), stillBad = new Set();
   const bad = (id, why) => report.problems.push(id + ': ' + why);
   // 1. found: the entry's own name, and each alias, find it through the Lab's search
   for (const e of list) {
@@ -499,9 +545,10 @@ export async function coverage(look, o = {}) {
       BOX.clear();
       let r;
       try { r = preview(e.id, cv, { variant: v, ks: 30, fit: true }); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
-      if (!r.ok) bad(e.id + (v != null ? '#' + v : ''), 'preview failed: ' + (r.error || 'no painter'));
-      else if (r.opaque < 40) bad(e.id + (v != null ? '#' + v : ''), 'preview draws almost nothing (' + r.opaque + ' px)');
+      if (!r.ok) { stillBad.add(e.id); bad(e.id + (v != null ? '#' + v : ''), 'preview failed: ' + (r.error || 'no painter')); }
+      else if (r.opaque < 40) { stillBad.add(e.id); bad(e.id + (v != null ? '#' + v : ''), 'preview draws almost nothing (' + r.opaque + ' px)'); }
     }
+    if (!stillBad.has(e.id)) ver.set(e.id, 'still');
   }
   // 3. triggers: every event entry maps to a real catalog item (LAB.run validates it)
   if (o.run) for (const e of list) if (e.run) { const r = o.run(...e.run); if (!r.ok) bad(e.id, 'trigger failed: ' + r.error); o.reset?.(); }
@@ -517,18 +564,20 @@ export async function coverage(look, o = {}) {
         if (!e.anchor(e.def)) { report.otherView = (report.otherView || 0) + 1; continue; }
         const b = screenBox(e.id);
         if (!b || b[2] < 0 || b[0] > cam.W || b[3] < 0 || b[1] > cam.H) (report.offScreen ||= []).push(e.id);   // a narrow dock may crop it: the CLI fails it only when no dock shows it
-        else report.inScene = (report.inScene || 0) + 1;
+        else { report.inScene = (report.inScene || 0) + 1; if (!ver.has(e.id)) ver.set(e.id, 'scene'); }
         continue;
       }
+      let all = true;
       for (const v of (e.variants || [{ id: e.def }]).map((x) => x.id)) {
         const r = o.show(e.id, { variant: v, trigger: false });
         if (!r.ok) { bad(e.id + '#' + v, 'reveal failed: ' + (r.error || '')); continue; }
         // the renderer may skip frames when idle: wait up to ~20 frames for the thing to be drawn
         let h = false;
         for (let i = 0; i < 20 && !h; i++) { await frames(1); h = frameHits.some((x) => { try { return e.hit(x, v); } catch { return false; } }); }
-        if (!h) bad(e.id + (v != null ? '#' + v : ''), 'revealed, but the renderer drew no ' + e.name + ' on screen');
+        if (!h) { all = false; bad(e.id + (v != null ? '#' + v : ''), 'revealed, but the renderer drew no ' + e.name + ' on screen'); }
         else report.inScene = (report.inScene || 0) + 1;
       }
+      if (all && !ver.has(e.id)) ver.set(e.id, 'scene');
     }
     o.reset?.(); o.restore?.();
   }
@@ -549,6 +598,8 @@ export async function coverage(look, o = {}) {
     }
     look({ loc: state0.loc, season: state0.season, day: state0.day }); repaint();
     report.traced = seen.size;
+    // an entry whose own probe was traced was drawn in the scene
+    for (const e of list) if (!ver.has(e.id) && (e.probe || []).some((p) => seen.has(p) || [...seen.keys()].some((k) => k.startsWith(p + ':')))) ver.set(e.id, 'scene');
     if (!seen.size) bad('scene trace', 'the renderer drew nothing while traced (the frame did not render)');
     for (const [tok, where] of seen) {
       // a probe also claims its sub-ids (hit:vital claims hit:vital:cpu)
@@ -562,7 +613,27 @@ export async function coverage(look, o = {}) {
       bad(tok, 'drawn in the scene (' + where + ') but no Lab entry claims it');
     }
   }
+  // 6. rendered: whatever is not proven yet is triggered (or its conditions applied) in the live frame, which must change
+  report.alwaysOn = []; report.unchecked = []; report.renderFailed = [];
+  for (const e of list) {
+    if (ver.has(e.id) || stillBad.has(e.id)) continue;
+    if (ALWAYS_ON[e.id]) { report.alwaysOn.push(e.id + ' — ' + ALWAYS_ON[e.id]); continue; }
+    const n = e.need?.(e.def) || {}, cond = n.loc || n.season != null || n.day != null || n.weather;
+    const mode = e.run || e.runModel ? 'event' : cond ? 'condition' : null;
+    if (!mode) { bad(e.id, 'nothing proves it renders: no painter, no place in the scene, no trigger and no condition'); continue; }
+    if (!o.rendered) { if (!o.skipRender) report.unchecked.push(e.id); continue; }
+    if (o.renderOnly && !o.renderOnly.includes(e.id)) continue;   // a second dock re-checks only what the first could not show
+    globalThis.__labProgress = { step: 'render', id: e.id, done: ver.size, of: list.length, problems: report.problems.length };
+    globalThis.__labReport = report;
+    const r = await o.rendered(e.id, mode);
+    if (r.ok) ver.set(e.id, mode);
+    else { report.renderFailed.push(e.id); bad(e.id, (mode === 'event' ? 'triggered' : 'its conditions applied') + ', but nothing changed on screen' + (r.error ? ' (' + r.error + ')' : '')); }
+  }
+  o.restore?.();
+  report.verified = {};
+  for (const k of ver.values()) report.verified[k] = (report.verified[k] || 0) + 1;
+  report.verifiedTotal = ver.size;
   report.ms = Math.round(performance.now() - t0);
-  report.ok = report.problems.length === 0;
+  report.ok = report.problems.length === 0 && !report.unchecked.length;
   return report;
 }

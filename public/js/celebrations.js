@@ -7,7 +7,7 @@ import { PAL, alpha, mixHex, clamp, lerp, rand, pick, TAU } from './util.js';
 import { t as tr, tl } from './i18n.js';
 import './celebrations-text.js';
 import { IW } from './artdir.js';
-import { collectConcertIW, concertState, concertFocusTarget } from './iw-concert.js';
+import { collectConcertIW, concertState, concertFocusTarget, stageX } from './iw-concert.js';
 
 let W = null; // bound { S, live, canAfford, pay, earn, toast, note, refreshBonus, sfx, roadZ, burst, B }
 export function bindCelebWorld(ctx) { W = ctx; }
@@ -46,7 +46,7 @@ export function celebEffect() {
 
 export function celebFocusX() {
   const act = activeCelebration();
-  return act ? (defOf(act.id)?.focusX ?? 24) : 24;
+  return act ? (act.id === 'concert' && IW ? stageX() : defOf(act.id)?.focusX ?? 24) : 24;
 }
 
 export function distinctCelebCount() {
@@ -127,9 +127,9 @@ export function interactCelebration(ref, sx, sy) {
   }
   if (act.id === 'concert') {
     for (let i = 0; i < 6; i++) {
-      airNotes.push({ x: 24 + rand(-2.5, 2.5), z: -1.6, y: 1.8 + rand(0, 0.8), vy: rand(1.1, 1.8), t: 0, life: 2.6, col: pick(FW_COLS) });
+      airNotes.push({ x: (IW ? stageX() : 24) + rand(-2.5, 2.5), z: -1.6, y: 1.8 + rand(0, 0.8), vy: rand(1.1, 1.8), t: 0, life: 2.6, col: pick(FW_COLS) });
     }
-    W.earn('gold', 16, 24.5, -1.9, 2.2);
+    W.earn('gold', 16, IW ? stageX() : 24.5, -1.9, 2.2);
     W.toast(tr('celeb.encore', { n: 16 }), 'moment');
     W.sfx('coin');
     return true;
@@ -208,7 +208,7 @@ export function updateCelebrations(dt) {
     noteCd -= dt;
     if (noteCd <= 0) {
       noteCd = rand(0.45, 0.95);
-      const bx = act.id === 'concert' ? 24.5 : act.id === 'dance' ? 20.5 : 26;
+      const bx = act.id === 'concert' ? (IW ? stageX() : 24.5) : act.id === 'dance' ? 20.5 : 26;
       airNotes.push({ x: bx + rand(-2.2, 2.2), z: -1.4, y: 1.5, vy: rand(0.9, 1.4), t: 0, life: 2.5, col: pick(FW_COLS) });
     }
   }

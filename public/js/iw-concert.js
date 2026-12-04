@@ -9,11 +9,19 @@ import * as A from './art.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, TAU, H as hx } from './util.js';
 import { inkCol } from './inkwell.js';
 import { t as tr } from './i18n.js';
-import { RIG } from './artdir.js';
+import { RIG, VALLEY, OVERLOOK, WORKSHOP } from './artdir.js';
+import { contourWidth } from './contours.js';
 import { drawRig } from './rig.js';
 import { MODELS } from './models/index.js';
 
 export const STAGE_X = 24.5;
+// Where the wagon stops in the side view. Workshop Ink stages it on the green in front of the east wheat field, just
+// beside the forge: earlier it stood straight in front of the forge and hid it (only the chimney showed, rising out of
+// the wagon roof). Now the forge's lit hearth and doorway stay in view at the stage's left. The vertical dock keeps
+// the old spot beside the road.
+const SIDE_STAGE = WORKSHOP ? { x: 31.2, z: -6.6 } : { x: STAGE_X, z: -5.7 };
+// Workshop Ink parks the stage clear of the forge in both views (the old spot put the wagon over the forge's chimney)
+export const stageX = () => (cam.view === 'top' && !WORKSHOP ? STAGE_X : SIDE_STAGE.x);
 const SC = 1.4;   // the touring troupe is drawn larger than life: the wagon reads as a landmark, Lumen stands over the folk
 const DUR = 220;
 const ROLL = 6.5, UNFOLD = 2.5, CURTAIN = 1.6, STEP = 1.6;
@@ -32,13 +40,13 @@ export function concertState(act, S, roadZ, safeZ) {
   const top = cam.view === 'top';
   // side view: on the open front green before the forge (negative z is toward the viewer), clear of every roof;
   // the vertical dock: beside the road
-  const cz = top ? safeZ(STAGE_X, roadZ(STAGE_X) - 2.4) : -5.7;
-  let x = STAGE_X, z = cz;
+  const X = stageX(), cz = top ? safeZ(X, roadZ(X) - 2.4) : SIDE_STAGE.z;
+  let x = X, z = cz;
   const u = easeOut(e / ROLL);
   if (top) z = lerp(cz - 5.5, cz, u);   // the vertical dock: it rolls in across the strip
-  else x = lerp(STAGE_X - 11, STAGE_X, u);   // across the front green from the west, along its own lane
+  else x = lerp(X - 11, X, u);   // across the front green from the west, along its own lane
   const st = { e, left, x, z, cz, moving: e < ROLL, roll: 0, q: ease((e - T_UNFOLD) / UNFOLD), c: ease((e - T_CURTAIN) / CURTAIN) };
-  st.roll = top ? (z - (cz - 5.5)) : (x - (STAGE_X - 11));
+  st.roll = top ? (z - (cz - 5.5)) : (x - (X - 11));
   st.reveal = clamp((e - T_CURTAIN) / (CURTAIN + STEP));
   st.step = ease((e - T_STEP) / STEP);
   st.singing = e >= T_SING && left > 7;
@@ -58,9 +66,12 @@ export function concertState(act, S, roadZ, safeZ) {
 // little as the curtain opens, and stay there through the song
 export function concertFocusTarget(getState) {
   return {
-    anchor: () => { const s = getState(); return s ? [s.x, s.z, 2.9] : [STAGE_X, 0, 2.9]; },
+    anchor: () => { const s = getState(); return s ? [s.x, s.z, 2.9] : [stageX(), 0, 2.9]; },
     frameX: () => 0.382,
-    zoom: () => { const s = getState(); return !s || s.e < T_CURTAIN ? 1.55 : 1.55 + 0.3 * ease((s.e - T_CURTAIN) / 2.5); },
+    zoom: () => {
+      const s = getState(), base = cam.showcase ? 1.72 : 1.55;
+      return base + (s ? (cam.showcase ? 0.54 : 0.3) * ease((s.e - T_CURTAIN) / 2.5) : 0);
+    },
     half: [5.6, 1.6], rise: 6.6,
   };
 }
@@ -71,7 +82,7 @@ export function collectConcertIW(api, t, night, act, h) {
   const st = concertState(act, h.W.S, h.W.roadZ, h.safeZ);
   if (st.e >= T_STEP && st.e < T_STEP + 6 && !ARRIVED.has(act.start)) { ARRIVED.add(act.start); h.W.toast?.(tr('celeb.concert.arrive'), 'moment'); }
   const top = cam.view === 'top';
-  const p0 = Pc(top ? st.x : STAGE_X - 11, top ? st.cz - 5.5 : st.cz, 0), p1 = Pc(STAGE_X, st.cz, 0);
+  const X = stageX(), p0 = Pc(top ? st.x : X - 11, top ? st.cz - 5.5 : st.cz, 0), p1 = Pc(X, st.cz, 0);
   const dir = p1[0] >= p0[0] ? 1 : -1;
   if (onScreenX(st.x, 7)) add(st.x, st.z, (ctx) => {
     const p = Pc(st.x, st.z, 0), s = cam.ks * sceneryScale(st.x, st.z) * SC;
@@ -82,7 +93,7 @@ export function collectConcertIW(api, t, night, act, h) {
   // the audience: walks in during the arrival, then watches, sways, and cheers the high notes
   CROWD.forEach((c, i) => {
     const dx = top ? c.dz * 0.6 : c.dx * dir, dz = top ? c.dx * 0.35 : c.dz;
-    const hx2 = STAGE_X + (top ? c.dz * 0.9 : dx), hz = h.safeZ(STAGE_X, st.cz + (top ? dx : dz));
+    const hx2 = X + (top ? c.dz * 0.9 : dx), hz = h.safeZ(X, st.cz + (top ? dx : dz));
     const arrive = clamp((st.e - c.at) / 4.5);
     const fromX = hx2 + (top ? 0 : c.from * dir), fromZ = hz + (top ? c.from * 0.5 : 0);
     const x = lerp(fromX, hx2, easeOut(arrive)), z = lerp(fromZ, hz, easeOut(arrive));
@@ -125,7 +136,10 @@ const BAND = [
 
 // ------------------------------------------------------------------ the wagon, its stage and the show (units of s, feet at origin)
 function drawShow(ctx, px, py, s, dir, st, t, night, light) {
-  const ink = inkCol(), iw = Math.max(1, s * 0.07), iw2 = Math.max(0.8, s * 0.045);
+  const valley = VALLEY && !OLD;
+  const ink = inkCol();
+  const iw = OVERLOOK ? contourWidth(1 / s) * s : Math.max(1, s * (valley ? 0.049 : 0.07));
+  const iw2 = OVERLOOK ? iw * 0.68 : Math.max(0.8, s * (valley ? 0.039 : 0.045));
   const body = mixHex(PAL.lavender, PAL.roofBlue, 0.25), bodyD = shade(body, 0.3), trim = PAL.gold, wood = PAL.wood2;
   const inkFill = (col, w = iw) => { ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = w; ctx.stroke(); };
   ctx.save(); ctx.translate(px, py);
@@ -142,6 +156,14 @@ function drawShow(ctx, px, py, s, dir, st, t, night, light) {
   // chassis and body
   ctx.beginPath(); ctx.roundRect(-2.15 * s, -0.98 * s, 4.1 * s, 0.2 * s, 0.05 * s); inkFill(PAL.woodDark);
   ctx.beginPath(); ctx.rect(-2.0 * s, -3.28 * s, 3.85 * s, 2.33 * s); inkFill(body);
+  if (valley) {
+    // The rear panel stays in shadow so the open stage has visible depth.
+    const end = ctx.createLinearGradient(1.85 * s, -3.33 * s, 2.45 * s, -1.18 * s);
+    end.addColorStop(0, body); end.addColorStop(1, bodyD);
+    ctx.beginPath(); ctx.moveTo(1.85 * s, -3.25 * s); ctx.lineTo(2.35 * s, -3.51 * s);
+    ctx.lineTo(2.35 * s, -1.27 * s); ctx.lineTo(1.85 * s, -0.98 * s); ctx.closePath();
+    inkFill(end, iw2);
+  }
   // the barrel roof and a stove pipe with a curl of smoke
   ctx.beginPath(); ctx.moveTo(-2.2 * s, -3.25 * s); ctx.quadraticCurveTo(-0.1 * s, -3.98 * s, 2.05 * s, -3.25 * s); ctx.closePath(); inkFill(mixHex(PAL.roofRed, PAL.coral, 0.3));
   ctx.beginPath(); ctx.rect(1.0 * s, -3.98 * s, 0.18 * s, 0.45 * s); inkFill(PAL.stoneDark, iw2);
@@ -150,19 +172,28 @@ function drawShow(ctx, px, py, s, dir, st, t, night, light) {
   const q = st.q, hinge = -0.95 * s, wallTop = -3.15 * s, x0 = -1.88 * s, x1 = 1.72 * s;
   if (q > 0) {
     ctx.beginPath(); ctx.rect(x0, wallTop, x1 - x0, hinge - wallTop);
-    ctx.fillStyle = hx('#2d2b5a'); ctx.fill();
+    const backdrop = hx('#2d2b5a');
+    const pool = valley ? ctx.createRadialGradient(-0.15 * s, -2.15 * s, 0, -0.15 * s, -2.15 * s, 1.75 * s) : null;
+    if (pool) { pool.addColorStop(0, hx('#62527c')); pool.addColorStop(1, backdrop); }
+    ctx.fillStyle = pool || backdrop; ctx.fill();
     ctx.save(); ctx.clip();
     ctx.fillStyle = hx('#f6e7b0'); ctx.beginPath(); ctx.arc(1.05 * s, -2.6 * s, 0.32 * s, 0, TAU); ctx.fill();
     ctx.fillStyle = hx('#2d2b5a'); ctx.beginPath(); ctx.arc(1.18 * s, -2.67 * s, 0.28 * s, 0, TAU); ctx.fill();
-    for (let i = 0; i < 9; i++) { const sx = (-1.6 + ((i * 0.83) % 3.1)) * s, sy = (-2.95 + ((i * 0.37) % 1.5)) * s, tw = 0.5 + 0.5 * Math.sin(t * 2.3 + i * 1.7); ctx.fillStyle = alpha(PAL.gold, 0.5 + tw * 0.5); sparkle(ctx, sx, sy, (0.05 + tw * 0.05) * s); }
+    for (let i = 0; i < 9; i++) {
+      const sx = (-1.6 + ((i * 0.83) % 3.1)) * s, sy = (-2.95 + ((i * 0.37) % 1.5)) * s;
+      if (valley && Math.abs(sx) < 0.82 * s) continue;
+      const tw = 0.5 + 0.5 * Math.sin(t * 2.3 + i * 1.7);
+      ctx.fillStyle = alpha(PAL.gold, valley ? 0.28 + tw * 0.25 : 0.5 + tw * 0.5);
+      sparkle(ctx, sx, sy, (0.05 + tw * 0.05) * s);
+    }
     // the spotlight on Lumen: a warm wedge from the awning, stronger on the high note
-    const spot = st.reveal * (0.22 + st.high * 0.2);
+    const spot = st.reveal * (valley ? 0.13 + st.high * 0.11 : 0.22 + st.high * 0.2);
     if (spot > 0.01) { ctx.fillStyle = alpha(PAL.gold, spot); ctx.beginPath(); ctx.moveTo(-0.35 * s, wallTop); ctx.lineTo(0.15 * s, wallTop); ctx.lineTo(0.75 * s, hinge); ctx.lineTo(-0.95 * s, hinge); ctx.closePath(); ctx.fill(); }
     ctx.restore();
     ctx.strokeStyle = ink; ctx.lineWidth = iw; ctx.strokeRect(x0, wallTop, x1 - x0, hinge - wallTop);
   }
   // Lumen herself: behind the curtain until it parts, then a step forward into the light
-  const lumen = () => drawLumen(ctx, -0.12 * s, hinge + st.step * 0.06 * s, s * (0.84 + st.step * 0.05), st, t, ink, iw, light, px, py, dir);
+  const lumen = () => drawLumen(ctx, -0.12 * s, hinge + st.step * 0.06 * s, s * (0.84 + st.step * (valley ? 0.09 : 0.05)), st, t, ink, iw, light, px, py, dir);
   if (st.reveal > 0 && st.c < 0.98) lumen();
   // curtains: velvet panels that slide apart and tie back, under a fringed valance
   if (q > 0.6) {
@@ -224,7 +255,7 @@ function drawShow(ctx, px, py, s, dir, st, t, night, light) {
       ctx.restore();
       if (on > 0) {
         const halo = on * (0.4 + night * 0.5);
-        ctx.fillStyle = alpha(PAL.gold, 0.18 * halo); ctx.beginPath(); ctx.arc(lx, ly, 0.42 * s, 0, TAU); ctx.fill();
+        ctx.fillStyle = alpha(PAL.gold, (valley ? 0.1 : 0.18) * halo); ctx.beginPath(); ctx.arc(lx, ly, 0.42 * s, 0, TAU); ctx.fill();
         if (on < 1) { ctx.fillStyle = alpha(PAL.cream, 1 - on); sparkle(ctx, lx + 0.2 * s, ly - 0.25 * s, 0.16 * s * (1 - on) + 0.03 * s); }
         light(px + lx * dir, py + ly, s * 1.25, PAL.emberHot, (0.16 + night * 0.34) * on);
       }
@@ -324,6 +355,17 @@ function drawLumen(ctx, x, y, s, st, t, ink, iw0, light, px, py, dir) {
   // Living Ink: the rigged Lumen (js/models/lumen.js). Her staged poses are clips; each phrase eases from the last pose
   const pu = st.singing ? ease(st.phraseU / 0.3) : 1;
   let cx2 = -0.04 * s, cy2 = -1.7 * s - 0.31 * s - 0.42 * s;
+  if (WORKSHOP) {
+    // Workshop Ink: she is lit as the subject of the stage, so she reads at playing size against the night backdrop:
+    // a soft lantern-light halo behind her head and shoulders (her silhouette cuts against it) and a warm pool on the
+    // boards at her feet (where she stands), both swelling with the song
+    const hy = -1.35 * s, hr = (1.05 + glow * 0.25) * s;
+    const hg = ctx.createRadialGradient(0, hy, hr * 0.1, 0, hy, hr);
+    hg.addColorStop(0, alpha(mixHex(PAL.cream, PAL.gold, 0.35), 0.5 + glow * 0.2)); hg.addColorStop(0.6, alpha(mixHex(PAL.gold, PAL.lavender, 0.3), 0.18)); hg.addColorStop(1, alpha(PAL.lavender, 0));
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(0, hy, hr * 0.85, hr, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = alpha(mixHex(PAL.gold, PAL.cream, 0.4), 0.28 + glow * 0.18);
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.75 * s, 0.14 * s, 0, 0, TAU); ctx.fill();
+  }
   if (rig) {
     ctx.save(); ctx.scale(s, s);
     drawRig(ctx, MODELS.lumen, { t, clip: st.pose, from: st.prev, mix: st.bow ? clamp(st.bow * 1.4) : pu, glow: 0.6 + glow * 0.8 });

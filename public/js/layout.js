@@ -121,10 +121,9 @@ export function layoutPos(key, defX, defZ) {
 }
 
 function entityFootprint(key) {
-  const top = cam.view === 'top';
   if (key.startsWith('house:')) return { rx: 1.4, rz: 0.44, colR: 2.35, offX: 0, offZ: 0, zone: 'village', minX: 8.5, maxX: 43.5, minZ: -5.4, maxZ: 5.2 };
   if (key.startsWith('tower:')) return { rx: 1.15, rz: 0.38, colR: 2.05, offX: 0, offZ: 0, zone: 'defense', minX: 49.0, maxX: 76.5, minZ: -4.8, maxZ: 4.8 };
-  if (key === 'site:granary') return { rx: top ? 1.85 : 2.25, rz: top ? 0.95 : 0.52, colR: 2.4, offX: top ? 0.95 : 1.15, offZ: top ? 0.15 : 0, zone: 'village', minX: 9.0, maxX: 40.5, minZ: -5.2, maxZ: 5.3 };
+  if (key === 'site:granary') return { rx: 2.25, rz: 0.52, colR: 2.4, offX: 1.15, offZ: 0, zone: 'village', minX: 9.0, maxX: 40.5, minZ: -5.2, maxZ: 5.3 };
   if (key === 'site:mine') return { rx: 1.45, rz: 0.45, colR: 2.3, offX: 0, offZ: 0, zone: 'village', minX: 11.5, maxX: 44.3, minZ: -5.0, maxZ: 5.8 };
   if (key === 'site:well') return { rx: 0.85, rz: 0.30, colR: 1.5, offX: 0, offZ: 0, zone: 'village', minX: 8.0, maxX: 44.0, minZ: -5.4, maxZ: 5.4 };
   if (key.startsWith('site:')) return { rx: 1.35, rz: 0.42, colR: 2.2, offX: 0, offZ: 0, zone: 'village', minX: 8.5, maxX: 43.8, minZ: -5.4, maxZ: 5.5 };
@@ -165,17 +164,17 @@ function obstacleList(excludeKey) {
     const rad = smallSelf ? (sk === 'well' ? 1.05 : 1.7) : (sk === 'well' ? 1.5 : 2.25);
     list.push({ key: k, x: s.x, z: s.z, r: rad, rx: sk === 'well' ? 0.85 : 1.3, rz: sk === 'well' ? 0.3 : 0.4, label: tr(sk === 'mill' ? 'lbl.mill' : 'lbl.' + sk) });
     if (sk === 'granary') {
-      const top = cam.view === 'top';
-      list.push({ key: `${k}:silos`, x: s.x + (top ? 2.2 : 2.75), z: s.z + (top ? 0.2 : 0.3), r: smallSelf ? 1.25 : 1.75, rx: 1.1, rz: top ? 0.85 : 0.35, label: tr('lbl.granary') });
+      list.push({ key: `${k}:silos`, x: s.x + 2.75, z: s.z + 0.3, r: smallSelf ? 1.25 : 1.75, rx: 1.1, rz: 0.35, label: tr('lbl.granary') });
     }
     if (sk === 'barn' && W.S.farm?.upgrades?.trough) {
       const tx = clamp(s.x + (s.x > 39.5 ? -3.4 : 4.2), 9.0, 43.0);
       const tz = clamp(s.z, -5.2, 5.2);
       list.push({ key: `${k}:trough`, x: tx, z: tz, r: smallSelf ? 0.9 : 1.25, rx: 0.7, rz: 0.28, label: tr('lbl.barn') });
     }
-    if (sk === 'mine' && excludeKey !== 'site:mine') {   // while the mine itself is moved, its old pile is not in the way
-      const sp = W.siteAt('stonepile');
-      if (sp) list.push({ key: `${k}:stones`, x: sp.x, z: sp.z, r: smallSelf ? 1.05 : 1.45, rx: 0.9, rz: 0.3, label: tr('lbl.stones') });
+    if (sk === 'mine' && excludeKey !== 'site:mine' && W.mineYard) {   // the whole yard is the mine's: pile and loop of rail (not while the mine itself is moved)
+      const y = W.mineYard();
+      list.push({ key: `${k}:stones`, x: y.pile.x, z: y.pile.z, r: smallSelf ? 1.05 : 1.45, rx: 0.9, rz: 0.3, label: tr('lbl.stones') });
+      for (let i = 0; i < y.pts.length; i += 4) list.push({ key: `${k}:rail${i}`, x: y.pts[i][0], z: y.pts[i][1], r: smallSelf ? 0.75 : 1.2, rx: 0.5, rz: 0.2, label: tr('lbl.mine') });
     }
   }
   for (const pk of PROJ_KEYS) {
@@ -206,6 +205,35 @@ function obstacleList(excludeKey) {
   list.push({ key: 'fixed:core', x: W.CORE_X ?? 4.0, z: cz, r: smallSelf ? 2.6 : 3.35, rx: 2.4, rz: 0.85, label: tr('lbl.castle') });
   list.push({ key: 'fixed:gate', x: gateX, z: roadOffset(gateX), r: smallSelf ? 1.9 : 2.65, rx: 1.5, rz: 0.7, label: tr('lbl.gate') });
   return list;
+}
+
+// How many parts of a mine yard (world.js yardForm) would sit in water, the pond, the road, the gate or another
+// structure. 0 means the yard is clear. The world uses it to lay the yard out; Arrange uses it to judge a mine drop.
+export function yardClash(y) {
+  if (!W) return 0;
+  const loc = W.S?.loc || 'vale', gateX = W.GATE_X ?? 46.5;
+  const obs = obstacleList('site:mine');
+  const samples = [...y.pts, y.tipple, [y.pile.x, y.pile.z], [y.pile.x + 0.45, y.pile.z], [y.pile.x - 0.45, y.pile.z]];
+  let n = 0;
+  for (const [px, pz] of samples) {
+    if (loc !== 'vale' && pz > topShoreZ(px) - 0.45) n++;
+    else if (((px - 5.2) / 3.3) ** 2 + ((pz + 4.6) / 1.5) ** 2 < 1) n++;
+    else if (Math.abs(pz - roadOffset(px)) < 0.95 || px > gateX - 1.2 || pz < -6.3) n++;
+    else if ([W.SITES?.field1, W.SITES?.field2].some((f) => f && px >= f.x0 - 0.3 && px <= f.x1 + 0.3 && pz >= f.z1 - 0.3 && pz <= f.z0 + 0.3)) n++;
+    else if (obs.some((o) => Math.hypot(px - o.x, (pz - o.z) * 1.15) < Math.min(o.r, 1.45))) n++;
+  }
+  return n;
+}
+
+// How much of a mine yard is hidden in the side view by a structure standing in front of it (nearer the viewer and
+// across the same stretch of the town). Used to rank clear layouts, never to refuse one.
+export function yardHidden(y) {
+  if (!W) return 0;
+  const obs = obstacleList('site:mine').filter((o) => o.r >= 1.4);
+  const samples = [...y.pts.filter((_, i) => i % 3 === 0), [y.pile.x, y.pile.z]];
+  let n = 0;
+  for (const [px, pz] of samples) if (obs.some((o) => o.z < pz - 0.3 && o.z > pz - 4.5 && Math.abs(px - o.x) < (o.rx || 1.2) + 0.2)) n++;
+  return n;
 }
 
 function snapCoords(key, rawX, rawZ) {
@@ -241,9 +269,8 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
 
   // 2. Coastal shore / water
   const loc = W?.S?.loc || 'vale';
-  // the world clamps buildings to exactly shore - 1.25; z is rounded to 2 places here, so allow that much (the default mine sits on the limit)
   const EDGE = 0.011;
-  if ((cam.view === 'top' || loc !== 'vale') && z > topShoreZ(x) - 1.25 + EDGE) reasons.push('water');
+  if (loc !== 'vale' && z > topShoreZ(x) - 0.55 + EDGE) reasons.push('water');
 
   // 3. Duck pond (5.2, -4.6)
   const pdx = (x - 5.2) / (3.15 + fp.rx * 0.35), pdz = (z + 4.6) / (1.35 + fp.rz * 0.4);
@@ -274,15 +301,15 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
   }
   if (overlaps.length) reasons.push('overlap');
 
-  // 7. Compound footprints: granary silos, barn trough & mine linked stonepile
+  // 7. Compound footprints: granary silos, barn trough & the mine's whole yard
+  let yard = null;
   if (key === 'site:granary') {
-    const top = cam.view === 'top';
     let siloBad = false;
     for (let i = 0; i < 4 && !siloBad; i++) {
-      const sx = top ? x + 2.2 : x + 1.95 + i * 0.62;
-      const sz = top ? z - 0.65 + i * 0.56 : z + 0.3;
+      const sx = x + 1.95 + i * 0.62;
+      const sz = z + 0.3;
       if (sx > gateX - 2.0
-        || ((top || loc !== 'vale') && sz > topShoreZ(sx) - 1.2)
+        || (loc !== 'vale' && sz > topShoreZ(sx) - 0.55)
         || (((sx - 5.2) / 3.2) ** 2 + ((sz + 4.6) / 1.45) ** 2 < 1)
         || Math.abs(sz - roadOffset(sx)) < 1.3
         || obs.some((o) => Math.hypot(sx - o.x, (sz - o.z) * 1.15) < Math.min(o.r, 1.45))) {
@@ -291,34 +318,20 @@ export function evaluatePlacement(key, rawX, rawZ, { snap = true } = {}) {
     }
     if (siloBad) reasons.push('granary_silos');
   } else if (key === 'site:barn' && W?.S?.farm?.upgrades?.trough) {
-    const top = cam.view === 'top';
     const tx = clamp(x + (x > 39.5 ? -3.4 : 4.2), 9.0, 43.0);
     const tz = clamp(z, -5.2, 5.2);
-    const troughBad = ((top || loc !== 'vale') && tz > topShoreZ(tx) - 1.2)
+    const troughBad = (loc !== 'vale' && tz > topShoreZ(tx) - 0.55)
       || (((tx - 5.2) / 3.2) ** 2 + ((tz + 4.6) / 1.45) ** 2 < 1)
       || Math.abs(tz - roadOffset(tx)) < 1.25
       || obs.some((o) => Math.hypot(tx - o.x, (tz - o.z) * 1.15) < Math.min(o.r, 1.25));
     if (troughBad) reasons.push('barn_trough');
-  } else if (key === 'site:mine') {
-    // the very same pile and rail the world will draw and the carts will travel (world.js), judged here before the mine is dropped
-    const top = cam.view === 'top';
-    const { x: spx, z: spz } = W.stoneSpotFor(x, z, { top, shore: false });
-    const rail = W.mineRail({ x, z }, { x: spx, z: spz });
-    // the mine at its home spot (or where the shoreline nudge puts it) may keep touching the house that is built beside it
-    const home = W.mineHome();
-    const homeZ = [home.z, (top || loc !== 'vale') ? Math.min(home.z, topShoreZ(home.x) - 1.25) : home.z];
-    const defMine = Math.abs(x - home.x) < 0.25 && homeZ.some((hz) => Math.abs(z - hz) < 0.25);
-    const wet = (px, pz) => (top || loc !== 'vale') && pz > topShoreZ(px) - 1.05;
-    const pond = (px, pz) => ((px - 5.2) / 3.2) ** 2 + ((pz + 4.6) / 1.45) ** 2 < 1;
-    let mineBad = ((top || loc !== 'vale') && spz > topShoreZ(spx) - 1.25 + EDGE) || obs.some((o) => !(defMine && o.key === 'house:4') && Math.hypot(spx - o.x, (spz - o.z) * 1.15) < Math.min(o.r, 1.35));
-    for (let i = 0; i <= 6 && !mineBad; i++) {   // the rail itself, end to end: no water, no pond, nothing in the way
-      const u = i / 6, rx = rail.A[0] + (rail.B[0] - rail.A[0]) * u, rzz = rail.A[1] + (rail.B[1] - rail.A[1]) * u;
-      if (wet(rx, rzz) || pond(rx, rzz) || rx > gateX - 0.3) mineBad = true;
-    }
-    if (mineBad) reasons.push('mine_rail');
+  } else if (key === 'site:mine' && W.yardFor) {
+    // the very same yard (loop of rail, tipple and stockpile) the world will lay out, draw and run carts on (world.js)
+    yard = W.yardFor(x, z);
+    if (!yard.clear) reasons.push('mine_rail');
   }
 
-  return { x, z, valid: reasons.length === 0, reason: reasons[0] || null, overlaps, snapGuideZ: sn.snapGuideZ, zone: fp.zone, fp };
+  return { x, z, valid: reasons.length === 0, reason: reasons[0] || null, overlaps, snapGuideZ: sn.snapGuideZ, zone: fp.zone, fp, yard };
 }
 
 export function clampPlacement(key, rawX, rawZ) {
@@ -360,7 +373,7 @@ export function movableKeyForHit(h) {
     return `proj:${h.ref}`;
   }
   if (h.kind === 'barn') return 'site:barn';
-  if (h.kind === 'quarry' && h.ref === 'mine') return 'site:mine';
+  if (h.kind === 'quarry' && (h.ref === 'mine' || h.ref === 'stones')) return 'site:mine';   // the mine and its yard move as one
   if (h.kind === 'farm' && h.ref === 'mill') return 'site:mill';
   if (h.kind === 'farm' && h.ref === 'granary') return 'site:granary';
   if (h.kind === 'info' && (h.ref === 'forge' || h.ref === 'well')) return `site:${h.ref}`;
@@ -775,12 +788,14 @@ export function drawArrangeOverlay(ctx, t, hover) {
     ctx.beginPath(); ctx.ellipse(p[0], p[1], cam.ks * fp.rx, cam.ks * fp.rz, 0, 0, TAU); ctx.fill(); ctx.stroke();
     // Linked compound footprints when dragging structures with dependencies
     if (dragging.key === 'site:mine') {
-      const stp = W.stoneSpotFor(activeEv.x, activeEv.z, { top: cam.view === 'top', shore: false });
+      const y = activeEv.yard || W.yardFor(activeEv.x, activeEv.z);
       {
-        const qp = Pc(stp.x, stp.z, 0), rl = W.mineRail({ x: activeEv.x, z: activeEv.z }, stp), ra = Pc(rl.A[0], rl.A[1], 0), rb = Pc(rl.B[0], rl.B[1], 0);
+        const qp = Pc(y.pile.x, y.pile.z, 0);
         ctx.strokeStyle = alpha(ok ? PAL.gold : PAL.coral, 0.72);
         ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(ra[0], ra[1]); ctx.lineTo(rb[0], rb[1]); ctx.stroke();   // the rail the carts will run on
+        ctx.beginPath();   // the loop of rail the carts will run on, and the pile they tip into
+        y.pts.forEach((q, i) => { const a = Pc(q[0], q[1], 0); if (i) ctx.lineTo(a[0], a[1]); else ctx.moveTo(a[0], a[1]); });
+        ctx.closePath(); ctx.stroke();
         ctx.beginPath(); ctx.ellipse(qp[0], qp[1], cam.ks * 1.0, cam.ks * 0.34, 0, 0, TAU); ctx.stroke();
       }
     } else if (dragging.key === 'site:granary') {

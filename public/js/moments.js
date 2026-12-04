@@ -297,11 +297,13 @@ function hazedSprite(s, col, amt) {
   return c;
 }
 export function drawSkyIsles(ctx, t, hy, light, haze) {
-  if (cam.view !== 'side' || hy < 40) return;
-  const W = cam.W;
+  if (cam.view !== 'side' || hy < 28) return;
+  const par = -(cam.x - 46) * cam.k * 0.06;
+  const span = Math.max(cam.W, 900);
   for (const [v, fx, fy, sp, sz] of [[1, 0.24, 0.26, 0.011, 0.42], [2, 0.82, 0.32, 0.008, 0.34]]) {
     const s = A.skyIsleSprite(v);
-    const x = W * fx + Math.sin(t * sp * 2 + v) * W * 0.025, y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.02;
+    const x = cam.W * 0.5 + (fx - 0.5) * span + par + Math.sin(t * sp * 2 + v) * span * 0.025;
+    const y = hy * fy + Math.sin(t * 0.45 + v * 2) * hy * 0.02;
     const k = Math.min(0.72, hy * sz / s.h);
     const yy = clamp(y + s.ay * 0.36 * k, s.ay * k + 6, hy * 0.62);
     ctx.drawImage(hazedSprite(s, haze, 0.2), x - s.ax * k, yy - s.ay * k, s.w * k, s.h * k);
