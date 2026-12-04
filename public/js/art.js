@@ -2,6 +2,7 @@
 // once into offscreen canvases per view + zoom and then blitted; living things
 // (people, creatures, effects) are drawn each frame with cheap vector strokes.
 import { MOBS } from './mobs.js';
+import { TRACE } from './lab-trace.js';
 import { cam, sceneryScale } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
@@ -26,6 +27,7 @@ export function clearSprites() { spriteCache.clear(); glowCache.clear(); puffCac
 // classic painters that Crafted Ink keeps but conforms (rebuilt ones use their own keys, starting with cf)
 const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornament:|riftframe|province:|whale)/;
 export function sprite(key, wU, hU, painter) {
+  if (TRACE.on) TRACE.sprites.add(key);
   const ks = cam.ks, dpr = cam.dpr;
   const fk = key + '|' + cam.view + '|' + ks.toFixed(2) + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
   let s = spriteCache.get(fk);

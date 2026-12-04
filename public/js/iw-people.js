@@ -241,12 +241,12 @@ export function iwDrawPerson(ctx, sx, sy, s, p, t) {
   ctx.beginPath(); ctx.arc(0, hc, r, 0, TAU);
   inkFill(ctx, isBack && !isOts ? hair : p.skin, ink, iw);
   if (!isBack) {   // a soft cel shade under the jaw on the far side
-    ctx.save(); ctx.beginPath(); ctx.arc(0, hc, r - iw * 0.5, 0, TAU); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, hc, Math.max(0, r - iw * 0.5), 0, TAU); ctx.clip();
     ctx.fillStyle = p._skShade; ctx.beginPath(); ctx.arc(-f * r * 0.15 + r * 0.55, hc + r * 0.25, r * 0.85, 0, TAU); ctx.fill();
     ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(f * r * 0.1, hc - r * 0.05, r * 0.82, 0, TAU); ctx.fill();
     ctx.restore();
   } else if (isOts) {
-    ctx.save(); ctx.beginPath(); ctx.arc(0, hc, r - iw * 0.5, 0, TAU); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, hc, Math.max(0, r - iw * 0.5), 0, TAU); ctx.clip();
     ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(-f * r * 0.35, hc - r * 0.1, r * 1.05, 0, TAU); ctx.fill(); ctx.restore();
   }
   // hats, fringes and the cosmetic hairstyles are shared with the classic figure, scaled onto the bigger head

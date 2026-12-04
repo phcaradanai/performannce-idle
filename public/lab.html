@@ -70,6 +70,23 @@
   .mdMat { display: grid; grid-template-columns: 34px 1fr 80px; gap: 6px; align-items: center; font-size: 12px; }
   .mdMat span { cursor: pointer; } .mdMat input[type=color] { width: 30px; height: 20px; padding: 0; border: 1px solid var(--line); }
   #mdDirty { color: #a0522d; font-size: 11px; }
+  /* asset catalog and inspector */
+  #results { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; }
+  #results button, .assets button { text-align: left; }
+  #results button { display: flex; justify-content: space-between; gap: 6px; border-radius: 7px; padding: 3px 7px; }
+  #results button i, .assets button i { font-style: normal; color: var(--ink2); font-size: 10px; }
+  #results button.first { border-color: var(--gold); }
+  nav h2 { font: 600 12px var(--serif); text-transform: uppercase; letter-spacing: .08em; color: var(--ink2); margin: 10px 2px 2px; }
+  .assets button.on, .items button.on { background: color-mix(in srgb, var(--gold) 28%, #fff); border-color: var(--gold); }
+  #insp { margin-bottom: 14px; background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  #insp h2 { font: 600 18px var(--serif); margin: 0; } #insp .sub { color: var(--ink2); font-size: 12px; margin: 2px 0 8px; }
+  #insp .need { display: inline-block; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; margin: 0 4px 2px 0; font-size: 11px; }
+  .inBar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
+  .inBar label { display: inline-flex; gap: 5px; align-items: center; color: var(--ink2); }
+  .inBar .grp { display: inline-flex; gap: 3px; padding-right: 10px; border-right: 1px solid var(--line); }
+  #inViews { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  #inViews figure { padding: 5px; } #inViews canvas { display: block; border-radius: 6px; background: #efe8da; }
+  #inViews figcaption b { color: var(--ink); font-weight: 600; }
   [hidden] { display: none !important; }
   body.bare { display: block; } body.bare header, body.bare nav, body.bare .tabs, body.bare .hint, body.bare #log { display: none; }
   body.bare main { padding: 4px; height: 100vh; }
@@ -96,11 +113,38 @@
   <button id="stepAll" title="Advance every held frame by exactly 5 s of kingdom time in fixed steps: compared frames reach the same moment">⏭ +5 s</button>
 </header>
 <nav>
-  <input id="q" type="search" placeholder="Filter assets and events…">
+  <input id="q" type="search" placeholder="Search: barn, igloo, aurora, dragon…" title="Type a name players know (or an alias). Enter opens the first result.">
+  <div id="results" hidden></div>
+  <h2>Assets</h2>
+  <p class="hint">Everything the game draws, by kind. Click to inspect it: a live preview, its upgrade states, and where it stands in the scene.</p>
+  <div id="assets">Loading the catalog…</div>
+  <h2>Triggers</h2>
   <p class="hint">Click to trigger in every frame. Each trigger reseeds the random stream, so frames start it identically.</p>
   <div id="cat">Loading the catalog…</div>
 </nav>
 <main>
+  <section id="insp" hidden>
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+      <div><h2 id="inName"></h2><div class="sub" id="inSub"></div><div id="inNeed"></div></div>
+      <button id="inClose" title="Close the inspector">✕</button>
+    </div>
+    <div class="inBar">
+      <label id="inVarWrap">State <select id="inVar"></select></label>
+      <span class="grp stillOnly"><button id="inSide" class="on" title="Side view: the horizontal docks">Side</button><button id="inTop" title="Top view: the vertical docks">Top</button></span>
+      <span class="grp stillOnly"><button id="inGame" title="At the size players see it in the first frame, pixels enlarged without smoothing">Game size</button><button id="inFit" class="on" title="Painted large by the real painter (not enlarged)">Close-up</button></span>
+      <span class="grp"><button id="inClassic" title="Classic: judge shape, materials and detail">Classic</button><button id="inWc">Watercolor</button></span>
+      <label><input id="inAnim" type="checkbox" checked> Animate</label>
+    </div>
+    <div class="inBar">
+      <span class="grp"><button id="inShow" title="Set the province, season, hour, weather and sandbox state it needs, run it if it is an event, and mark it in every frame below">◎ Show in scene</button><button id="inZoom" title="The game's own focus camera, close on it">🔍 Close up in scene</button><button id="inFull" title="Back to the whole kingdom">Full view</button></span>
+      <span class="grp" id="inEvt"><button id="inTrig" title="Trigger it again in every frame">▶ Trigger</button><button id="inPause" title="Hold or release every frame together">❚❚ Pause</button><button id="inReplay" title="Clear and run again from the start, in every frame">⟲ Replay</button><button id="inStep" title="Advance held frames by 0.5 s">⏭ +0.5 s</button></span>
+      <button id="inModel" title="Open the rig in the model workspace: turn it, edit parts, materials and animation">✎ Edit model</button>
+      <button id="inSave" title="Optional: save the previews as PNG">⤓ Save PNG</button>
+      <button id="inLink" title="Copy a direct link to this asset">Copy link</button>
+    </div>
+    <div id="inViews"></div>
+    <p class="hint" id="inNote"></p>
+  </section>
   <div class="tabs"><button id="tabScene" class="on">Scenes</button><button id="tabModel" title="Open a rigged cameo or event model: turn it, zoom, edit parts, materials and animation, compare with the previous painting">Models</button><button id="tabSheet">Contact sheets</button><button id="tabGal">Gallery</button><button id="tabInv">Inventory</button></div>
   <section id="model" hidden>
     <div class="mdBar">
@@ -205,7 +249,9 @@ for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n,
 for (const p of PALS) $('pal').append(new Option(p, p));
 for (const [k, v] of Object.entries(VERSIONS)) $('dir').append(new Option(v.name, k));
 const S = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-const KEEP = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery', 'model'].filter((k) => S[k] != null).map((k) => k + '=' + S[k]).join('&');
+// view keys that survive a rebuild (read from the current hash, so an asset opened since load is kept too)
+const KEEPK = ['sheet', 'ks', 'sil', 'view', 'bare', 'gallery', 'model', 'asset', 'variant'];
+const keep = () => { const h = new URLSearchParams(location.hash.slice(1)); return KEEPK.filter((k) => h.get(k) != null).map((k) => k + '=' + encodeURIComponent(h.get(k))).join('&'); };
 for (const k of ['preset', 'dir', 'pal', 'art', 'day', 'season', 'weather', 'loc', 'ui', 'fixture', 'lang']) if (S[k] != null) $(k).value = S[k];
 if (S.calm === '0') $('calm').checked = false;
 $('dayOut').textContent = $('day').value;
@@ -215,7 +261,7 @@ const settings = () => ({ preset: $('preset').value, dir: $('dir').value, pal: $
 let frames = [];
 function build() {
   const s = settings();
-  location.replace('#' + new URLSearchParams(s) + (KEEP ? '&' + KEEP : ''));
+  const kp = keep(); location.replace('#' + new URLSearchParams(s) + (kp ? '&' + kp : ''));
   const box = $('frames'); box.textContent = ''; frames = [];
   const avail = Math.max(320, box.clientWidth - 30);
   for (const [name, edge, w, h, over] of PRESETS[s.preset][1]) {
@@ -239,7 +285,7 @@ async function waitReady(f, ms = 15000) { const t0 = performance.now(); while (!
 async function each(fn) { for (const f of frames) { const L = await waitReady(f); if (L) fn(L, f); } }
 // look changes apply live, but a frame keeps its own preset override (a palette frame stays that palette)
 function liveLook(key, value) {
-  location.replace('#' + new URLSearchParams(settings()));
+  const kp = keep(); location.replace('#' + new URLSearchParams(settings()) + (kp ? '&' + kp : ''));
   each((L, f) => { if (!(key in f.over)) L.look({ [key]: value }); });
 }
 $('pal').onchange = () => liveLook('pal', $('pal').value);
@@ -355,14 +401,165 @@ const galBusy = (on) => { $('galRun').disabled = $('galAll').disabled = on; };
 $('galRun').onclick = async () => { galStop = false; galBusy(true); try { await galleryGroup($('galGroup').value); } finally { galBusy(false); } $('galProg').textContent = 'done'; log('gallery ' + $('galGroup').value + ' done'); };
 $('galAll').onclick = async () => { galStop = false; galBusy(true); try { for (const g of CATALOG) { if (galStop) break; await galleryGroup(g.id); } } finally { galBusy(false); } $('galProg').textContent = galStop ? 'stopped' : 'done'; };
 $('galStop').onclick = () => { galStop = true; };
-$('q').oninput = () => {
-  const q = $('q').value.trim().toLowerCase();
-  for (const d of $('cat').querySelectorAll('details')) {
+// Search: ranked results from the game's asset catalog (names players know, then aliases), plus the trigger buttons below
+let RESULTS = [];
+$('q').oninput = async () => {
+  const q = $('q').value.trim().toLowerCase(), L = ready(frames[0]);
+  RESULTS = q && L ? L.assets.search(q, 24) : [];
+  const box = $('results'); box.textContent = ''; box.hidden = !q;
+  RESULTS.forEach((r, i) => {
+    const b = document.createElement('button'); if (!i) b.className = 'first';
+    b.innerHTML = `<span>${r.name}</span><i>${r.cat}${r.variants ? ' · ' + r.variants.length + ' states' : ''}</i>`;
+    b.title = (i ? '' : 'Enter opens this · ') + 'also: ' + r.aliases.filter((a) => !a.includes(':')).slice(0, 6).join(', ');
+    b.onclick = () => openAsset(r.id); box.append(b);
+  });
+  if (q && !RESULTS.length) box.innerHTML = '<p class="hint">No asset by that name. Try a simpler word (tree, tower, cat).</p>';
+  for (const sec of ['assets', 'cat']) for (const d of $(sec).querySelectorAll('details')) {
     let any = false;
     for (const b of d.querySelectorAll('button')) { const hit = !q || b.dataset.q.includes(q); b.hidden = !hit; any ||= hit; }
     d.hidden = !any; d.open = !!q && any;
   }
 };
+$('q').onkeydown = (ev) => { if (ev.key === 'Enter' && RESULTS[0]) openAsset(RESULTS[0].id); if (ev.key === 'Escape') { $('q').value = ''; $('q').oninput(); } };
+
+// ------------------------------------------------------------------ the asset catalog and the inspector
+async function loadAssets() {
+  const L = await waitReady(frames[0]); if (!L?.assets) { $('assets').textContent = 'The asset catalog did not load.'; return; }
+  const box = $('assets'); box.textContent = '';
+  let n = 0;
+  for (const g of L.assets.listing()) {
+    const d = document.createElement('details'), sm = document.createElement('summary'), items = document.createElement('div');
+    sm.innerHTML = `${g.cat} <small>${g.items.length}</small>`; items.className = 'items assets';
+    for (const it of g.items) {
+      const b = document.createElement('button');
+      b.innerHTML = it.name + (it.tags ? `<i>${it.tags}</i>` : it.variants ? `<i>${it.variants.length}</i>` : '');
+      b.dataset.q = (g.cat + ' ' + it.name + ' ' + it.aliases.join(' ') + ' ' + (it.tags || '')).toLowerCase(); b.dataset.id = it.id;
+      b.onclick = () => openAsset(it.id); items.append(b); n++;
+    }
+    d.append(sm, items); box.append(d);
+  }
+  log('asset catalog: ' + n + ' entries in ' + box.children.length + ' categories');
+}
+const IN = { id: null, variant: null, top: false, fit: true, raf: 0, entry: null, shown: false };
+async function openAsset(id, variant, o = {}) {
+  const L = await waitReady(frames[0]); const e = L?.assets.get(id);
+  if (!e) { log('no asset ' + id); return; }
+  IN.id = id; IN.entry = e; IN.variant = variant != null && e.variants?.some((v) => v.id === String(variant)) ? String(variant) : e.def; IN.shown = false;
+  $('insp').hidden = false;
+  $('inName').textContent = e.name;
+  $('inSub').textContent = e.cat + (e.tags ? ' · ' + e.tags : '') + ' · also found as: ' + e.aliases.filter((a) => a !== e.name.toLowerCase() && !a.includes(':')).slice(0, 8).join(', ');
+  $('inVarWrap').hidden = !e.variants; $('inVar').textContent = '';
+  for (const v of e.variants || []) $('inVar').append(new Option(v.name, v.id));
+  if (e.variants) $('inVar').value = IN.variant;
+  for (const el of document.querySelectorAll('.stillOnly')) el.hidden = !e.still;
+  $('inEvt').hidden = !e.run && !e.model; $('inModel').hidden = !(e.model && MD.hasModel(e.model));
+  for (const b of document.querySelectorAll('.assets button')) b.classList.toggle('on', b.dataset.id === id);
+  needs();
+  window.LABHOST.setHash('asset', id); if (e.variants) window.LABHOST.setHash('variant', IN.variant); else delHash('variant');
+  $('insp').scrollIntoView({ block: 'nearest' });
+  // a still is previewed right away; an event or a scene-only thing is put in the scene so it can be seen at once
+  if (!e.still || o.show) await showInScene();
+  drawViews(true);
+}
+const delHash = (k) => { const h = new URLSearchParams(location.hash.slice(1)); h.delete(k); location.replace('#' + h); };
+function needs() {
+  const e = ready(frames[0])?.assets.get(IN.id); if (!e) return;
+  const n = ready(frames[0]).assets.get(IN.id, IN.variant).need;
+  $('inNeed').innerHTML = (n.length ? 'Shows when: ' + n.map((x) => `<span class="need">${x}</span>`).join('') : '<span class="need">always present</span>') +
+    (e.still ? '' : ' <span class="need">seen in the scene</span>');
+}
+async function showInScene(close = false) {
+  const res = [];
+  await each((L2, f) => { const r = L2.assets.show(IN.id, { variant: IN.variant, close }); res.push(f.name + ': ' + (r.ok ? 'ok' : '✗ ' + (r.error || r.ran?.error || ''))); if (r.look) syncHeader(r.look); });
+  IN.shown = true;
+  log('show ' + IN.id + (IN.variant ? ' · ' + IN.variant : '') + (close ? ' (close up)' : '') + '  →  ' + res.join('  |  '));
+  drawViews(true);
+}
+// the header follows what the reveal applied (province, season, hour, weather), so the page says what you are looking at
+function syncHeader(o) {
+  setTimeout(() => { const kp = keep(); location.replace('#' + new URLSearchParams(settings()) + (kp ? '&' + kp : '')); });
+  for (const k of ['loc', 'season', 'weather']) if (o[k] != null) $(k).value = o[k];
+  if (o.day != null) { $('day').value = o.day; $('dayOut').textContent = o.day; }
+}
+// One preview per frame (so the versions compare live), plus the crop of the live scene once it is shown there.
+function drawViews(rebuild) {
+  cancelAnimationFrame(IN.raf);
+  const box = $('inViews');
+  if (rebuild) {
+    box.textContent = '';
+    for (const f of frames) {
+      const L = ready(f); if (!L) continue;
+      const fig = document.createElement('figure'), cap = document.createElement('figcaption');
+      const still = IN.entry.still ? Object.assign(document.createElement('canvas'), { width: 300, height: 240 }) : null;
+      // a thing seen only in the scene gets a larger live view, in the frame's own proportions
+      const fw = f.fr.width, fh = f.fr.height, sw = still ? 300 : Math.min(620, Math.max(300, fw)), sh = still ? 240 : Math.round(Math.min(380, sw * fh / fw));
+      const scene = Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+      cap.innerHTML = `<span><b>${f.name}</b></span><span>${still ? 'painter · ' : ''}in the scene</span>`;
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px';
+      if (still) row.append(still); row.append(scene);
+      fig.append(cap, row); box.append(fig);
+      f.inViews = { still, scene, cap };
+    }
+    $('inNote').textContent = IN.entry.still
+      ? 'Left: the real painter on a plain ground (' + (IN.fit ? 'painted large' : 'at game size, pixels enlarged 3×') + '). Right: the live frame where it stands' + (IN.shown ? '' : ' (press ◎ Show in scene to put it there)') + '.'
+      : 'Seen in the scene: the live frame around it. ▶ Trigger, ❚❚ Pause, ⟲ Replay and ⏭ step the action in every frame.';
+  }
+  const tick = () => {
+    for (const f of frames) {
+      const L = ready(f), v = f.inViews; if (!L || !v) continue;
+      try {
+        if (v.still) {
+          const r = L.assets.preview(IN.id, v.still, { variant: IN.variant, view: IN.top ? 'top' : 'side', fit: IN.fit, game: !IN.fit, pixel: IN.fit ? 1 : 3, bg: '#efe8da',
+            t: $('inAnim').checked ? undefined : 1 });
+          if (!r.ok) v.cap.lastChild.textContent = '✗ ' + (r.error || 'no preview');
+        }
+        sceneCrop(L, f, v.scene);
+      } catch (err) { v.cap.lastChild.textContent = '✗ ' + err.message; }
+    }
+    if ($('inAnim').checked && !$('insp').hidden) IN.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+// The live frame (the finished picture, light and watercolor included), cropped around where the asset is, with a ring
+function sceneCrop(L, f, cv) {
+  const g = cv.getContext('2d'), src = f.fr.contentDocument?.getElementById('cv');
+  g.fillStyle = '#d9d3dc'; g.fillRect(0, 0, cv.width, cv.height);
+  if (!src) return;
+  const k = src.width / src.clientWidth, b = L.assets.screenBox(IN.id, IN.variant);
+  let x0, y0, w, h;
+  if (b) {
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, bw = Math.max(60, (b[2] - b[0]) * 3), bh = Math.max(48, (b[3] - b[1]) * 3);
+    const s = Math.max(bw / cv.width, bh / cv.height); w = cv.width * s; h = cv.height * s; x0 = cx - w / 2; y0 = cy - h / 2;
+  } else { const s = Math.max(src.clientWidth / cv.width, src.clientHeight / cv.height); w = cv.width * s; h = cv.height * s; x0 = (src.clientWidth - w) / 2; y0 = (src.clientHeight - h) / 2; }
+  g.imageSmoothingEnabled = w < cv.width ? false : true;
+  g.drawImage(src, x0 * k, y0 * k, w * k, h * k, 0, 0, cv.width, cv.height);
+  if (b) { const s = cv.width / w; g.strokeStyle = '#d9a648'; g.lineWidth = 2; g.setLineDash([5, 4]); g.strokeRect((b[0] - x0) * s - 3, (b[1] - y0) * s - 3, (b[2] - b[0]) * s + 6, (b[3] - b[1]) * s + 6); g.setLineDash([]); }
+}
+const seg = (on, off, flag) => { $(on).classList.add('on'); $(off).classList.remove('on'); return flag; };
+$('inVar').onchange = () => { IN.variant = $('inVar').value; window.LABHOST.setHash('variant', IN.variant); needs(); if (IN.shown) showInScene(); else drawViews(true); };
+$('inSide').onclick = () => { IN.top = seg('inSide', 'inTop', false); drawViews(true); };
+$('inTop').onclick = () => { IN.top = seg('inTop', 'inSide', true); drawViews(true); };
+$('inFit').onclick = () => { IN.fit = seg('inFit', 'inGame', true); drawViews(true); };
+$('inGame').onclick = () => { IN.fit = seg('inGame', 'inFit', false); drawViews(true); };
+$('inClassic').onclick = () => { $('art').value = 'classic'; seg('inClassic', 'inWc'); liveLook('art', 'classic'); setTimeout(() => drawViews(true), 120); };
+$('inWc').onclick = () => { $('art').value = 'watercolor'; seg('inWc', 'inClassic'); liveLook('art', 'watercolor'); setTimeout(() => drawViews(true), 120); };
+$('inAnim').onchange = () => drawViews(false);
+$('inShow').onclick = () => showInScene(false);
+$('inZoom').onclick = () => showInScene(true);
+$('inFull').onclick = () => each((L2) => L2.assets.unfocus());
+$('inTrig').onclick = () => showInScene(false);
+$('inReplay').onclick = async () => { await each((L2) => L2.reset()); showInScene(false); };
+$('inPause').onclick = () => { $('holdAll').onclick(); $('inPause').textContent = held ? '▶ Resume' : '❚❚ Pause'; };
+$('inStep').onclick = () => { if (!held) $('inPause').onclick(); stepAll(0.5); };
+$('inModel').onclick = () => { MD.openModel(IN.entry.model); };
+$('inSave').onclick = () => { for (const f of frames) for (const c of [f.inViews?.still, f.inViews?.scene].filter(Boolean)) { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = IN.id.replace(/[:#]/g, '-') + '-' + f.name.replace(/\W+/g, '-') + (c === f.inViews.still ? '' : '-scene') + '.png'; a.click(); } };
+$('inLink').onclick = () => { navigator.clipboard?.writeText(location.href); log('link copied: ' + location.href); };
+$('inClose').onclick = () => { $('insp').hidden = true; cancelAnimationFrame(IN.raf); IN.id = null; delHash('asset'); delHash('variant'); for (const b of document.querySelectorAll('.assets button.on')) b.classList.remove('on'); };
+// a pasted or edited link (#asset=barn&variant=3) opens that asset without a reload
+addEventListener('hashchange', () => {
+  const h = new URLSearchParams(location.hash.slice(1)), id = h.get('asset');
+  if (id && (id !== IN.id || (h.get('variant') && h.get('variant') !== IN.variant))) openAsset(id, h.get('variant'));
+});
 const tabs = { tabScene: 'scene', tabModel: 'model', tabSheet: 'sheet', tabGal: 'gal', tabInv: 'inv' };
 for (const [b, s] of Object.entries(tabs)) $(b).onclick = () => {
   for (const [b2, s2] of Object.entries(tabs)) { $(b2).classList.toggle('on', b2 === b); $(s2).hidden = s2 !== s; }
@@ -395,7 +592,11 @@ window.LABHOST = { frames: () => frames, log: (m) => log(m),
   setHash: (k, v) => { const h = new URLSearchParams(location.hash.slice(1)); h.set(k, v); location.replace('#' + h); },
   setPreset: (p) => { const id = currentModel(); $('preset').value = p; build(); window.LABHOST.setHash('model', id); setTimeout(() => MD.openModel(id), 3000); } };
 build();
-loadCatalog().then(() => {
+loadCatalog().then(async () => {
+  await loadAssets();
+  if ($('art').value === 'classic') seg('inClassic', 'inWc'); else seg('inWc', 'inClassic');
+  if (S.asset) openAsset(S.asset, S.variant);
+  if (S.q) { $('q').value = S.q; $('q').oninput(); }
   MD.installModels();
   if (S.model) MD.openModel(S.model);
   if (S.gallery) { $('tabGal').onclick(); $('galGroup').value = S.gallery; $('galRun').onclick(); }

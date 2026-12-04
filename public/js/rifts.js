@@ -324,6 +324,12 @@ function dress(loc) {
 const PROP_BIG = { column: 1.4, head: 1.5, obelisk: 1.4, arch: 1.4, igloo: 1.35, totem: 1.3, ship: 1.15, palm: 1.2, tent: 1.25, lighthouse: 1.1 };
 // for the Lab's contact sheet: every province prop ('tundra:igloo' …), drawn at its scene scale with no lights
 export const PROP_LIST = () => [...new Set(Object.entries(PROPS).flatMap(([loc, l]) => l.map(([k]) => loc + ':' + k)))];
+// where the first prop of a kind stands in this view (the Lab's 'Show in scene' finds it here)
+export function propSpot(loc, kind) {
+  const s = PROPS[loc]?.find((p) => p[0] === kind); if (!s) return null;
+  const z = cam.view === 'top' ? (s[3] ?? s[2]) : s[2];
+  return z == null ? null : { x: s[1], z, big: PROP_BIG[kind] || 1 };
+}
 export function drawPropAt(ctx, kind, x, y, s, t, night = 0) { prop(ctx, kind, [x, y], s * (PROP_BIG[kind] || 1), t, night, () => {}); }
 export function collectProvince({ add, light }, P, t, night) {
   const loc = location();
@@ -341,7 +347,7 @@ export function collectProvince({ add, light }, P, t, night) {
     const k = (BIG[kind] || 1) * (top && z > 4.8 ? 0.84 : 1);
     const large = ['ship', 'lighthouse', 'palm', 'column', 'obelisk', 'arch', 'igloo', 'tent', 'head', 'dock'].includes(kind);
     add(x, z, (ctx) => prop(ctx, kind, P(x, z, 0), cam.ks * k, t, night, light), kind === 'dock' ? -0.5 : 0,
-      { key: propSite, cover: large ? 'local' : 'whole', bounds: () => worldBox(x, z, (kind === 'ship' ? 3.35 : 2.8) * k, (kind === 'gull' ? 4.1 : 5.8) * k, 0.8) });
+      { id: 'prov:' + kind, key: propSite, cover: large ? 'local' : 'whole', bounds: () => worldBox(x, z, (kind === 'ship' ? 3.35 : 2.8) * k, (kind === 'gull' ? 4.1 : 5.8) * k, 0.8) });
   }
 }
 function edgeBand(ctx, loc, t, P) {

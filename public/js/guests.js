@@ -1236,7 +1236,7 @@ function groundRing(ctx, x, z, R, col, w) {
   for (let i = 0; i <= 32; i++) { const th = (i / 32) * TAU, px = c[0] + ax[0] * Math.cos(th) + bx[0] * Math.sin(th), py = c[1] + ax[1] * Math.cos(th) + bx[1] * Math.sin(th); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
   ctx.stroke();
 }
-function drawKeepsake(id, ctx, x, y, s, t, night, light) {
+export function drawKeepsake(id, ctx, x, y, s, t, night, light) {
   if (id === 'pixelFlag') {
     line(ctx, [[x, y], [x, y - 2.4 * s]], PAL.woodDark, s * 0.09);
     const px = Math.max(1, Math.round(s * 0.16)), fr = Math.floor(t * 2) % 2, cols = [PAL.coral, PAL.cream, PAL.teal];
@@ -1580,7 +1580,7 @@ export function portrait(k, mode = 'color') {
   statueCache.set(key, out);
   return out;
 }
-const statueSprite = (k) => portrait(k, 'stone');
+export const statueSprite = (k) => portrait(k, 'stone');
 export function statueCost(n = (S.statues || []).length) { return { gold: Math.round((60000 * 1.6 ** n) / 1000) * 1000, stone: 500 + 250 * n }; }
 export const STATUE_MAX = STATUE_SPOTS.length;
 

@@ -34,6 +34,7 @@ import { setLang } from './i18n.js';
 import * as UI from './ui.js';
 import { invalidateStatic } from './render.js';
 import { DIR } from './artdir.js';
+import * as LA from './lab-assets.js';
 
 const STAGES = ['travel', 'choice', 'wonder', 'camp', 'boss', 'discovery'];
 const GLASS = ['peek', 'washer', 'plane', 'knock', 'morning', 'night', 'photo'];
@@ -548,6 +549,39 @@ const RIG_API = {
     return gs;
   },
 };
+
+// ---------------------------------------------------------------- the asset catalog (lab-assets.js): find, open, preview, reveal
+const PAINTER_MODULES = ['adv-art', 'adv-cine', 'adv-scenery', 'adventure', 'art', 'atmos', 'aurora', 'celebrations', 'easter-eggs', 'fire', 'focus', 'guests',
+  'iw-build', 'layout', 'living', 'moments', 'pasture', 'rifts', 'rig', 'sky-events', 'sky', 'spectacles', 'watercolor', 'weathering', 'wonders'];
+const ASSETS = {
+  cats: LA.CATS, listing: LA.listing, search: LA.search, get: (id, variant) => { const e = LA.entry(id); return e ? LA.summary(e, variant) : null; },
+  preview: LA.preview, screenBox: LA.screenBox, unfocus: LA.unfocus,
+  // put the entry on screen in this frame: its conditions, its sandbox state and its trigger; o.close adds the close-up camera
+  show(id, o = {}) {
+    const e = LA.entry(id); if (!e) return { ok: false, error: 'unknown asset ' + id };
+    const v = o.variant ?? e.def;
+    if (o.fresh !== false) reset();
+    const r = LA.reveal(id, v, look);
+    let ran = null;
+    if (o.trigger !== false) {
+      if (e.runModel) ran = { ok: RIG_API.scene(e.runModel, 0, true) };
+      else if (e.run) ran = run(...(e.runVariant ? e.runVariant(v) : e.run));
+    }
+    if (o.close) LA.focus(id, v, o.zoom || 2.2); else LA.unfocus();
+    return { ...r, ran, ok: r.ok && (!ran || ran.ok !== false) };
+  },
+  close: (id, variant, zoom) => LA.focus(id, variant, zoom),
+  async coverage(o = {}) {
+    const modules = {};
+    for (const m of PAINTER_MODULES) modules[m] = await import('./' + m + '.js');
+    // the sandbox kingdom is put back as it was afterwards (reveals raise levels and place things)
+    const before = JSON.stringify(W.S), st = state();
+    const restore = () => { const s = JSON.parse(before); for (const k of Object.keys(W.S)) if (!(k in s)) delete W.S[k]; Object.assign(W.S, s); look({ loc: st.loc, season: st.season, day: st.day }); repaint(); };
+    try {
+      return await LA.coverage(look, { modules, run: o.run === false ? null : run, reset, restore, show: o.scene === false ? null : ASSETS.show, trace: o.trace });
+    } finally { restore(); }
+  },
+};
 export function install(ctx) {
   hook.fitKingdom = ctx.fitKingdom; hook.advance = ctx.advance;
   setInterval(calmTick, 100);
@@ -556,7 +590,7 @@ export function install(ctx) {
     weather: p.get('weather') || undefined, loc: p.get('loc') || undefined, ui: p.get('ui') || undefined, calm: p.get('calm') !== '0' });
   if (p.get('freeze') === '0') LS.day = null;
   if (p.get('hold') === '1') hold(true);
-  window.LAB = { rig: RIG_API, look, state, hold, advance, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), W, cam };
+  window.LAB = { rig: RIG_API, look, state, hold, advance, run, catalog: listing, sheet, families: () => Object.keys(FAMILIES), inventory, measure, snap, gallery, reset, sweep, sweepState: () => ({ ...SWEEP }), assets: ASSETS, W, cam };
   document.documentElement.dataset.lab = 'ready';
   window.parent?.postMessage?.({ lab: 'ready' }, location.origin);
 }

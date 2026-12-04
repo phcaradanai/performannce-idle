@@ -41,6 +41,7 @@ import { craftFraming, framingLights, framingGlow, craftFence } from './craft-pr
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFraming } from './iw-land.js';
 import { iwLaundry } from './iw-build.js';
 import { foregroundY } from './cam.js';
+import { TRACE } from './lab-trace.js';
 
 export const hits = [];     // clickable screen regions, rebuilt every frame (top-most last)
 export const hover = { x: -1, y: -1, item: null };
@@ -972,14 +973,17 @@ function drawPond(ctx, t, night = 0) {
 // ------------------------------------------------------------------ scene graph
 let items = [];
 let foreground = [];
-function add(x, z, fn, bias = 0, occlusion = null) { items.push({ k: depthKey(x, z) + bias, fn, occlusion }); }
+function add(x, z, fn, bias = 0, occlusion = null) {
+  if (TRACE.on && occlusion) { const k = occlusion.key; TRACE.items.add(typeof k === 'string' ? k : (occlusion.id || k?.kind || 'object')); }
+  items.push({ k: depthKey(x, z) + bias, fn, occlusion });
+}
 function solid(key, x, z, half, rise, cover = 'local', id = null, drop = 1) {
   return { key, id, cover, bounds: () => worldBox(x, z, half, rise, drop) };
 }
 function treeLimits(o) {
   return [Math.max(2, o.size * 2.45), Math.max(3, o.size * 6.6)];
 }
-function hit(x0, y0, x1, y1, kind, ref, label) { hits.push({ x0, y0, x1, y1, kind, ref, label }); }
+function hit(x0, y0, x1, y1, kind, ref, label) { if (TRACE.on) TRACE.hits.add(typeof ref === 'string' ? kind + ':' + ref : kind); hits.push({ x0, y0, x1, y1, kind, ref, label }); }
 
 function spriteHit(s, sx, sy, kind, ref, label, scale = 1) { hit(sx - s.ax * scale, sy - s.ay * scale, sx + (s.w - s.ax) * scale, sy, kind, ref, label); }
 // Directional palette-tinted cast shadow on the ground plane, driven by the warm upper-left sun.

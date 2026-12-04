@@ -280,6 +280,48 @@ shadows and material marks. Three outcomes are recorded:
 **Cost.** Rebuilt and conformed sprites are cached, so they cost nothing per frame once built. A keyed `inkWrap` costs
 about 0.003 ms on a cached frame and 0.07 ms when it rebuilds (measured in the browser).
 
+## 12. Visual Lab asset catalog (2026-12-04)
+
+**Why the Barn was missing.** The Cozy Barn and the farmyard upgrades (scarecrow, beehives, trough) were painted inline
+in `collectPasture` (`js/pasture.js`), not by a `*Sprite()` painter. The Lab's lists only knew sprites and registries,
+so nothing pointed at them. The painters are now exported as `drawBarn`, `drawScarecrow`, `drawHives` and `drawTrough`.
+The scene is pixel-identical: Crafted Ink diff 0 px; Living Ink differed only in the live sky.
+
+**The catalog.** `js/lab-assets.js` lists 513 entries in 16 categories, each found by the name players know.
+
+| Category | Entries | Built from |
+| --- | --- | --- |
+| Buildings | 29 | castle (keep 0–3), gate (Lv 1–5, plus the province shore gate), four house styles (Lv 1–5), plot, archer/mage towers (Lv 1–5), windmill, granary, forge, mine, Elder Oak, **Cozy Barn (Lv 1–3)**, every grand project (Lv 1–3; spire floors 1–10), construction site, rift, sky isles |
+| Farm | 4 | scarecrow, beehives, trough, wheat field |
+| Props | 36 | village props, garden ornaments, every keepsake (22), the statue walk (one state per visitor) |
+| Provinces | 36 | every province prop (coast, dune, tundra), the four provinces, the Rift packs |
+| Vegetation | 12 | nine tree types (grown, young), bush colours, rock, every flower species |
+| Characters | 47 | villagers by role and tool, every visitor, heroes (all outfits), expedition NPCs, Biscuit, rigged event characters |
+| Creatures | 57 | farm animals (3 coats), companions, foes (normal and elite), expedition guardians, rare creatures |
+| Cameos | 26 | every road and sky cameo; the rigged ones open in the model workspace |
+| Events | 85 | celebrations, spectacles, sightings, small wonders, glass moments, Easter eggs, every expedition stage |
+| Sky, Weather, Terrain, Effects | 34 | clouds, sun/moon/stars, light shafts, sky charms, sky events (aurora, sandstorm, pirate fleet, starry night), all weathers, snow, lightning, four seasons, pond, road, fences, fire, banner, glow, machine readings |
+| Atelier, Grand works, Scenes & tools | 147 | every cosmetic by slot, every grand-work style, focus places, telemetry |
+
+**Coverage result** (`node tools/lab-coverage.mjs`, both docks, Classic, three consecutive runs):
+
+| Dock | Entries found | Stills and states rendered | Placed and found in the live scene | Scene tokens traced and claimed | Painters not assets (with reason) | Gaps |
+| --- | --- | --- | --- | --- | --- | --- |
+| bottom 1600×230 (side) | 513/513 | 398/398 | 190 | 182/182 | 10 | 0 |
+| left 330×800 (top) | 513/513 | 398/398 | 192 | 182/182 | 10 | 0 |
+
+The other entries are events or scene-only things. Their triggers all ran without error.
+
+Found and fixed by the check:
+
+- the Barn and farmyard (above);
+- five village props without a locator (lamp, sign, crates, barrel, ruin), now found from the game's own decor list;
+- three keepsakes laid in world space (garland, crop circle, lily lamps), now opened on the scene;
+- province props, which had no focus id, so the focus camera could not fade what hid them. They now carry
+  `prov:<kind>` and are traced one by one;
+- a **render crash**: `iw-people.js` drew a head shade with a negative `arc` radius when a villager was very small (the
+  330 px dock). The throw stopped the frame drawing. It is now clamped.
+
 ## 11. Open issues
 
 Observed but not changed:
@@ -301,9 +343,13 @@ Observed but not changed:
   wonder that is faint at the chosen hour (night-only ones at noon) may come back as the whole frame: set the Lab's
   time first. Rare creatures fade in over several seconds, and triggering one sets its season and hour, which re-tints
   the clouds: at the default times their tile can show a cloud instead of the animal (give them later times such as
-  `7,12,20`). Keepsakes have no catalog group yet.
+  `7,12,20`). Keepsakes are now in the asset catalog (Props), see §12.
 - **Pixel-floor helpers remain.** `EL`/`CI` in `adv-art.js` and `ell`/`circ` in `living.js` floor radii at 0.1 and are
   safe only in pixel space. New model-unit code must use floor-free helpers (Model Bible §7).
+- **The igloos hide behind the eastern pines** in the side view, in both kingdoms. They are drawn, but the wild pines at
+  x 74–94 stand in front. The Lab's *Close up in scene* fades the pines; in play they stay covered. This is a composition
+  question for the tundra scene, not a Lab gap.
+- **The coast buoy is outside the bottom dock** (x 92, far side): it shows in the vertical dock only.
 - **Lab frames can keep a stale module** after an edit. If a change does not show, reload the frame (or the page)
   before judging.
 - **Pasture in the vertical dock.** The animals graze behind the barn there, so in the scene only their labels show.

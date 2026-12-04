@@ -17,9 +17,13 @@ it still follow `lang`.
 
 | Area | What you get |
 | --- | --- |
+| **Assets** (the catalog) | Everything the game draws: 513 entries in 16 categories players recognise (Buildings, Farm, Props, Vegetation, Terrain, Sky, Weather, Effects, Characters, Creatures, Cameos, Events, Atelier, Grand works, Provinces, Scenes & tools). Each entry has the game's own name (its `tr()` label), common aliases and its visually distinct states: upgrade levels, house styles, coats, elites. It is built from the registries in `js/lab-assets.js`, so new content appears by itself. |
+| **Search** | Results are ranked: exact name, then alias, then prefix and word matches. *barn* puts the Cozy Barn first, *igloo* the tundra igloo, *aurora* the sky event. **Enter** opens the first result and **Esc** clears the box. The trigger buttons below filter with the same query. |
+| **Inspector** | Opens above the frames when you click an entry. You get: <ul><li>a **live preview** per frame, so versions compare side by side, painted by the real painter on a plain ground. **Close-up** paints it large (not enlarged); **Game size** uses the first frame's real scale with pixels enlarged 3×.</li><li>**Side/Top** view, a **State** picker for upgrade levels, and **Classic/Watercolor** in one click.</li><li>Beside the preview, the **live frame cropped to where the thing stands**, ringed.</li><li>**◎ Show in scene**: applies what the thing needs to appear (province, season, hour, weather, a built level or an unlock in the sandbox) and runs it if it is an event. The header controls follow.</li><li>**🔍 Close up in scene**: the game's own focus camera. Things in front of it fade, as they do for players.</li><li>For events: **▶ Trigger**, **❚❚ Pause**, **⟲ Replay** and **⏭ +0.5 s**, across every frame.</li><li>**✎ Edit model** opens a rigged asset in the model workspace. **⤓ Save PNG** is optional.</li></ul>It works in the `young` kingdom too: the Barn opens there, and can be shown in the scene before it is built. |
+| **Asset links** | `lab.html#asset=barn` opens the Barn and `#asset=barn&variant=3` opens it at Lv 3. Others: `#asset=pprop:igloo`, `#asset=moment:aurora`, `#asset=cameo:steamTrain`. Editing the hash opens another asset without a reload. `&q=tower` pre-fills the search. |
 | **Compare** | One or more live game frames side by side: Showcase, Normal vs Watercolor, four palettes, four hours, five dock sizes (1600×230 to 285×800), bottom strip in both modes, four provinces, four seasons. |
 | **Look controls** | Palette, art mode, time of day (frozen), season, weather (held), province, display mode, language, *Kingdom* (`full` = everything built, met and owned; `young` = a brand-new save). A frame keeps its own comparison setting (the "ember" frame stays ember). |
-| **Catalog** | Every inspectable thing, read from the game's registries (≈420 items): visitors, cameos, Easter eggs, wonders, glass moments, sightings and sky events, rare creatures, celebrations, spectacles and sky charms, every foe (and its elite), every expedition destination × stage, companions, ambience, every Atelier item by slot, grand-work styles, weather, provinces, Rift packs, focus places, telemetry scenarios. Click to trigger in every frame. |
+| **Triggers** (the first catalog) | Every inspectable thing, read from the game's registries (≈420 items): visitors, cameos, Easter eggs, wonders, glass moments, sightings and sky events, rare creatures, celebrations, spectacles and sky charms, every foe (and its elite), every expedition destination × stage, companions, ambience, every Atelier item by slot, grand-work styles, weather, provinces, Rift packs, focus places, telemetry scenarios. Click to trigger in every frame. |
 | **Calm** (on by default) | Holds random arrivals (visitors, cameos, sightings, glass moments, sky events, spectacles, the nightly starry roll) so only what you trigger is on screen. Villagers, waves and ambient life carry on. |
 | **Same start everywhere** | `Math.random` is one seeded stream in the Lab. A reload paints the same kingdom, and each trigger reseeds first, so every compared frame starts the event the same way. |
 | **Storyboard** | Runs a whole catalog group in turn and keeps stills at chosen times (e.g. `1,3.5,7` s) in one table. |
@@ -46,6 +50,17 @@ LAB.catalog();   LAB.sheet('mobs', canvas, { ks: 40, view: 'top', silhouette: tr
 await LAB.sweep({ wait: 700 });        // smoke test: triggers every item, returns anything that threw
 LAB.snap(360);   LAB.inventory();      LAB.state();
 await LAB.gallery('celebrations', { only: ['fireworks'], times: [1, 2.5, 4.5, 7] })   // → items: { name, box, url (crop), cut (cut-out PNG), ks }
+```
+
+The asset catalog (`js/lab-assets.js`):
+
+```js
+LAB.assets.search('barn');               // ranked [{ id, name, cat, aliases, variants, need, … }]
+LAB.assets.get('barn', '3');             // one entry; need = what it takes to appear in that state
+LAB.assets.preview('barn', canvas, { variant: '3', view: 'top', fit: true })   // the real painter, fitted to the canvas
+LAB.assets.show('pprop:igloo', { close: true })   // conditions + sandbox state + trigger, then the focus camera
+LAB.assets.screenBox('barn');            // where it is on screen now, from the renderer's own click boxes
+await LAB.assets.coverage();             // the coverage check below, in this frame
 ```
 
 Rigged models (Living Ink frames):
@@ -88,6 +103,34 @@ the wall clock, and one long `advance(52)` per frame in turn lets them drift.
 
 Normal pages pay nothing: the guard returns at once without `lab=1`, and `lab.js` is only imported in Lab mode.
 
+## Coverage check
+
+```
+node tools/lab-coverage.mjs                         # dev server on 7788; for another port pass its base:
+node tools/lab-coverage.mjs http://localhost:7789
+```
+
+Headless Chrome opens two docks: the bottom dock (1600×230, side view) and the left dock (330×800, top view). It runs
+`LAB.assets.coverage()` in each. An entry counts as covered only when it can be:
+
+- **found**: searching its own name returns it;
+- **opened**: every state paints visible pixels with the real painter, and every trigger runs;
+- **rendered**: once revealed, the renderer really drew it on screen (read from its own click boxes), or its place
+  projects inside a dock.
+
+Two more checks catch assets the catalog does not know about yet:
+
+- every exported painter (`draw*`, `*Sprite`) in the game's modules belongs to an entry (`uses`), or is listed in
+  `NOT_ASSETS` with the reason;
+- `js/lab-trace.js` records what the renderer adds to the scene: depth-sorted items, click boxes and sprite families. It
+  does this in every province, in summer and winter, by day and by night. Each record must be claimed by an entry
+  (`probe`) or listed in `TRACE_PARTS`.
+
+The tool exits 1 and lists the gaps. With a failure it also prints any page errors, since a render that throws stops
+drawing. That is how the negative-radius bug in `iw-people.js` was found. A headless frame that stalls without an error
+is run once more. Removing the Barn entry makes the check fail three ways: `pasture.drawBarn`, `item:barn` and
+`hit:barn:barn` are all unclaimed.
+
 ## Extending it
 
 New content usually appears by itself, because the catalog is built from the registries (`GUESTS`, `cameos`, `MOBS`,
@@ -95,6 +138,15 @@ New content usually appears by itself, because the catalog is built from the reg
 
 1. give it a debug starter next to its system (most have one: `guestDebug.start`, `wonderDebug.start`, …);
 2. add one `G(...)` group in `catalog()` in `js/lab.js`, and, if it is a figure, one entry in `FAMILIES`;
-3. if it depends on saved state, make sure the `full` fixture in `seed()` owns or unlocks it.
+3. if it depends on saved state, make sure the `full` fixture in `seed()` owns or unlocks it;
+4. if it is drawn inline, not through a registry the catalog already reads, give it one entry in `build()` in
+   `js/lab-assets.js`. The entry needs:
+   - a name and aliases;
+   - its painter (export it from its module, as `drawBarn` is) and its states;
+   - what it `need`s to appear;
+   - how to find it: `hit` on its click box, or an `anchor`;
+   - the `probe` tokens the trace sees.
+
+Then run `node tools/lab-coverage.mjs`. It fails until the new thing can be found, opened and rendered.
 
 Run `LAB.sweep()` once afterwards: an empty error list means every item still starts and draws.

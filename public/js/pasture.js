@@ -553,6 +553,75 @@ export function drawAnimal(g, a, u, t, o = {}) {
   g.restore();
 }
 
+// ------------------------------------------------------------------ farm painters (the game and the Visual Lab draw with these)
+// The Cozy Barn at screen point (x, y), s = px per world unit, lvl 1-3 (wider and taller each level; Lv3 has a blue roof).
+export function drawBarn(ctx, x, y, s, lvl, { top = cam.view === 'top', night = 0, light = null } = {}) {
+  const p = [x, y];
+  const w = (2.4 + lvl * 0.25) * s, h = (top ? 1.0 : 1.55 + lvl * 0.12) * s;
+  const rd = 0.42 * s, ry = rd * (top ? 0.5 : 0.34);
+  const wallCol = mixHex(PAL.coral, PAL.wood, 0.25);
+  const roofCol = lvl >= 3 ? PAL.roofBlue : PAL.roofSand;
+  // directional cast shadow + contact shadow
+  ctx.fillStyle = alpha(theme.shadeCol, 0.20); ell(ctx, p[0] + w * 0.24, p[1] + 0.08 * s, w * 0.72, 0.26 * s);
+  ctx.fillStyle = alpha(theme.shadeCol, 0.28); ell(ctx, p[0], p[1], w * 0.58, 0.22 * s);
+  // 3/4 shaded right return wall
+  ctx.fillStyle = mixHex(shade(wallCol, 0.26), theme.shadeCol, 0.25);
+  ctx.beginPath(); ctx.moveTo(p[0] + w / 2, p[1]); ctx.lineTo(p[0] + w / 2 + rd, p[1] - ry); ctx.lineTo(p[0] + w / 2 + rd, p[1] - h - ry); ctx.lineTo(p[0] + w / 2, p[1] - h); ctx.closePath(); ctx.fill();
+  // front wall lit from upper-left
+  const wg = ctx.createLinearGradient(p[0] - w / 2, 0, p[0] + w / 2, 0);
+  wg.addColorStop(0, tint(wallCol, 0.22)); wg.addColorStop(1, shade(wallCol, 0.12));
+  ctx.fillStyle = wg; ctx.fillRect(p[0] - w / 2, p[1] - h, w, h);
+  // eave cast shadow onto upper wall
+  const es = ctx.createLinearGradient(0, p[1] - h, 0, p[1] - h + 0.28 * s);
+  es.addColorStop(0, alpha(theme.shadeCol, 0.34)); es.addColorStop(1, alpha(theme.shadeCol, 0));
+  ctx.fillStyle = es; ctx.fillRect(p[0] - w / 2, p[1] - h, w, 0.28 * s);
+  // barn door with X brace
+  ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1.2, s * 0.08);
+  ctx.strokeRect(p[0] - w * 0.24, p[1] - h * 0.72, w * 0.48, h * 0.72);
+  ctx.beginPath(); ctx.moveTo(p[0] - w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] + w * 0.24, p[1]); ctx.moveTo(p[0] + w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] - w * 0.24, p[1]); ctx.stroke();
+  // 3D gambrel roof: shaded right roof sweep + lit front gable
+  ctx.fillStyle = mixHex(shade(roofCol, 0.30), theme.shadeCol, 0.26);
+  ctx.beginPath();
+  ctx.moveTo(p[0] + w * 0.58, p[1] - h);
+  ctx.lineTo(p[0] + w * 0.58 + rd, p[1] - h - ry);
+  ctx.lineTo(p[0] + w * 0.35 + rd, p[1] - h - 0.65 * s - ry);
+  ctx.lineTo(p[0] + rd * 0.85, p[1] - h - 0.95 * s - ry * 0.75);
+  ctx.lineTo(p[0], p[1] - h - 0.95 * s);
+  ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s);
+  ctx.closePath(); ctx.fill();
+  const rg = ctx.createLinearGradient(p[0] - w * 0.6, p[1] - h - 0.95 * s, p[0] + w * 0.6, p[1] - h);
+  rg.addColorStop(0, tint(roofCol, 0.26)); rg.addColorStop(1, shade(roofCol, 0.16));
+  ctx.fillStyle = rg;
+  ctx.beginPath(); ctx.moveTo(p[0] - w * 0.6, p[1] - h); ctx.lineTo(p[0] - w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0], p[1] - h - 0.95 * s); ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0] + w * 0.58, p[1] - h); ctx.closePath(); ctx.fill();
+  if (night > 0.2) light?.(p[0], p[1] - h * 0.75, s * 2.2, PAL.emberHot, night * 0.8);
+  return { w, h };
+}
+
+export function drawScarecrow(ctx, x, y, s) {
+  const p = [x, y];
+  ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.4, s * 0.1);
+  ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 1.35 * s); ctx.moveTo(p[0] - 0.5 * s, p[1] - 0.95 * s); ctx.lineTo(p[0] + 0.5 * s, p[1] - 0.95 * s); ctx.stroke();
+  ctx.fillStyle = PAL.teal; ctx.fillRect(p[0] - 0.18 * s, p[1] - 1.05 * s, 0.36 * s, 0.52 * s);
+  ctx.fillStyle = PAL.wheat; circ(gOr(ctx), p[0], p[1] - 1.22 * s, 0.17 * s);
+  ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(p[0] - 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0] + 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0], p[1] - 1.62 * s); ctx.closePath(); ctx.fill();
+}
+export function drawHives(ctx, x, y, s, t = 0) {
+  const p = [x, y];
+  for (const ox of [-0.35, 0.35]) {
+    ctx.fillStyle = PAL.wheat; ell(ctx, p[0] + ox * s, p[1] - 0.35 * s, 0.25 * s, 0.34 * s);
+    ctx.fillStyle = PAL.woodDark; circ(ctx, p[0] + ox * s, p[1] - 0.18 * s, 0.06 * s);
+  }
+  ctx.fillStyle = PAL.gold;
+  for (let i = 0; i < 4; i++) {
+    const bx = p[0] + Math.sin(t * 3.1 + i * 2) * 0.55 * s, by = p[1] - 0.7 * s + Math.cos(t * 4.2 + i) * 0.22 * s;
+    ctx.fillRect(bx - 1, by - 1, 2.2, 2.2);
+  }
+}
+export function drawTrough(ctx, x, y, s) {
+  const p = [x, y];
+  ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);
+  ctx.fillStyle = PAL.water; ctx.fillRect(p[0] - 0.55 * s, p[1] - 0.33 * s, 1.1 * s, 0.14 * s);
+}
 export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night) {
   if (!W) return;
   const f = ensureFarm();
@@ -565,44 +634,8 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const bz = safeZ(bp.x, bp.z);
     if (onScreenX(bp.x, 5)) add(bp.x, bz, (ctx) => {
       const p = Pc(bp.x, bz, 0), s = cam.ks * sceneryScale(bp.x, bz);
-      const w = (2.4 + f.barn * 0.25) * s, h = (top ? 1.0 : 1.55 + f.barn * 0.12) * s;
-      const rd = 0.42 * s, ry = rd * (top ? 0.5 : 0.34);
-      const wallCol = mixHex(PAL.coral, PAL.wood, 0.25);
-      const roofCol = f.barn >= 3 ? PAL.roofBlue : PAL.roofSand;
-      // directional cast shadow + contact shadow
-      ctx.fillStyle = alpha(theme.shadeCol, 0.20); ell(ctx, p[0] + w * 0.24, p[1] + 0.08 * s, w * 0.72, 0.26 * s);
-      ctx.fillStyle = alpha(theme.shadeCol, 0.28); ell(ctx, p[0], p[1], w * 0.58, 0.22 * s);
-      // 3/4 shaded right return wall
-      ctx.fillStyle = mixHex(shade(wallCol, 0.26), theme.shadeCol, 0.25);
-      ctx.beginPath(); ctx.moveTo(p[0] + w / 2, p[1]); ctx.lineTo(p[0] + w / 2 + rd, p[1] - ry); ctx.lineTo(p[0] + w / 2 + rd, p[1] - h - ry); ctx.lineTo(p[0] + w / 2, p[1] - h); ctx.closePath(); ctx.fill();
-      // front wall lit from upper-left
-      const wg = ctx.createLinearGradient(p[0] - w / 2, 0, p[0] + w / 2, 0);
-      wg.addColorStop(0, tint(wallCol, 0.22)); wg.addColorStop(1, shade(wallCol, 0.12));
-      ctx.fillStyle = wg; ctx.fillRect(p[0] - w / 2, p[1] - h, w, h);
-      // eave cast shadow onto upper wall
-      const es = ctx.createLinearGradient(0, p[1] - h, 0, p[1] - h + 0.28 * s);
-      es.addColorStop(0, alpha(theme.shadeCol, 0.34)); es.addColorStop(1, alpha(theme.shadeCol, 0));
-      ctx.fillStyle = es; ctx.fillRect(p[0] - w / 2, p[1] - h, w, 0.28 * s);
-      // barn door with X brace
-      ctx.strokeStyle = PAL.cream; ctx.lineWidth = Math.max(1.2, s * 0.08);
-      ctx.strokeRect(p[0] - w * 0.24, p[1] - h * 0.72, w * 0.48, h * 0.72);
-      ctx.beginPath(); ctx.moveTo(p[0] - w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] + w * 0.24, p[1]); ctx.moveTo(p[0] + w * 0.24, p[1] - h * 0.72); ctx.lineTo(p[0] - w * 0.24, p[1]); ctx.stroke();
-      // 3D gambrel roof: shaded right roof sweep + lit front gable
-      ctx.fillStyle = mixHex(shade(roofCol, 0.30), theme.shadeCol, 0.26);
-      ctx.beginPath();
-      ctx.moveTo(p[0] + w * 0.58, p[1] - h);
-      ctx.lineTo(p[0] + w * 0.58 + rd, p[1] - h - ry);
-      ctx.lineTo(p[0] + w * 0.35 + rd, p[1] - h - 0.65 * s - ry);
-      ctx.lineTo(p[0] + rd * 0.85, p[1] - h - 0.95 * s - ry * 0.75);
-      ctx.lineTo(p[0], p[1] - h - 0.95 * s);
-      ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s);
-      ctx.closePath(); ctx.fill();
-      const rg = ctx.createLinearGradient(p[0] - w * 0.6, p[1] - h - 0.95 * s, p[0] + w * 0.6, p[1] - h);
-      rg.addColorStop(0, tint(roofCol, 0.26)); rg.addColorStop(1, shade(roofCol, 0.16));
-      ctx.fillStyle = rg;
-      ctx.beginPath(); ctx.moveTo(p[0] - w * 0.6, p[1] - h); ctx.lineTo(p[0] - w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0], p[1] - h - 0.95 * s); ctx.lineTo(p[0] + w * 0.35, p[1] - h - 0.65 * s); ctx.lineTo(p[0] + w * 0.58, p[1] - h); ctx.closePath(); ctx.fill();
+      const { w, h } = drawBarn(ctx, p[0], p[1], s, f.barn, { top, night, light });
       if (isHover?.('barn')) hoverRing?.(ctx, p[0], p[1], w * 0.62, PAL.cream, t);
-      if (night > 0.2) light(p[0], p[1] - h * 0.75, s * 2.2, PAL.emberHot, night * 0.8);
       hit(p[0] - w * 0.55, p[1] - h - s, p[0] + w * 0.55, p[1] + 2, 'barn', 'barn', tr('lbl.barn'));
     }, 0, { id: 'pasture', key: 'barn', cover: 'local',
       bounds: () => worldBox(bp.x, bz, 2.65, 3.5) });
@@ -613,11 +646,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const sx = 11.5, sz = safeZ(sx, -3.9);
     if (onScreenX(sx, 3)) add(sx, sz, (ctx) => {
       const p = Pc(sx, sz, 0), s = cam.ks;
-      ctx.strokeStyle = PAL.wood2; ctx.lineWidth = Math.max(1.4, s * 0.1);
-      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 1.35 * s); ctx.moveTo(p[0] - 0.5 * s, p[1] - 0.95 * s); ctx.lineTo(p[0] + 0.5 * s, p[1] - 0.95 * s); ctx.stroke();
-      ctx.fillStyle = PAL.teal; ctx.fillRect(p[0] - 0.18 * s, p[1] - 1.05 * s, 0.36 * s, 0.52 * s);
-      ctx.fillStyle = PAL.wheat; circ(gOr(ctx), p[0], p[1] - 1.22 * s, 0.17 * s);
-      ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(p[0] - 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0] + 0.3 * s, p[1] - 1.32 * s); ctx.lineTo(p[0], p[1] - 1.62 * s); ctx.closePath(); ctx.fill();
+      drawScarecrow(ctx, p[0], p[1], s);
     }, 0, { key: 'scarecrow', cover: 'whole', bounds: () => worldBox(sx, sz, 0.9, 2.1) });
   }
 
@@ -626,15 +655,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const hx = 15.5, hz = safeZ(hx, -5.0);
     if (onScreenX(hx, 3)) add(hx, hz, (ctx) => {
       const p = Pc(hx, hz, 0), s = cam.ks;
-      for (const ox of [-0.35, 0.35]) {
-        ctx.fillStyle = PAL.wheat; ell(ctx, p[0] + ox * s, p[1] - 0.35 * s, 0.25 * s, 0.34 * s);
-        ctx.fillStyle = PAL.woodDark; circ(ctx, p[0] + ox * s, p[1] - 0.18 * s, 0.06 * s);
-      }
-      ctx.fillStyle = PAL.gold;
-      for (let i = 0; i < 4; i++) {
-        const bx = p[0] + Math.sin(t * 3.1 + i * 2) * 0.55 * s, by = p[1] - 0.7 * s + Math.cos(t * 4.2 + i) * 0.22 * s;
-        ctx.fillRect(bx - 1, by - 1, 2.2, 2.2);
-      }
+      drawHives(ctx, p[0], p[1], s, t);
     }, 0, { key: 'hives', cover: 'whole', bounds: () => worldBox(hx, hz, 1.1, 1.35) });
   }
 
@@ -644,8 +665,7 @@ export function collectPasture({ add, light, hit, isHover, hoverRing }, t, night
     const tx = tp.x, tz = safeZ(tx, tp.z);
     if (onScreenX(tx, 3)) add(tx, tz, (ctx) => {
       const p = Pc(tx, tz, 0), s = cam.ks;
-      ctx.fillStyle = PAL.wood; ctx.fillRect(p[0] - 0.65 * s, p[1] - 0.36 * s, 1.3 * s, 0.36 * s);
-      ctx.fillStyle = PAL.water; ctx.fillRect(p[0] - 0.55 * s, p[1] - 0.33 * s, 1.1 * s, 0.14 * s);
+      drawTrough(ctx, p[0], p[1], s);
     }, 0, { key: 'trough', cover: 'whole', bounds: () => worldBox(tx, tz, 0.9, 0.75) });
   }
 
