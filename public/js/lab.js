@@ -18,7 +18,7 @@ import { SPECTACLE_KEYS, SKY_CHARMS, spectacleDebug } from './spectacles.js';
 import { MOMENT_KEYS, CREATURE_KEYS, lifeDebug } from './moments.js';
 import { skyEventDebug } from './sky-events.js';
 import { COMPANIONS, COMPANION_U, AMBIENCE_LIST, drawCompanion } from './living.js';
-import { drawBiscuit, BISCUIT_S } from './moments.js';
+import { drawBiscuit, BISCUIT_S, WILD_SHEET, drawWildForSheet } from './moments.js';
 import { COSMETICS, COSMETIC_GROUPS, equipCosmetic } from './cosmetics.js';
 import { PACK_KEYS, LOC_KEYS, travel, summonPack, applyLook, PROP_LIST, drawPropAt } from './rifts.js';
 import { MOBS } from './mobs.js';
@@ -29,7 +29,9 @@ import { ANIMAL_SPECIES, ANIMAL_U, drawAnimal } from './pasture.js';
 import { weatheringDebug } from './weathering.js';
 import { SCENARIOS, setScenario, tele } from './telemetry.js';
 import { vitals } from './vitals.js';
-import { FOCUS_SPOTS, focusWorldTarget } from './focus.js';
+import { FOCUS_SPOTS, focusWorldTarget, allCritters } from './focus.js';
+import { CRITTER_ART, drawCritterArt, drawDove, drawFrog, drawDragonfly, drawButterfly, drawKoi, drawLotus } from './workshop-critters.js';
+import { WORKSHOP } from './artdir.js';
 import { setMode as setUiMode, MODES as UI_MODES } from './scenic.js';
 import { setLang } from './i18n.js';
 import * as UI from './ui.js';
@@ -200,6 +202,25 @@ const FAMILIES = {
   },
   companions: () => [{ k: 'Biscuit (village cat)', w: 2, draw: (g, ks, t) => drawBiscuit(g, t, [0, 0], ks * BISCUIT_S, { face: 1, state: 'sit', x: 0, z: 0 }) },
     ...Object.keys(COMPANIONS).map((k) => ({ k, w: 2, draw: (g, ks, t, top) => { const c = COMPANIONS[k]; g.save(); g.translate(0, -(c.air || 0) * ks); drawCompanion(g, k, ks * c.size * COMPANION_U, t, { moving: false, night: 0, top }); g.restore(); } }))],
+  // the small things that live in each place you can focus on (focus-places.js), at the size they are drawn there
+  critters: () => {
+    const env0 = { t: 1.3, night: 0, day: 0.5, winter: false, top: false };
+    // (the koi, the dragonfly and the dove only draw a reaction: their bodies are the pond's and plaza's own, listed after)
+    const out = allCritters().filter((c) => !['pond.koi', 'pond.dragonfly', 'plaza.dove'].includes(c.id)).map((c) => ({ k: c.id, w: 1.6, draw: (g, ks, t, top) => {
+      const env = { ...env0, t, top, night: c.when && !c.when(env0) ? 1 : 0 };
+      const art = WORKSHOP ? CRITTER_ART[c.id] : null, u = ks * (c.size || 1) * (top ? 0.9 : 1) * 1.7 * (art ? art.k : 1);
+      if (art) drawCritterArt(art, g, u, t, { react: 0 }, env); else c.draw(g, u, t, { react: 0 }, env);
+    } }));
+    if (WORKSHOP) out.push(
+      { k: 'plaza dove', w: 1, draw: (g, ks, t) => drawDove(g, ks * 1.5, t, 1, 0) },
+      { k: 'pond frog', w: 1, draw: (g, ks) => drawFrog(g, ks * 1.3) },
+      { k: 'dragonfly', w: 1, draw: (g, ks, t) => drawDragonfly(g, ks * 0.7, 0.3, 0) },
+      { k: 'butterfly', w: 1, draw: (g, ks) => { g.translate(0, -ks * 0.3); drawButterfly(g, ks * 1.2, '#e8a4b8', 0.9); } },
+      { k: 'koi', w: 1.4, draw: (g, ks) => drawKoi(g, ks * 0.32, 0.1, { col: '#f08a4b', belly: '#fff2e0', spot: '#fff6ee' }) },
+      { k: 'pond lotus', w: 1, draw: (g, ks) => drawLotus(g, ks * 0.35, 0.9, '#f7bfd0', PAL.gold, false) });
+    return out;
+  },
+  wildlife: () => WILD_SHEET.map((k) => ({ k, w: k === 'tortoise' ? 7 : 2.6, draw: (g, ks, t) => drawWildForSheet(g, k, ks, t) })),
   animals: () => ANIMAL_SPECIES.map((sp, i) => ({ k: sp.id, w: 2, draw: (g, ks, t, top) => drawAnimal(g, { id: i, kind: sp.id, coat: 0, acc: 'none', state: 'graze', phase: 0, face: 1 }, ks * sp.size * ANIMAL_U, t, { top }) })),
   heroes: () => HERO_DEFS.flatMap((h, i) => Object.keys(ADV_OUTFITS).slice(0, 2).map((o) => ({ k: h.id + ' · ' + o, w: 1.8, draw: (g, ks, t) => drawHero(g, 0, 0, ks, i, h, { hat: ['plume', 'wizard', 'straw'][i] }, ADV_OUTFITS[o], { facing: 1 }, t) }))),
   bosses: () => DEST_ORDER.map((d) => { const b = DESTS[d].boss; return { k: d + ' · ' + b.kind, w: 6, draw: (g, ks, t) => drawBossModel(g, b.kind, ks * 2.2, b.col, b.glow, t, {}) }; }),

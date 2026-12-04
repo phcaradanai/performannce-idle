@@ -8,6 +8,8 @@ import { PAL, alpha, mixHex, shade, tint, clamp, lerp, smooth, TAU } from './uti
 import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
 import './focus-text.js';
+import { WORKSHOP } from './artdir.js';
+import { CRITTER_ART, drawCritterArt, drawDove, drawFrog, drawDragonfly, drawButterfly, drawKoi, drawLotus } from './workshop-critters.js';
 
 let W = null; // bound { S, live, GATE_X, CORE_X, coreZ, toast, burst, roadZ, earn, winter, ensureFarm, animalName }
 export function bindFocusWorld(ctx) { W = ctx; }
@@ -371,6 +373,7 @@ registerEcosystem('pondLife', {
       const sz = s * k.len * (top ? 0.85 : 1.0);
       const wag = Math.sin(t * 7 + k.ph) * 0.24;
 
+      if (WORKSHOP) { ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(ang); drawKoi(ctx, sz, wag, k); ctx.restore(); continue; }
       ctx.save();
       ctx.translate(q[0], q[1]);
       ctx.rotate(ang);
@@ -415,6 +418,7 @@ registerEcosystem('pondLife', {
       for (const [dx, dz, col] of [[-1.35, 0.38, '#f7bfd0'], [1.45, -0.35, '#fff6e4']]) {
         const lq = Pc(POND_POS.x + dx, POND_POS.z + dz, 0);
         const r = s * 0.16 * clamp(mix * 1.2);
+        if (WORKSHOP) { ctx.save(); ctx.translate(lq[0], lq[1]); drawLotus(ctx, r * 2.2, 0.9, col, PAL.gold, false); ctx.restore(); continue; }
         for (let p = 0; p < 5; p++) {
           const pa = -Math.PI * 0.85 + (p / 4) * Math.PI * 0.7;
           ctx.fillStyle = col;
@@ -435,6 +439,8 @@ registerEcosystem('pondLife', {
     const fsz = s * 0.17;
     ctx.save();
     ctx.translate(fq[0], fq[1] - hopY);
+    if (WORKSHOP) drawFrog(ctx, s * 1.3);
+    else {
     ctx.fillStyle = '#5f9c63';
     ctx.beginPath(); ctx.ellipse(0, -fsz * 0.35, fsz * 0.95, fsz * 0.65, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = '#d8e8a8';
@@ -443,6 +449,7 @@ registerEcosystem('pondLife', {
     ctx.beginPath(); ctx.arc(-fsz * 0.24, -fsz * 0.88, fsz * 0.28, 0, TAU); ctx.arc(fsz * 0.28, -fsz * 0.88, fsz * 0.28, 0, TAU); ctx.fill();
     ctx.fillStyle = PAL.ink;
     ctx.beginPath(); ctx.arc(-fsz * 0.2, -fsz * 0.9, fsz * 0.11, 0, TAU); ctx.arc(fsz * 0.32, -fsz * 0.9, fsz * 0.11, 0, TAU); ctx.fill();
+    }
     ctx.restore();
     const explore = !F.activeId ? smooth(clamp((cam.zoom - 1.45) / 0.55)) : 0;
     if ((F.activeId === 'pond' && mix > 0.45) || explore > 0.45) {
@@ -457,6 +464,11 @@ registerEcosystem('pondLife', {
         const dz = POND_POS.z + Math.cos(da * 1.4) * 0.75;
         const dq = Pc(dx, dz, 0.75 + Math.sin(t * 3 + i) * 0.18);
         const wing = Math.sin(t * 28 + i) * 0.35;
+        if (WORKSHOP) {
+          const dq2 = Pc(POND_POS.x + Math.sin(da + 0.05) * 1.9, POND_POS.z + Math.cos((da + 0.05) * 1.4) * 0.75, 0.75);
+          ctx.save(); ctx.translate(dq[0], dq[1]); if (dq2[0] < dq[0]) ctx.scale(-1, 1); drawDragonfly(ctx, s * 0.7, t, i); ctx.restore();
+          continue;
+        }
         ctx.save();
         ctx.translate(dq[0], dq[1]);
         ctx.fillStyle = i ? '#7ac6c0' : '#9ab4e8';
@@ -501,6 +513,8 @@ registerEcosystem('meadowLife', {
       const w = s * 0.16;
       ctx.save();
       ctx.translate(q[0], q[1]);
+      if (WORKSHOP) drawButterfly(ctx, s * 1.2, b.col, flap);
+      else {
       ctx.fillStyle = b.col;
       ctx.beginPath();
       ctx.ellipse(-w * 0.35 * flap, -w * 0.2, w * 0.52 * flap + 0.5, w * 0.42, -0.3, 0, TAU);
@@ -508,6 +522,7 @@ registerEcosystem('meadowLife', {
       ctx.fill();
       ctx.fillStyle = alpha(PAL.ink, 0.55);
       ctx.fillRect(-0.5, -w * 0.4, 1, w * 0.7);
+      }
       ctx.restore();
       const explore = !F.activeId ? smooth(clamp((cam.zoom - 1.45) / 0.55)) : 0;
       if (((F.activeId === 'pasture' && mix > 0.45) || explore > 0.45) && i === 1) {
@@ -562,6 +577,11 @@ registerEcosystem('plazaLife', {
       const pz = pc.z + Math.cos(t * 0.35 + i * 1.7) * 0.35;
       const peck = Math.max(0, Math.sin(t * 3.8 + i * 2.1)) * 0.08 * s;
       const q = Pc(px, pz, 0);
+      if (WORKSHOP) {
+        const f = Math.cos(t * 0.45 + i * 2) >= 0 ? 1 : -1;   // facing the way it is walking
+        ctx.save(); ctx.translate(q[0], q[1]); drawDove(ctx, s * 1.5, t, f, peck / s); ctx.restore();
+        continue;
+      }
       ctx.fillStyle = PAL.cream;
       ctx.beginPath(); ctx.ellipse(q[0], q[1] - s * 0.11, s * 0.13, s * 0.08, 0, 0, TAU); ctx.fill();
       ctx.beginPath(); ctx.arc(q[0] + (i % 2 ? 1 : -1) * s * 0.11, q[1] - s * 0.19 + peck, s * 0.06, 0, TAU); ctx.fill();
@@ -818,6 +838,8 @@ export function acceptSuggestion() {
 // Registered per place, drawn only while that place is in focus, each findable once.
 const CRITTERS = new Map();
 export function registerCritters(spot, defs) { CRITTERS.set(spot, defs); for (const d of defs) registerDiscovery(spot, d.id); }
+// every critter of every place, for the Lab's contact sheet
+export const allCritters = () => [...CRITTERS.values()].flat();
 export const focusMix = () => F.mix;
 export const focusZoom = () => F.zoom;
 export function critterHit(id) {
@@ -846,11 +868,13 @@ function drawCrittersFor(spotId, ctx, t, night, mix) {
     const pos = c.pos(t, env, st);
     if (!pos) continue;
     const q = Pc(pos[0], pos[1], pos[2] || 0);
-    const u = s * (c.size || 1) * (top ? 0.9 : 1) * 1.7;   // small things, but readable at a glance in a thin strip
+    // Workshop Ink draws each one as a small model of its own (workshop-critters.js), a little larger so it can be named
+    const art = WORKSHOP ? CRITTER_ART[c.id] : null;
+    const u = s * (c.size || 1) * (top ? 0.9 : 1) * 1.7 * (art ? art.k : 1);   // small things, but readable at a glance in a thin strip
     ctx.save();
     ctx.globalAlpha = clamp(mix);
     ctx.translate(q[0], q[1]);
-    c.draw(ctx, u, t, st, env);
+    if (art) drawCritterArt(art, ctx, u, t, st, env); else c.draw(ctx, u, t, st, env);
     ctx.restore();
     if (!isFound(c.id) && mix > 0.5) {
       // a faint twinkle where something has not been noticed yet: a nudge to look, never a marker or a tutorial

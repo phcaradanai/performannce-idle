@@ -92,6 +92,21 @@ underside rather than a flat fill. The golem (chiselled stones) and the wraith (
 are the worked examples. Compare a new foe on the *Creatures* contact sheet beside the crab, beetle, tin soldier and brute at
 the same `ks`, then on the road.
 
+**Animals (Workshop Ink).** Animal painters take an optional `part`: `'shadow'` draws only the contact shadow,
+`'body'` everything else, and none draws both. `inkedBody(ctx, x0, y0, x1, y1, paint)` in `ink.js` lays the shadow, then
+the body over the shared contour. The box must hold the whole body, with tails, antlers, necks and anything growing
+on a shell, or it will be clipped. Check the `wildlife` sheet for that. Draw a glow with `drawGlow()`: inside an inked
+figure it goes to a light layer above the figure, outside the contour. A new animal painter needs only the `part`
+split and one `inkedBody` call.
+
+**Focus critters (Workshop Ink).** A place's critters (`registerCritters` in `focus-places.js`) keep their data and
+behaviour there; their Workshop drawing lives in `workshop-critters.js` as `CRITTER_ART[id] = { k, box, draw, after, ink }`.
+`draw(g, u, t, st, env, part)` works in units of `u` with the origin where the critter touches its ground, perch or
+water, facing right; `box` is the body's box in `u` for the contour; `k` is how much larger than the old drawing it is
+shown; `after` is laid on top (a sleeper's z's, a glint); `ink: false` for light. The pond's frog, koi, lilies and
+dragonflies, the plaza doves and the meadow butterflies are drawn by their ecosystems in `focus.js` and use the
+painters exported from the same file. Judge them on the `critters` sheet at `ks` 38 (playing size), then in a close-up.
+
 | Material | How to paint it | Approved example |
 | --- | --- | --- |
 | Fur and hide | Radial volume, the belly in shade, markings clipped to the body | cow, fox kit, cat |

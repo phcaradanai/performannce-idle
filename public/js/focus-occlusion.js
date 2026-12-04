@@ -2,6 +2,7 @@
 // nearby foreground props need scratch surfaces. Pixel tests use small alpha
 // samples from those surfaces, never the game canvas.
 import { cam, Pc } from './cam.js';
+import { WORKSHOP } from './artdir.js';
 
 const SAMPLE = 80;
 const AUTO_SECONDS = 6;
@@ -71,7 +72,10 @@ export function beginOcclusion(items, selected, focusActive, dt) {
     if (!data || (selected ? data.id !== selected : !auto || data.event !== auto)) continue;
     subjects.set(it, data.bounds());
   }
-  frame = { selected, subjects, painted: [], dt, snap: resized || reduceFocusMotion(), event: auto, reveal: new Map() };
+  // Workshop Ink: people only make way for people. When a building or place is the subject, the villagers, guards and
+  // guests in front of it are what is happening there (a market crowd, a dance), so they stay whole and sharp.
+  const keepFigures = WORKSHOP && !!selected && ![...subjects.keys()].some((it) => it.occlusion.figure);
+  frame = { selected, subjects, painted: [], dt, snap: resized || reduceFocusMotion(), event: auto, reveal: new Map(), keepFigures };
   return frame;
 }
 
@@ -162,6 +166,7 @@ export function paintOcclusionItem(ctx, it, hits) {
   const data = it.occlusion;
   if (!data || !hasOcclusionWork()) { it.fn(ctx); return; }
   const target = frame.subjects.get(it);
+  if (!target && data.figure && frame.keepFigures) { memory.delete(data.key); it.fn(ctx); return; }
   const saved = data.cover && memory.get(data.key);
   if (!target && !data.cover) { it.fn(ctx); return; }
   const box = target || data.bounds();

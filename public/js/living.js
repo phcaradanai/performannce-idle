@@ -3,7 +3,8 @@
 import { PAL, alpha, mixHex, shade, tint, clamp, TAU, H } from './util.js';
 import { cam } from './cam.js';
 import { drawGlow } from './art.js';
-import { VALLEY } from './artdir.js';
+import { VALLEY, WORKSHOP } from './artdir.js';
+import { inkedBody, isInking } from './ink.js';
 
 // ------------------------------------------------------------------ companions
 // each follows a slow back-and-forth stroll with dwell time at both ends (so it pauses, looks around, sets off again)
@@ -58,11 +59,13 @@ const eye = (g, x, y, r) => { g.fillStyle = '#3b2e45'; circ(g, x, y, Math.max(0.
 
 // draws one companion with feet at (0,0), facing +x, sized by u (px per unit); returns the glow it casts (or null)
 export function drawCompanion(g, kind, u, t, o) {
+  if (WORKSHOP && !o.part && !isInking()) return inkedBody(g, -1.6 * u, -2.4 * u, 1.6 * u, 0.35 * u, (c, part) => drawCompanion(c, kind, u, t, { ...o, part: part || 'all' }));
   const m = o.moving, ph = t * 8, step = m ? Math.sin(ph) : 0, nightGlow = o.night || 0;
   // top view (vertical docks): shorter legs, a deeper back, a rounder shadow; never the side pose squashed
   const top = !!o.top, LF = top ? 0.55 : 1, BD = top ? 1.2 : 1;
   g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-  g.fillStyle = 'rgba(59,46,69,0.2)'; ell(g, 0, 0, u * 0.5, u * (top ? 0.16 : 0.1)); g.fill();
+  if (o.part !== 'body') { g.fillStyle = 'rgba(59,46,69,0.2)'; ell(g, 0, 0, u * 0.5, u * (top ? 0.16 : 0.1)); g.fill(); }
+  if (o.part === 'shadow') { g.restore(); return; }
   if (kind === 'cat') {
     // a calico house cat: a long supple body, a deep chest, thin legs with neat paws, a tail held up in a question mark,
     // a round skull with a short muzzle and tall triangular ears (Model Bible: real anatomy, then the house style)

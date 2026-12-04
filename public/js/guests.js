@@ -1368,7 +1368,7 @@ function drawStarSparkle(ctx, x, y, r, col, a) {
 function guestOcclusion(v, e, sc, x, z) {
   const y = e.pond ? 0 : v.y || 0;
   const modelScale = () => e.fit ? Math.min(sc, Math.max(4, Pc(x, z, y)[1] - 4) / (e.fit * cam.ks)) : sc;
-  return { id: 'guest:' + v.k, key: v,
+  return { id: 'guest:' + v.k, key: v, figure: true,
     bounds: () => worldBox(x, z, Math.max(3.5, e.box[0] + 0.7) * sc, (e.box[1] + 2.5) * sc, Math.max(3, y + 1.5), y),
     frame: () => worldBox(x, z, e.box[0] * modelScale(), e.box[1] * modelScale(), 0.42 * sc, y) };
 }

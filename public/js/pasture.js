@@ -3,7 +3,8 @@ import { worldBox } from './focus-occlusion.js';
 import { cam, Pc, onScreenX, topShoreZ, sceneryScale } from './cam.js';
 import { PAL, theme, alpha, mixHex, shade, tint, clamp, lerp, rand, pick, TAU, H } from './util.js';
 import { t as tr } from './i18n.js';
-import { VALLEY } from './artdir.js';
+import { VALLEY, WORKSHOP } from './artdir.js';
+import { inkedBody, isInking } from './ink.js';
 import { blit, sprite } from './art.js';
 import { barnModel, farmModel } from './valley-art.js';
 import './pasture-text.js';
@@ -351,6 +352,8 @@ function legs4(g, near, legLen, xs, w, col, foot, step, hockHind = 0.08) {
 function eyeDot(g, x, y, r, u) { g.fillStyle = H('#3b2e45'); g.beginPath(); g.arc(x, y, Math.max(0.7 / u, r), 0, TAU); g.fill(); if (r * u > 1.6) { g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(x + r * 0.3, y - r * 0.35, r * 0.38, 0, TAU); g.fill(); } }
 
 export function drawAnimal(g, a, u, t, o = {}) {
+  // Workshop Ink: the body inside one slim contour, the contact shadow outside it
+  if (WORKSHOP && !o.part && !isInking()) return inkedBody(g, -1.5 * u, -2.4 * u, 1.5 * u, 0.35 * u, (c, part) => drawAnimal(c, a, u, t, { ...o, part: part || 'all' }));
   const sp = speciesDef(a.kind);
   const coat = H(sp.coats[(a.coat || 0) % sp.coats.length]);
   const top = !!o.top, LF = top ? 0.55 : 1, BD = top ? 1.24 : 1;
@@ -362,7 +365,8 @@ export function drawAnimal(g, a, u, t, o = {}) {
 
   g.save();
   // contact shadow: rounder from above
-  g.fillStyle = alpha(ink, 0.22); g.beginPath(); pe(g, 0, 0, u * 0.48, u * (top ? 0.19 : 0.12)); g.fill();
+  if (o.part !== 'body') { g.fillStyle = alpha(ink, 0.22); g.beginPath(); pe(g, 0, 0, u * 0.48, u * (top ? 0.19 : 0.12)); g.fill(); }
+  if (o.part === 'shadow') { g.restore(); return; }
   g.translate(0, -bob);
   g.scale(a.face, 1);
   g.scale(u, u);                         // from here on, everything is in body units

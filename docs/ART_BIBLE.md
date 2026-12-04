@@ -440,6 +440,25 @@ Workshop vs Overlook*, *Starlight Concert · Workshop vs Overlook*).
   stones (lit top plane, shaded underside, one hairline crack) instead of round pebbles. The wraith's robe has a shaded far
   side, a deep hood rim and folds falling to the hem, instead of a flat cut-out. Judge them on the Lab's *Creatures*
   contact sheet beside the crab, beetle and tin soldier, and in the scene on the road.
+- **Animal linework.** Farm animals, companions, the village cat and the wild creatures (fox family, deer, white stag,
+  giant tortoise, owl, dragonling) carry the same contour as the foes, in the same colour and weight
+  (`inkedBody()` in `ink.js`). The contact shadow is painted first and stays outside the line. Light an animal casts
+  (a lantern, the star owl's brow) goes to its own layer over the figure, so a glow is never traced as a ring. A
+  creature whose box is under 15 px tall on screen stays an uninked dab of colour, so hens and ducklings never become
+  ink blots. Lab sheets: `animals`, `companions`, and the new `wildlife`.
+- **People in a building close-up.** When the focus camera is on a building or place, the villagers, guards and
+  guests standing in front of it are what is happening there (a market crowd, a dance), so the focus reveal no longer
+  fades them or blurs their edges. Trees, roofs, walls and props still clear as before, and people still clear for
+  another person when a person is the one being followed (`keepFigures` in `focus-occlusion.js`).
+- **Close-up critters are small models, not ovals.** The things that live only in a focused place (the plaza's sleeping
+  cat, doves and dropped coin, the market macaw, chest and mouse, the keep's gargoyle, raven and wisp, the pond's moon
+  lotus, frog, koi, lilies and dragonflies, the meadow's hare, owl and butterflies, the gate's sparrow, pup and firefly,
+  the mine's mole, geode and bat, the Rift's moth, wisp and shard) were a few plain ovals each and read as coloured blobs.
+  Each is now drawn with its own anatomy (a curled tabby with ears, wrapped tail and closed eyes; a macaw with a hooked
+  beak, yellow shoulder, blue wing and long tail on a branch; a gargoyle with horns, bat wings and a toothy grin on its
+  plinth), a lit volume and the shared contour, and shown about a quarter larger so it can be named at a glance
+  (`workshop-critters.js`). Things made of light (wisps, the firefly) and things under water (koi) are not outlined.
+  Lab sheet: `critters`.
 
 ## Inkwell (the first redesign)
 

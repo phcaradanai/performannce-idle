@@ -12,6 +12,10 @@ import { PAL, alpha, mixHex, tint, shade, clamp, lerp, smooth, rand, pick, TAU, 
 import { t as tr, tl } from './i18n.js';
 import { note } from './insight.js';
 import { suggestFocus, focusWorldTarget } from './focus.js';
+import { WORKSHOP } from './artdir.js';
+import { inkedBody, isInking } from './ink.js';
+// Workshop Ink: wild creatures and the village cat get the shared slim contour (body only; shadows stay outside it)
+const inkCreature = (part) => WORKSHOP && !part && !isInking();
 
 export const MOMENT_KEYS = ['balloon', 'caravan', 'lanterns', 'rainbow', 'star', 'deer', 'whale', 'starryNight', 'parrots', 'pirateFleet', 'aurora', 'sandstorm'];
 // rare visitors, each tied to a season or an hour; the Observatory makes them likelier
@@ -65,10 +69,12 @@ function furVol(ctx, fur, x, y, rx, ry) {
   const gr = ctx.createRadialGradient(x + rx * 0.25, y - ry * 0.6, Math.min(rx, ry) * 0.08, x, y, Math.max(rx, ry) * 1.3);
   gr.addColorStop(0, tint(fur, 0.3)); gr.addColorStop(0.55, fur); gr.addColorStop(1, shade(fur, 0.22)); return gr;
 }
-export function drawBiscuit(ctx, t, p, s, cat) {
+export function drawBiscuit(ctx, t, p, s, cat, part = null) {
+  if (inkCreature(part)) return inkedBody(ctx, p[0] - 1.4 * s, p[1] - 2 * s, p[0] + 1.4 * s, p[1] + 0.35 * s, (c, pt) => drawBiscuit(c, t, p, s, cat, pt || 'all'));
   const f = cat.face;
   const fur = PAL.peach, dark = shade(PAL.peach, 0.35);
-  ctx.fillStyle = 'rgba(70,55,79,0.18)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.7, s * 0.16, 0, 0, TAU); ctx.fill();
+  if (part !== 'body') { ctx.fillStyle = 'rgba(70,55,79,0.18)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.7, s * 0.16, 0, 0, TAU); ctx.fill(); }
+  if (part === 'shadow') return;
   if (cat.state === 'nap') {
     // a curled loaf, tail wrapped round, breathing
     const br = 1 + Math.sin(t * 1.8) * 0.04;
@@ -132,11 +138,13 @@ export function drawBiscuit(ctx, t, p, s, cat) {
 }
 
 // ------------------------------------------------------------------ deer
-function drawDeer(ctx, d, t, dx, small, white = false) {
+function drawDeer(ctx, d, t, dx, small, white = false, part = null) {
   const p = Pc(d.x + dx, d.z + (small ? -0.6 : 0), 0), s = cam.ks * (small ? 0.55 : white ? 1.0 : 0.8), f = d.face;
+  if (inkCreature(part)) return inkedBody(ctx, p[0] - 1.7 * s, p[1] - 3 * s, p[0] + 1.7 * s, p[1] + 0.35 * s, (c, pt) => drawDeer(c, d, t, dx, small, white, pt || 'all'));
   const coat = white ? '#f3f0ec' : mixHex(PAL.wood, PAL.peach, 0.35);
   const graze = d.graze, step = d.moving ? Math.sin(t * 7 + dx) : 0;
-  ctx.fillStyle = alpha(theme.shadeCol, 0.16); ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.62, s * 0.13, 0, 0, TAU); ctx.fill();
+  if (part !== 'body') { ctx.fillStyle = alpha(theme.shadeCol, 0.16); ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.62, s * 0.13, 0, 0, TAU); ctx.fill(); }
+  if (part === 'shadow') return;
   ctx.strokeStyle = shade(coat, 0.24); ctx.lineWidth = Math.max(1, s * 0.08); ctx.lineCap = 'round';
   for (const [lx, ph] of [[-0.38, 0], [-0.24, 1], [0.22, 1], [0.36, 0]]) { ctx.beginPath(); ctx.moveTo(p[0] + f * lx * s, p[1] - s * 0.55); ctx.lineTo(p[0] + f * lx * s + step * (ph ? 1 : -1) * s * 0.08, p[1]); ctx.stroke(); }
   // volumetric body + soft cream chest/tail + subtle spotted fawn back
@@ -318,11 +326,12 @@ function creatureWash(ctx, c, x, y, r) {
   wash.addColorStop(0, tint(c, 0.38)); wash.addColorStop(0.56, c); wash.addColorStop(1, shade(c, 0.26));
   return wash;
 }
-function drawFox(ctx, x, z, s, f, t, kit, hop) {
+function drawFox(ctx, x, z, s, f, t, kit, hop, part = null) {
   const p = Pc(x, z, 0), fur = mixHex(PAL.coral, PAL.peach, 0.35);
+  if (inkCreature(part)) return inkedBody(ctx, p[0] - 1.5 * s, p[1] - 1.8 * s, p[0] + 1.5 * s, p[1] + 0.35 * s, (c, pt) => drawFox(c, x, z, s, f, t, kit, hop, pt || 'all'));
   const b = hop ? Math.abs(Math.sin(t * 9 + x)) * s * 0.18 : 0;
-  ctx.fillStyle = alpha(theme.shadeCol, 0.18 - 0.3 * b / s);
-  ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.55, s * (cam.view === 'top' ? 0.15 : 0.1), 0, 0, TAU); ctx.fill();
+  if (part !== 'body') { ctx.fillStyle = alpha(theme.shadeCol, 0.18 - 0.3 * b / s); ctx.beginPath(); ctx.ellipse(p[0], p[1], s * 0.55, s * (cam.view === 'top' ? 0.15 : 0.1), 0, 0, TAU); ctx.fill(); }
+  if (part === 'shadow') return;
   ctx.strokeStyle = shade(fur, 0.4); ctx.lineWidth = Math.max(0.7, s * 0.078);
   for (const lx of [-0.25, 0.25]) {
     const foot = p[0] + f * lx * s, step = Math.sin(t * 9 + lx * 9) * s * 0.12;
@@ -340,14 +349,15 @@ function drawFox(ctx, x, z, s, f, t, kit, hop) {
   for (const e of [0.3, 0.46]) { ctx.beginPath(); ctx.moveTo(p[0] + f * e * s - s * 0.05, p[1] - s * 0.65 - b); ctx.lineTo(p[0] + f * e * s, p[1] - s * 0.85 - b); ctx.lineTo(p[0] + f * e * s + s * 0.05, p[1] - s * 0.65 - b); ctx.fill(); }
   if (s > 6) { ctx.fillStyle = PAL.ink; ctx.fillRect(p[0] + f * s * 0.48, p[1] - s * 0.6 - b, Math.max(1, s * 0.05), Math.max(1, s * 0.05)); }
 }
-function drawTortoise(ctx, x, z, t) {
+function drawTortoise(ctx, x, z, t, part = null) {
   // a giant, gentle wanderer with a little forest on its shell
   const p = Pc(x, z, 0), s = cam.ks * (cam.view === 'side' ? 1.0 : 0.8);
+  if (inkCreature(part)) return inkedBody(ctx, p[0] - 4.4 * s, p[1] - 8 * s, p[0] + 4.4 * s, p[1] + 0.8 * s, (c, pt) => drawTortoise(c, x, z, t, pt || 'all'));
   const shell = mixHex(PAL.moss, PAL.stone2, 0.35), skin = mixHex(PAL.stone2, PAL.sage, 0.4);
   const step = Math.sin(t * 0.9);
   const [px, py] = p, leg = cam.view === 'top' ? 1.03 : 1.3;
-  ctx.fillStyle = alpha(theme.shadeCol, 0.22);
-  ctx.beginPath(); ctx.ellipse(px, py, 3.29 * s, 0.43 * s, 0, 0, TAU); ctx.fill();
+  if (part !== 'body') { ctx.fillStyle = alpha(theme.shadeCol, 0.22); ctx.beginPath(); ctx.ellipse(px, py, 3.29 * s, 0.43 * s, 0, 0, TAU); ctx.fill(); }
+  if (part === 'shadow') return;
   for (const [lx, far] of [[-0.8, true], [2.17, true], [0.9, false], [-2.2, false]]) {
     const lift = Math.max(0, (far ? -step : step) * 0.2) + (far ? 0.15 : 0);
     ctx.fillStyle = far ? shade(skin, 0.31) : skin;
@@ -376,7 +386,9 @@ function drawTortoise(ctx, x, z, t) {
   ctx.fillStyle = PAL.stone; ctx.beginPath(); ctx.ellipse(p[0] - s * 1.3, p[1] - s * 3.6, s * 0.45, s * 0.25, 0, 0, TAU); ctx.fill();
 }
 function rr2(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
-function drawOwl(ctx, x, y, s, t) {
+function drawOwl(ctx, x, y, s, t, part = null) {
+  if (inkCreature(part)) return inkedBody(ctx, x - 0.8 * s, y - 1.5 * s, x + 0.8 * s, y + 0.25 * s, (c, pt) => drawOwl(c, x, y, s, t, pt || 'all'));
+  if (part === 'shadow') return;
   const turn = Math.sin(t * 0.4) > 0.6 ? 1 : 0, blink = (t % 5.3) < 0.18;
   ctx.fillStyle = creatureWash(ctx, mixHex(PAL.cream, PAL.stone, 0.53), x, y - 0.69 * s, s * 0.62); ctx.beginPath(); ctx.ellipse(x, y - s * 0.4, s * 0.3, s * 0.42, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = tint(PAL.stone, 0.31); ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.26, 0, TAU); ctx.fill();
@@ -385,7 +397,9 @@ function drawOwl(ctx, x, y, s, t) {
   for (const e of [-0.1, 0.1]) { ctx.beginPath(); ctx.arc(x + (e + turn * 0.06) * s, y - s * 0.92, s * (blink ? 0.03 : 0.06), 0, TAU); ctx.fill(); }
   ctx.fillStyle = PAL.ink; if (!blink) for (const e of [-0.1, 0.1]) ctx.fillRect(x + (e + turn * 0.06) * s - 0.5, y - s * 0.93, 1, 1);
 }
-function drawDragonling(ctx, x, y, s, t, awake) {
+function drawDragonling(ctx, x, y, s, t, awake, part = null) {
+  if (inkCreature(part)) return inkedBody(ctx, x - 1.6 * s, y - 1.6 * s, x + 1.6 * s, y + 0.35 * s, (c, pt) => drawDragonling(c, x, y, s, t, awake, pt || 'all'));
+  if (part === 'shadow') return;
   const body = mixHex(PAL.lavender, PAL.teal, 0.25), br = 1 + Math.sin(t * 1.6) * 0.04;
   ctx.fillStyle = creatureWash(ctx, body, x, y - s * 0.39, s * 0.65);
   ctx.beginPath(); ctx.ellipse(x, y - s * 0.3, s * 0.55 * br, s * 0.3 * br, 0, 0, TAU); ctx.fill();
@@ -720,3 +734,22 @@ export function updateLife(dt) {
 }
 // for testing from the console: CD.life.start('balloon')
 export const lifeDebug = { M, cat, start(k) { if (CREATURE_KEYS.includes(k)) { M[k] = null; M.cforce = k; return; } M.balloon = M.caravan = M.lanterns = M.whale = M.deer = null; M.force = k; } };
+
+// The wild creatures for the Lab's contact sheet, each at the sheet's origin and scale: the painters place themselves in
+// the world (Pc), so the sheet moves the world under them instead.
+export const WILD_SHEET = ['fox', 'fox kits', 'deer', 'white stag', 'tortoise', 'owl', 'dragonling'];
+export function drawWildForSheet(g, kind, ks, t) {
+  const x = 30, z = -5, q = Pc(x, z, 0), f = ks / Math.max(1, cam.ks);
+  g.save(); g.scale(f, f);
+  if (kind === 'owl') drawOwl(g, 0, 0, cam.ks * 0.8, t);
+  else if (kind === 'dragonling') drawDragonling(g, 0, 0, cam.ks * 0.9, t, true);
+  else {
+    g.translate(-q[0], -q[1]);
+    if (kind === 'fox') drawFox(g, x, z, cam.ks * 0.95, 1, t, false, false);
+    else if (kind === 'fox kits') { drawFox(g, x - 0.5, z, cam.ks * 0.57, 1, t, true, true); drawFox(g, x + 0.5, z, cam.ks * 0.57, -1, t + 0.5, true, false); }
+    else if (kind === 'deer') drawDeer(g, { x, z, face: 1, graze: 0, moving: false }, t, 0, false);
+    else if (kind === 'white stag') drawDeer(g, { x, z, face: 1, graze: 0, moving: false }, t, 0, false, true);
+    else if (kind === 'tortoise') drawTortoise(g, x, z, t);
+  }
+  g.restore();
+}

@@ -12,7 +12,7 @@ import { contourWidth } from './contours.js';
 import { conform } from './craft.js';
 import { cfElderOak, cfBellTower, cfLibrary, cfObservatory, cfSkyHarbor, cfSpire } from './craft-landmarks.js';
 import { cfProp, cfRiftFrame } from './craft-props.js';
-import { inked, inkWidth, isInking } from './ink.js';
+import { inked, inkWidth, isInking, lightLayer } from './ink.js';
 import { IW, beginInkSession, endInkSession } from './inkwell.js';
 import { iwHouseSprite } from './iw-build.js';
 import { iwTrunk, iwCanopy, iwBush, iwRock } from './iw-nature.js';
@@ -143,6 +143,7 @@ export const signalGlow = () => 0.62 + 0.38 * Math.min(fx.glow, 1) + Math.max(0,
 export function drawGlow(ctx, sx, sy, r, color, a = 1) {
   a *= fx.glow;
   if (a <= 0.01 || r < 1) return;
+  const L = lightLayer(ctx); if (L) ctx = L;   // inside an inked figure: light stays outside the contour
   ctx.globalAlpha = Math.min(1, a);
   ctx.drawImage(glow(color), sx - r, sy - r, r * 2, r * 2);
   ctx.globalAlpha = 1;

@@ -34,6 +34,8 @@ The Workshop Ink fixes (see the Art Bible's *Workshop Ink*), each live:
 - [Castle and pond · panned to the castle end](http://localhost:7788/lab.html#preset=castleEnd&art=classic) (Showcase 1440×820, fullscreen 1920×1080, 1280×720)
 - [Events at the forge · playing size](http://localhost:7788/lab.html#preset=forgeEvents&art=classic) and [Starlight Concert · Workshop vs Overlook](http://localhost:7788/lab.html#preset=concertVs&art=classic)
 - [Creatures contact sheet](http://localhost:7788/lab.html#sheet=mobs&ks=100&art=classic) (foe contours, golem, wraith)
+- [Animals](http://localhost:7788/lab.html#sheet=animals&ks=90&art=classic), [companions](http://localhost:7788/lab.html#sheet=companions&ks=90&art=classic) and [wildlife](http://localhost:7788/lab.html#sheet=wildlife&ks=70&art=classic) (fox family, deer, white stag, tortoise, owl, dragonling) with the shared contour
+- [Focus critters](http://localhost:7788/lab.html#sheet=critters&ks=38&art=classic) at playing size (and `ks=90` for detail): every place's critters plus the pond's and plaza's own creatures
 - A single frame, full size: `index.html?lab=1&embed=1&edge=showcase&dir=workshop&art=classic&vital=gpu:high&shot=forge`
   (also `vital=disk:low|medium|high&shot=mine`, `shot=castle`, `play=concert`)
 

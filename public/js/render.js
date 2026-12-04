@@ -1938,7 +1938,7 @@ function collect(t) {
       if (v.tool === 'lantern' && (isNight() || S.day > 0.74)) light(p[0] + v.facing * k * 0.3, p[1] - k * 0.6, k * 1.8, PAL.emberHot, 0.6);
       if (v.lamp) light(p[0] + v.facing * k * 0.25, p[1] - k * 0.7, k * 1.6, PAL.emberHot, 0.45);
       hit(p[0] - k * 0.45, p[1] - k * 1.4, p[0] + k * 0.45, p[1], 'villager', v, v.job ? crewLabel(v) : nameOf(v.ni));
-    }, 0, solid(v, v.x, v.z, 1.5, 2.4, 'whole', 'v' + v.id));
+    }, 0, { ...solid(v, v.x, v.z, 1.5, 2.4, 'whole', 'v' + v.id), figure: true });
   }
   // guards
   for (const g of live.guards) {
@@ -1952,7 +1952,7 @@ function collect(t) {
       ctx.globalAlpha = 1;
       if (g.hp < g.max && g.hp > 0) hpBar(ctx, p[0], p[1] - k * 1.65, k * 0.9, g.hp / g.max, PAL.sky);
       hit(p[0] - k * 0.45, p[1] - k * 1.4, p[0] + k * 0.45, p[1], 'guard', g, tr('lbl.guard'));
-    }, 0, solid(g, g.x, g.z, 1.5, 2.4, 'whole', 'v' + g.id));
+    }, 0, { ...solid(g, g.x, g.z, 1.5, 2.4, 'whole', 'v' + g.id), figure: true });
   }
   // enemies
   for (const e of live.enemies) {

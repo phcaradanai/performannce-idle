@@ -445,6 +445,10 @@ Observed but not changed:
 | Mine rail (disk) | The track ran out of the yard into neighbouring buildings. | **Fixed**: compact loop, shared yard footprint, carts spaced on the rails. |
 | Starlight Concert | Its wagon sat over the forge; the forge chimney looked as though it rose from the wagon. | **Restaged** under Workshop Ink in front of the east wheat field, with a halo and floor pool on Lumen. |
 
+| Farm animals, companions, cat, wild creatures | No outer contour; white sheep, cow, goat and alpaca melted into pale grass. | **Fixed**: the foes' contour via `inkedBody()`. Checked on the `animals`, `companions` and new `wildlife` sheets (side and top view), in the scene, and in Watercolor. Cost 44–53 µs per animal draw. |
+| Building close-ups during events | Focusing a building (the Market during the night market) faded the crowd in front of it to ghosts with blurred edges. | **Fixed**: people are kept whole when a building or place is the focus subject. |
+| Focus critters (all places) | Built from three or four plain ovals each: the plaza cat, the market parrot, the keep gargoyle and the moon lotus read as coloured blobs in a close-up (player report with screenshots), and so did the doves, frog, hare, owl, mouse, mole, bat and the rest. | **Redrawn** under Workshop Ink with real anatomy, a lit volume and the shared contour, shown about 25% larger (`workshop-critters.js`); checked on the `critters` sheet at `ks` 38 and 90 (side view). In-scene close-ups seen: plaza cat, doves and coin (side, Watercolor; top view on a 330 px dock at screenshot scale), market macaw (Watercolor and Classic), keep gargoyle and wisp, moon lotus at night, gate sparrow. Not yet seen in a close-up: the pup, pond frog, koi and dragonflies, and the Pasture, Mine and Rift critters (sheet only). |
+
 Open after this audit:
 
 - **The mine yard at its default spot** is partly behind the gate and cottage 4 in the side view. Focusing the mine
@@ -461,7 +465,9 @@ Open after this audit:
   before, so the loop is hard to see there. Use the side view or the mine close-up.
 - **Carts at high load**: today's loops (4.3–6.1 units) hold two well-spaced carts, so high load shows two carts racing
   with short stops and dust rather than a third cart (`cartCap()`).
-- Villagers, animals, companions and visitors were not part of this contour pass; they keep their current linework.
+- Villagers and visitors were not part of the contour pass; they keep their current linework.
+- **Pale night-market bunting**: in a Market close-up, the teal-and-cream bunting strung in front of the forge still reads
+  pale. Not yet established whether the reveal is cutting it or its colours are simply light. Not changed.
 
 The original coverage matrix records the first inventory pass. The later checks above extend it. Individual keepsakes,
 every Atelier and Grand Work variation, and every frame of longer events still have partial visual coverage.
