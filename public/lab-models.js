@@ -17,7 +17,7 @@ const frames = () => HOST.frames().map((f) => f.fr.contentWindow?.LAB).filter((L
 // the frame whose model objects the viewport draws: a Living Ink frame when there is one
 function host() {
   const fs = HOST.frames().filter((f) => f.fr.contentWindow?.LAB?.rig);
-  const liv = fs.find((f) => (f.over.dir || $('dir').value) === 'living');
+  const liv = fs.find((f) => ['crafted', 'living'].includes(f.over.dir || $('dir').value));
   return (liv || fs[0])?.fr.contentWindow.LAB;
 }
 const model = () => host()?.rig.models[st.id];

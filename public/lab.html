@@ -80,8 +80,8 @@
   <h1>CORE DEFENDER · Visual Lab</h1>
   <label>Compare <select id="preset"></select></label>
   <label>Palette <select id="pal"></select></label>
-  <label title="Art-direction version (Living Ink is the default; Inkwell and Classic, shown to players as Original, stay selectable)">Version <select id="dir"></select></label>
-  <label>Art <select id="art"><option value="watercolor">Watercolor</option><option value="classic">Normal</option></select></label>
+  <label title="Art-direction version (Crafted Ink is the default; Living Ink, Inkwell and the first look, shown to players as Original, stay selectable)">Version <select id="dir"></select></label>
+  <label>Art <select id="art"><option value="watercolor">Watercolor</option><option value="classic">Classic</option></select></label>
   <label>Time <input id="day" type="range" min="0" max="1" step="0.01" value="0.45"><output id="dayOut">0.45</output></label>
   <label>Season <select id="season"><option value="0">Spring</option><option value="1" selected>Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select></label>
   <label>Weather <select id="weather"><option>clear</option><option>clouds</option><option>breeze</option><option>rain</option><option>gale</option><option>storm</option></select></label>
@@ -178,17 +178,27 @@ const PALS = ['meadow', 'blossom', 'lavender', 'honey', 'seaglass', 'plum', 'mos
 // Each frame: [label, edge, width, height, overrides]
 const PRESETS = {
   single:   ['Showcase', [['showcase', 'showcase', 1280, 720, {}]]],
-  modes:    ['Normal vs Watercolor', [['Normal', 'showcase', 960, 540, { art: 'classic' }], ['Watercolor', 'showcase', 960, 540, { art: 'watercolor' }]]],
+  modes:    ['Classic vs Watercolor', [['Classic', 'showcase', 960, 540, { art: 'classic' }], ['Watercolor', 'showcase', 960, 540, { art: 'watercolor' }]]],
   palettes: ['Four palettes', [['meadow', 'showcase', 760, 428, { pal: 'meadow' }], ['ember', 'showcase', 760, 428, { pal: 'ember' }], ['seaglass', 'showcase', 760, 428, { pal: 'seaglass' }], ['plum', 'showcase', 760, 428, { pal: 'plum' }]]],
   hours:    ['Dawn, noon, dusk, night', [['dawn', 'showcase', 760, 428, { day: 0.24 }], ['noon', 'showcase', 760, 428, { day: 0.5 }], ['dusk', 'showcase', 760, 428, { day: 0.8 }], ['night', 'showcase', 760, 428, { day: 0.95 }]]],
   docks:    ['Dock sizes', [['bottom 1600×230', 'bottom', 1600, 230, {}], ['bottom 1200×140', 'bottom', 1200, 140, {}], ['top 1200×330', 'top', 1200, 330, {}], ['left 330×800', 'left', 330, 800, {}], ['right 285×800', 'right', 285, 800, {}]]],
-  strip:    ['Bottom strip (Normal + WC)', [['Normal 1400×230', 'bottom', 1400, 230, { art: 'classic' }], ['Watercolor 1400×230', 'bottom', 1400, 230, { art: 'watercolor' }]]],
+  strip:    ['Bottom strip (Classic + WC)', [['Classic 1400×230', 'bottom', 1400, 230, { art: 'classic' }], ['Watercolor 1400×230', 'bottom', 1400, 230, { art: 'watercolor' }]]],
   provinces:['Four provinces', [['vale', 'showcase', 760, 428, { loc: 'vale' }], ['coast', 'showcase', 760, 428, { loc: 'coast' }], ['dune', 'showcase', 760, 428, { loc: 'dune' }], ['tundra', 'showcase', 760, 428, { loc: 'tundra' }]]],
   // art-direction versions with camera, light and timing matched: the same seed, size, hour and palette in every frame
   versions: ['Versions side by side', Object.keys(VERSIONS).map((d) => [VERSIONS[d].name, 'showcase', 960, 540, { dir: d, hold: '1' }])],
-  vdocks:   ['Versions · docks · modes', Object.keys(VERSIONS).flatMap((d) => [['classic', 'Normal'], ['watercolor', 'Watercolor']].flatMap(([a, an]) => [
+  vdocks:   ['Versions · docks · modes', Object.keys(VERSIONS).flatMap((d) => [['classic', 'Classic'], ['watercolor', 'Watercolor']].flatMap(([a, an]) => [
     [VERSIONS[d].name + ' · ' + an + ' · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: a, hold: '1' }],
     [VERSIONS[d].name + ' · ' + an + ' · left 330×800', 'left', 330, 800, { dir: d, art: a, hold: '1' }]]))],
+  // Crafted Ink against the art it replaces, in Classic, frame pairs with the same camera, hour and start (held): the strip
+  // and the vertical dock by day and by night, and the Starlight Concert running in both (▶ Run all starts them together)
+  craft:    ['Crafted vs Living · Classic', [
+    ...[['0.45', 'day'], ['0.93', 'night']].flatMap(([day, dn]) => [['living', 'Living Ink'], ['crafted', 'Crafted Ink']].map(([d, n]) =>
+      [n + ' · ' + dn + ' · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: 'classic', day, hold: '1' }])),
+    ...[['0.45', 'day'], ['0.93', 'night']].flatMap(([day, dn]) => [['living', 'Living Ink'], ['crafted', 'Crafted Ink']].map(([d, n]) =>
+      [n + ' · ' + dn + ' · left 330×800', 'left', 330, 800, { dir: d, art: 'classic', day, hold: '1' }])),
+    ...[['living', 'Living Ink'], ['crafted', 'Crafted Ink']].map(([d, n]) =>
+      [n + ' · Starlight Concert · bottom 1600×230', 'bottom', 1600, 230, { dir: d, art: 'classic', day: '0.62', hold: '1', run: ['celebrations', 'concert'] }]),
+  ]],
   seasons:  ['Four seasons', [['spring', 'showcase', 760, 428, { season: 0 }], ['summer', 'showcase', 760, 428, { season: 1 }], ['autumn', 'showcase', 760, 428, { season: 2 }], ['winter', 'showcase', 760, 428, { season: 3 }]]],
 };
 for (const [k, [n]] of Object.entries(PRESETS)) $('preset').append(new Option(n, k));
@@ -219,6 +229,7 @@ function build() {
     fr.src = 'index.html?' + q;
     clip.append(fr); fig.append(cap, clip); box.append(fig);
     frames.push({ fr, name, over });
+    if (over.run) waitReady(frames[frames.length - 1]).then((L) => L && L.run(...over.run));   // an event staged in this frame
   }
   held = PRESETS[s.preset][1].some((r) => r[4].hold === '1'); $('holdAll').textContent = held ? '▶ Run all' : '❚❚ Hold all';
   log('built ' + frames.length + ' frame(s) · ' + PRESETS[s.preset][0] + (held ? ' · held at the same start (▶ Run all releases every frame together)' : ''));
