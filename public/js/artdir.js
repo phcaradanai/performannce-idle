@@ -53,7 +53,8 @@ const q = new URLSearchParams(browser ? location.search : '');
 const lab = browser && q.get('lab') === '1' && window.CD_LAB === true;
 // The Lab names a version per frame. A normal page reads the player's choice.
 const want = lab ? q.get('dir') : !browser ? null : (() => { try { return localStorage.getItem(DIR_KEY); } catch (_) { return null; } })();
-export const PLAYER_DIRS = ['workshop', 'overlook', 'valley', 'crafted', 'living', 'inkwell', 'current'];
+// Players see one drawing only: Workshop Ink. The earlier looks stay in the code for the Visual Lab's comparisons.
+export const PLAYER_DIRS = ['workshop'];
 const allowed = lab ? Object.keys(VERSIONS) : PLAYER_DIRS;
 export const DIR = allowed.includes(want || '') ? want : DEFAULT_DIR;
 export const SB = DIR === 'storybook';
