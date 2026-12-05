@@ -2,8 +2,12 @@
 // for day/night, additive lights, weather, then readable overlays on top.
 import { buildPerspectiveLand, paintPerspectiveLand, collectPerspectiveLand, invalidatePerspectiveLand } from './perspective-land.js';
 import { AX, AZ, BX, BZ, groundToView } from './perspective.js';
+import { TOWN_LEGACY, TOWN_BLUEPRINT } from './town-mode.js';
+import { buildTownLand, paintTownLand, bakePoint, invalidateTownLand } from './town-land.js';
+import { collectTown, townDoors, drawBlueprint } from './town-dress.js';
+import * as TW from './town.js';
 import { cam, P, Pc, depthKey, onScreenX, horizonY, sceneryScale, screenToWorld, topShoreZ, inView, DEPTH_SIDE, DEPTH_TOP, overlookRidgeZ, OVERLOOK_CONNECTIONS, setLandmarkExtent } from './cam.js';
-export function invalidateStatic() { worldGroundKey = ''; worldOverlookKey = ''; invalidatePerspectiveLand(); }
+export function invalidateStatic() { worldGroundKey = ''; worldOverlookKey = ''; invalidatePerspectiveLand(); invalidateTownLand(); }
 import { S, live, season, decor, groveTrees, SITES, TOWER_PLOTS, GATE_X, CORE_X, RIFT_X, roadZ, daylight, isNight, towerHeight, canAfford, COSTS, PROJECTS, projLvl, projCost, setDone, RELIC_SETS, siteAt, projSpot, houseSpot, towerSpot, groveSpot, coreZ, mineHome, mineYard } from './world.js';
 import { tele } from './telemetry.js';
 import * as A from './art.js';
@@ -37,8 +41,9 @@ import { scenic } from './scenic.js';
 import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout } from './layout.js';
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
-import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, drawFocusEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
-import { SB, IW, CRAFT, VALLEY, OVERLOOK, WORKSHOP } from './artdir.js';
+import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, collectWorldCritters, drawLocalEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
+import { SB, IW, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
+import { drawOreCart } from './perspective-mine.js';
 import { craftFramingWorld, framingLights, framingGlow, craftFence } from './craft-props.js';
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFramingWorld } from './iw-land.js';
 import { iwLaundry } from './iw-build.js';
@@ -849,7 +854,8 @@ function drawRoad(ctx, opts = null) {
     ctx.fillStyle = s < 0.5 ? alpha(PAL.road2, 0.8) : alpha(PAL.cream, 0.6);
     ctx.fillRect(p[0], p[1], 1 + s * 1.5, 1);
   }
-  // castle courtyard + rift threshold plaza
+  // castle courtyard + rift threshold plaza (the rebuilt town paves its own court and plaza as yards)
+  if (opts?.noCourt) return;
   ctx.save();
   const c = Pg(CORE_X + 2, coreZ(), 0);
   ctx.translate(c[0], c[1]);
@@ -1041,7 +1047,7 @@ function drawPond(ctx, t, night = 0) {
   }
   ctx.restore();
   // submerged pond koi & surface ripples under lily pads
-  drawFocusEcosystem(ctx, 'water', t, night);
+  drawLocalEcosystem(ctx, 'water', t, night, hit);
   // lily pads
   for (const [dx, dz, r] of [[-1.6, 0.3, 0.32], [1.4, -0.4, 0.26], [0.9, 0.6, 0.2]]) {
     const q = P(POND.x + dx, POND.z + dz, 0);
@@ -1049,7 +1055,7 @@ function drawPond(ctx, t, night = 0) {
     ctx.beginPath(); ctx.ellipse(q[0], q[1], cam.ks * r, cam.ks * r * (cam.view === 'side' ? 0.35 : 0.65), 0, 0.3, TAU - 0.1); ctx.fill();
   }
   // lotus flowers, shy pond frog & skimming dragonflies
-  drawFocusEcosystem(ctx, 'surface', t, night);
+  drawLocalEcosystem(ctx, 'surface', t, night, hit);
   // small reed tufts and bank pebbles along the pond margin
   for (const [dx, dz] of [[-2.7, 0.35], [2.5, -0.4], [-2.1, -0.95]]) {
     const q = P(POND.x + dx, POND.z + dz, 0), rh = cam.ks * 0.45;
@@ -1138,7 +1144,10 @@ function solid(key, x, z, half, rise, cover = 'local', id = null, drop = 1) {
 function treeLimits(o) {
   return [Math.max(2, o.size * 2.45), Math.max(3, o.size * 6.6)];
 }
-function hit(x0, y0, x1, y1, kind, ref, label) { if (TRACE.on) TRACE.hits.add(typeof ref === 'string' ? kind + ':' + ref : kind); hits.push({ x0, y0, x1, y1, kind, ref, label }); }
+function hit(x0, y0, x1, y1, kind, ref, label, at) {
+  if (TRACE.on) TRACE.hits.add(typeof ref === 'string' ? kind + ':' + ref : kind);
+  hits.push({ x0, y0, x1, y1, kind, ref, label, at });
+}
 
 function spriteHit(s, sx, sy, kind, ref, label, scale = 1) {
   const left = sx - s.ax * scale, top = sy - s.ay * scale;
@@ -1417,6 +1426,14 @@ function collectCosmetics({ add, light }, t, night) {
 }
 const SCAFF = { fountain: [3, 2.4], gardens: [6, 1.6], market: [5, 2.6], wards: [1.4, 2.4], bell: [2.4, 6], conservatory: [3.6, 3.2], library: [4, 4], amphitheater: [3.8, 2.4], observatory: [3.2, 4.6], skyharbor: [2.6, 5.2], spire: [1.8, 1.6] };
 const builder = { cloth: 'mustard', cloth2: 'cream', skin: PAL.skin2, hair: '#6b4a3a', hat: 'cap', capc: 'coral', tool: 'hammer', facing: 1, phase: 0, seed: 23, moving: false, h: 1, role: 'builder' };
+// where the player has arranged things (moved buildings, placed props): the town's own small scenery steps aside from them
+function playerPlacements() {
+  const lay = S.layout; if (!lay) return null;
+  const pts = [];
+  if (lay.pos) for (const k in lay.pos) pts.push([lay.pos[k].x, lay.pos[k].z]);
+  if (lay.props) for (const q of lay.props) pts.push([q.x, q.z]);
+  return pts.length ? pts : null;
+}
 function projectItems(t, night) {
   const sitesShown = (S.rank ?? 0) >= 3;
   for (const pj of PROJECTS) {
@@ -1488,7 +1505,7 @@ function projectItems(t, night) {
       } else if (pj.k === 'observatory') {
         light(p[0] + m.slit[0] * k, p[1] + m.slit[1] * k, k * 1.4, PAL.lavender, night * 0.9);
       }
-    }, 0, solid('project:' + pj.k + ':' + z, x, z, 5.5, pj.k === 'spire' ? 15 : 10, 'local', pj.k === 'market' ? 'market' : 'w:' + pj.k));
+    }, 0, solid('project:' + pj.k + ':' + z, x, z, 5.5, pj.k === 'spire' ? 15 : pj.k === 'bell' && LANTERN ? 13.6 : 10, 'local', pj.k === 'market' ? 'market' : 'w:' + pj.k));
   }
 }
 
@@ -1500,7 +1517,7 @@ function collect(t) {
   fgLights.length = 0;
   const night = 1 - daylight();
   const top = cam.view === 'top';
-  if (cam.perspective) collectPerspectiveLand({ add, solid, light }, Rf.location(), night);
+  if (cam.perspective) { if (TOWN_LEGACY) collectPerspectiveLand({ add, solid, light }, Rf.location(), night); else collectTown({ add, solid, light, mine: playerPlacements() }, roadZ, night); }
   projectItems(t, night);
   // Crafted Ink: the near bank's lantern burns from dusk to dawn
   if (CRAFT && night > 0.15) for (const L of framingLights) {
@@ -1511,6 +1528,7 @@ function collect(t) {
   const visitor = Gs.visitingActor();
   Life.collectLife({ add, light, hit, foregroundCat: visitor === Life.biscuit,
     hitBack: (x0, y0, x1, y1, kind, ref, label) => hits.unshift({ x0, y0, x1, y1, kind, ref, label }) }, t, night);
+  collectWorldCritters({ add, hit }, t, night);
   collectWeathering({ add });
   Gs.collectGuests({ add, light, hit, isHover, hoverRing }, t, night);
   collectVitals({ add, light: lightSignal, hit }, t, night);
@@ -1755,6 +1773,15 @@ function collect(t) {
       const p = Pc(c.x, c.z, 0);
       const k = cam.ks * sceneryScale(c.x, c.z);
       const dir = c.dir >= 0 ? 1 : -1;
+      if (LANTERN && cam.perspective) {
+        // Lantern Ink: the cart turns with the track under it, and its wheels stand on the two rails
+        const yq = mineYard().atS(c.s || 0), hl = Math.hypot(yq[2], yq[3]) || 1;
+        const o = drawOreCart(ctx, p, k, c, yq[2] / hl, yq[3] / hl, night);
+        light(o.lantern[0], o.lantern[1], k * (0.9 + night * 0.9), PAL.emberHot, 0.28 + night * 0.52);
+        if (isHover(c)) hoverRing(ctx, p[0], p[1], k * 1.1, PAL.cream, t);
+        hit(p[0] - k * 0.85, p[1] - k * 1.18, p[0] + k * 0.85, p[1] + k * 0.22, 'cart', c, tr('lbl.cart'));
+        return;
+      }
       // contact shadow on rails
       ctx.fillStyle = alpha(PAL.ink, 0.28);
       ctx.beginPath(); ctx.ellipse(p[0], p[1] - k * 0.04, k * 0.68, k * 0.16, 0, 0, TAU); ctx.fill();
@@ -2529,10 +2556,29 @@ function inLight(ctx, fn) {
   g.fillRect(0, 0, w, h); g.restore();
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(gradeCv, 0, 0); ctx.restore();
 }
+// doors of the player's own buildings and the plan's cottages, joined to the nearest lane by the baked land
+function townConnectors() {
+  const doors = townDoors();
+  const door = (x, z) => { const [dx, dz] = TW.doorOf(x, z); doors.push([dx, dz]); };
+  for (const pj of PROJECTS) {
+    if (pj.k === 'keep' || !projLvl(pj.k)) continue;
+    const sp = projSpot(pj);
+    if (pj.k === 'wards') { door(sp.x, 1.9); door(sp.x, -1.9); } else door(sp.x, sp.z);
+  }
+  for (const h of S.houses) { const hs = houseSpot(h); door(hs.x, hs.z); }
+  for (const k of ['granary', 'mill', 'forge', 'barn']) { const st = siteAt(k); if (st) door(st.x, st.z); }
+  const mh = mineHome(); if (mh) door(mh.x, mh.z);
+  return TW.connectorsFor(doors, roadZ);
+}
 export function renderFrame(ctx, dt, t) {
   const perspective = cam.perspective;
-  if (perspective) buildPerspectiveLand([PAL.grass, PAL.road, Rf.location(), season(), equipped('road'), layoutVersion()].join('|'),
+  if (perspective && TOWN_LEGACY) buildPerspectiveLand([PAL.grass, PAL.road, Rf.location(), season(), equipped('road'), layoutVersion()].join('|'),
     Rf.location(), drawSecondaryPaths, drawRoad);
+  else if (perspective) { TW.setProvince(Rf.location()); buildTownLand([PAL.grass, PAL.grassLight, PAL.water, PAL.road, PAL.stone, Rf.location(), season(), equipped('road'), layoutVersion(), S.houses.length, PROJECTS.reduce((n, pj) => n + projLvl(pj.k), 0)].join('|'), {
+    province: Rf.location(), roadZ,
+    road: (g, unit) => drawRoad(g, { P: bakePoint, k: unit, ks: unit, kz: unit, depthF: 1, isTop: false, noCourt: true }),
+    connectors: townConnectors,
+  }); }
   else { buildWorldGround(); buildWorldOverlook(); }
   collect(t);
   items.sort((a, b) => a.k - b.k);
@@ -2562,7 +2608,7 @@ export function renderFrame(ctx, dt, t) {
   if (!perspective) drawSkyClouds(ctx, horizonY());
   if (!top && !perspective) { Life.drawSkyLife(ctx, atm.t, horizonY(), light); Life.drawSkyIsles(ctx, atm.t, horizonY(), light, skyCols(S.day)[1]); }
   if (!top && !perspective) drawHills(ctx);
-  if (perspective) paintPerspectiveLand(ctx);
+  if (perspective) { if (TOWN_LEGACY) paintPerspectiveLand(ctx); else paintTownLand(ctx); }
   else { drawWorldGround(ctx); paintBank(ctx); }
   if (top || perspective) drawFarSky(ctx, night, 0, gc, true);
   if (perspective) {
@@ -2594,9 +2640,10 @@ export function renderFrame(ctx, dt, t) {
   }
   endOcclusion(hits);
   drawCompanionLayer(ctx, t, night);
-  drawFocusEcosystem(ctx, 'air', t, night);
+  drawLocalEcosystem(ctx, 'air', t, night, hit);
   drawTopDepthVeil(ctx);
   if (!perspective) drawWorldOverlook(ctx);
+  if (TOWN_BLUEPRINT && perspective) drawBlueprint(ctx, roadZ);
   drawParticles(ctx);
   drawWindStreaks(ctx);
   drawBolts(ctx, t);
@@ -2680,10 +2727,9 @@ export function renderFrame(ctx, dt, t) {
 }
 
 const HIT_PRIO = {
-  focusEco: 7,
   adventure: 6, keepBeacon: 6, lens: 6, enemy: 6,
   guest: 5, celeb: 5, cart: 5,
-  animal: 4, spot: 4, trade: 4, // the merchant wagon wins over villagers who happen to stand in front of it
+  animal: 4, spot: 4, trade: 4, critter: 4, // the merchant wagon wins over villagers who happen to stand in front of it
   villager: 3, guard: 3, keep: 3, statue: 3,
   tower: 2, house: 2, gate: 2, castle: 2, barn: 2, project: 2, work: 2,
   farm: 1, lumber: 1, quarry: 1, vital: 1, info: 1,
@@ -2691,10 +2737,10 @@ const HIT_PRIO = {
 
 function drawHoverCue(ctx, t) {
   const h = hover.item;
-  if (!h || !['animal', 'guest', 'celeb', 'cart', 'spot', 'easter', 'spectacle', 'focusEco', 'keepBeacon'].includes(h.kind)) return;
+  if (!h || !['animal', 'guest', 'celeb', 'cart', 'spot', 'easter', 'spectacle', 'critter', 'keepBeacon'].includes(h.kind)) return;
   const rawX = h.x0 != null && h.x1 != null ? (h.x0 + h.x1) / 2 : hover.x;
   const rawY = h.y0 != null ? h.y0 - 6 : hover.y - 10;
-  const screenAnchored = h.kind === 'focusEco' || h.kind === 'adventure' || h.kind === 'lens' || h.kind === 'keepBeacon';
+  const screenAnchored = h.kind === 'adventure' || h.kind === 'lens' || h.kind === 'keepBeacon';
   const pt = screenAnchored ? [rawX, rawY] : sceneToScreen(rawX, rawY);
   const tx = clamp(pt[0], 12, cam.W - 12);
   const ty = clamp(pt[1], 12, cam.H - 12);
@@ -2727,15 +2773,18 @@ export function inspectAt(x, y, active) {
   return subjects[(i + 1) % subjects.length] || null;
 }
 
-export function hitTest(x, y) {
+export function hitTest(x, y, includeCritters = true) {
   // Prioritize small high-value interactive targets (enemies, guests, celebs, animals, spots)
   // with comfortable minimum hit padding so they are never shadowed by large buildings behind them.
   let best = null, bestScore = -1, bestDist = Infinity;
   const outside = x > cam.W || y > cam.H;
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
+    if (!includeCritters && h.kind === 'critter') continue;
     if (outside && h.kind !== 'adventure') continue;
-    const prio = h.ref === 'mill' ? HIT_PRIO.house : HIT_PRIO[h.kind] || 1;
+    const prio = h.ref === 'mill' ? HIT_PRIO.house
+      : h.kind === 'spot' && h.ref === 'pond' ? 2
+      : HIT_PRIO[h.kind] || 1;
     const minBox = prio >= 3 ? 24 : 18;
     const w = h.x1 - h.x0, hh = h.y1 - h.y0;
     const px = Math.max(0, (minBox - w) * 0.5);

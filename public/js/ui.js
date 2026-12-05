@@ -37,7 +37,7 @@ import {
   isArranging, arrangeTool, setArranging, setArrangeTool, setRoadStyle, undoLayout, canUndo, resetLayout,
 } from './layout.js';
 import { followRef, followNext, canFollow, followedNow, toggleTour, tourOn, holdTour, onTourChange, followCart } from './focus-follow.js';
-import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactFocus, spotActivity } from './focus.js';
+import { FOCUS_SPOTS, onFocusDesc, setFocusInsets, spotsNow, spotLabel, spotDesc, onFocusChange, currentSuggestion, acceptSuggestion, dismissSuggestion, foundIn, totalIn, placeComplete, isFocused, activeFocusId, activeCustomFocus, setFocusSpot, focusWorldTarget, toggleFocusSpot, cycleFocusSpot, interactCritter, spotActivity } from './focus.js';
 import { cam, setOverview } from './cam.js';
 import {
   SPECTACLES, SPECTACLE_KEYS, SKY_CHARMS, activeSpectacle, nextSpectacleIn,
@@ -203,7 +203,7 @@ export function showTip(x, y, h) {
   else if (h.kind === 'barn') hint = tr('tip.manage');
   else if (h.kind === 'trade') hint = tr('tip.trade');
   else if (h.kind === 'spot') hint = tr('tip.focusSpot');
-  else if (h.kind === 'focusEco') hint = tr('tip.ecoCritter');
+  else if (h.kind === 'critter') hint = tr('tip.ecoCritter');
   else if (h.kind === 'adventure') hint = tr(h.ref === 'pane' ? 'adv.paneTip' : h.ref === 'open' ? 'adv.openTip' : 'adv.closeTip');
   else hint = tr('tip.inspect');
   tip.innerHTML = `${esc(h.label)}<small>${esc(hint)}</small>`;
@@ -436,7 +436,7 @@ export function clickWorld(x, y, h) {
   if (h.kind === 'celeb') { interactCelebration(h.ref, x, y); closeCard(); return; }
   if (h.kind === 'spectacle') { interactSpectacle(h.ref, x, y); closeCard(); return; }
   if (h.kind === 'easter') { interactWonder(x, y); closeCard(); return; }
-  if (h.kind === 'focusEco') { interactFocus(h); closeCard(); return; }
+  if (h.kind === 'critter') { interactCritter(h); closeCard(); return; }
   if (h.kind === 'keepBeacon') { revealKeepsake(h.ref); return; }
   if (h.kind === 'spot') { closeCard(); toggleFocusUI(h.ref); return; }
   if (h.kind === 'barn') { closeCard(); tab = 'farm'; toggleAlmanac(true); showTab('farm'); return; }

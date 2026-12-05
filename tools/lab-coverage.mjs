@@ -52,10 +52,11 @@ try {
   await send('Page.enable'); await send('Runtime.enable');
   const all = new Set(), off = [];
   let retry = [];   // ids the first dock could not show rendering
+  let deferred = [];   // fullscreen-only scenery (Lantern Vale): the docks skip it and the showcase frame proves it
   let last = null;
   for (let fi = 0, tries = 0; fi < FRAMES.length; fi++) {
     const f = FRAMES[fi];
-    if (f.fallback && !retry.length) break;
+    if (f.fallback && !retry.length && !deferred.length) break;
     await send('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: BASE + f.url });
     let ok = false;
@@ -91,6 +92,7 @@ try {
       if (isHeld(p)) { console.log('  … ' + p + ' (re-checked in the next dock)'); continue; }
       console.log('  ✗ ' + p); all.add(p);
     }
+    if (f.fallback) deferred = []; else deferred = r.fullscreenOnly || [];
     off.push(new Set(r.offScreen || []));
     if (r.offScreen?.length) console.log('  (outside this dock: ' + r.offScreen.join(', ') + ')');
     if (failed) { code = 1; for (const e of errs) console.log('  page error: ' + e); }

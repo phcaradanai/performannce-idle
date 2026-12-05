@@ -4,7 +4,7 @@ import { reduceFocusMotion } from './focus-occlusion.js';
 // Provides smooth framed camera focus on notable kingdom areas plus lightweight
 // local ecosystems (pond koi & frog, pasture butterflies & name tags, plaza doves, etc.).
 // Future updates can register new spots or richer ecosystems via registerFocusSpot / registerEcosystem.
-import { cam, Pc, onScreenX, inView, topShoreZ, BASE_UNIT, minZoom, maxZoom, setCameraTarget, setCamInsets } from './cam.js';
+import { cam, Pc, onScreenX, inView, sceneryScale, topShoreZ, BASE_UNIT, minZoom, maxZoom, setCameraTarget, setCamInsets } from './cam.js';
 import { PAL, alpha, mixHex, shade, tint, clamp, lerp, smooth, TAU } from './util.js';
 import { t as tr } from './i18n.js';
 import { sfx } from './audio.js';
@@ -117,7 +117,6 @@ const F = {
   insT: 0, insB: 0, // screen space taken by the focus bar / HUD: the subject is framed in what is left
   slow: false,      // the ambient tour pans lazily; a followed resident is tracked softly
   dT: 0, dS: '',    // refresh clock for a followed subject's live description
-  hits: [],         // screen-space ecosystem hit targets
   ripples: [],      // pond ripples: { x, z, t, life, maxR }
   frogHop: 0,
   butterBurst: 0,
@@ -285,6 +284,9 @@ export function updateFocus(dt) {
 
   if (F.frogHop > 0) F.frogHop = Math.max(0, F.frogHop - dt);
   if (F.butterBurst > 0) F.butterBurst = Math.max(0, F.butterBurst - dt);
+  for (const st of CST.values()) {
+    if (st.react > 0) st.react = Math.max(0, st.react - dt);
+  }
   for (let i = F.ripples.length - 1; i >= 0; i--) {
     F.ripples[i].t += dt;
     if (F.ripples[i].t >= F.ripples[i].life) F.ripples.splice(i, 1);
@@ -351,14 +353,25 @@ const BUTTERFLIES = [
   { bx: 29.8, bz: -3.4, col: '#d4b8ec', sp: 0.69, ph: 4.5 },
 ];
 
-function addEcoHit(sx, sy, r, kind, ref, label) {
-  F.hits.push({ x0: sx - r, y0: sy - r, x1: sx + r, y1: sy + r, kind, ref, label });
+function wildlifeHit(hit, sx, sy, r, ref, label, at) {
+  hit(sx - r, sy - r, sx + r, sy + r, 'critter', ref, tr(label), at);
+}
+
+function layeredCritter(ctx, hit, id, q, s, t, at) {
+  const c = critterHit(id);
+  if (!c) return;
+  const st = stOf(id);
+  const u = s * c.size * 1.7;
+  if (st.react > 0) {
+    ctx.save(); ctx.translate(q[0], q[1]); c.draw(ctx, u, t, st); ctx.restore();
+  }
+  wildlifeHit(hit, q[0], q[1] - u * 0.15, Math.max(7, u * c.hit), 'crit:' + id, 'note.' + id, at);
 }
 
 registerEcosystem('pondLife', {
-  drawWater(ctx, t, night, mix) {
-    if (!onScreenX(POND_POS.x, 4)) return;
-    const s = cam.ks;
+  drawWater(ctx, t, night, mix, hit) {
+    if (!inView(POND_POS.x, POND_POS.z, 4)) return;
+    const s = cam.ks * sceneryScale(POND_POS.x, POND_POS.z);
     const top = cam.view === 'top';
     const aScale = clamp(0.35 + mix * 0.65);
 
@@ -376,6 +389,7 @@ registerEcosystem('pondLife', {
       const ang = Math.atan2(p2[1] - q[1], p2[0] - q[0]);
       const sz = s * k.len * (top ? 0.85 : 1.0);
       const wag = Math.sin(t * 7 + k.ph) * 0.24;
+      if (k === KOI[0]) layeredCritter(ctx, hit, 'pond.koi', q, s, t, [x, z, 0]);
 
       if (WORKSHOP) { ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(ang); drawKoi(ctx, sz, wag, k); ctx.restore(); continue; }
       ctx.save();
@@ -411,9 +425,9 @@ registerEcosystem('pondLife', {
     }
     ctx.restore();
   },
-  drawSurface(ctx, t, night, mix) {
-    if (!onScreenX(POND_POS.x, 4)) return;
-    const s = cam.ks;
+  drawSurface(ctx, t, night, mix, hit) {
+    if (!inView(POND_POS.x, POND_POS.z, 4)) return;
+    const s = cam.ks * sceneryScale(POND_POS.x, POND_POS.z);
     ctx.save();
     ctx.globalAlpha = clamp(0.35 + mix * 0.65);
 
@@ -455,19 +469,18 @@ registerEcosystem('pondLife', {
     ctx.beginPath(); ctx.arc(-fsz * 0.2, -fsz * 0.9, fsz * 0.11, 0, TAU); ctx.arc(fsz * 0.32, -fsz * 0.9, fsz * 0.11, 0, TAU); ctx.fill();
     }
     ctx.restore();
-    const explore = !F.activeId ? smooth(clamp((cam.zoom - 1.45) / 0.55)) : 0;
-    if ((F.activeId === 'pond' && mix > 0.45) || explore > 0.45) {
-      addEcoHit(fq[0], fq[1] - fsz * 0.4, Math.max(11, fsz * 2.1), 'focusEco', 'pond:frog', tr('focus.pond.frog'));
-    }
+    wildlifeHit(hit, fq[0], fq[1] - hopY - fsz * 0.4, Math.max(7, fsz * 2.1), 'pond:frog', 'focus.pond.frog');
 
     // Two delicate dragonflies skimming above the pond reeds
-    if (mix > 0.2) {
+    if (night < 0.35 && !W?.winter?.()) {
       for (let i = 0; i < 2; i++) {
         const da = t * (1.2 + i * 0.35) + i * 2.5;
         const dx = POND_POS.x + Math.sin(da) * 1.9;
         const dz = POND_POS.z + Math.cos(da * 1.4) * 0.75;
-        const dq = Pc(dx, dz, 0.75 + Math.sin(t * 3 + i) * 0.18);
+        const dy = 0.75 + Math.sin(t * 3 + i) * 0.18;
+        const dq = Pc(dx, dz, dy);
         const wing = Math.sin(t * 28 + i) * 0.35;
+        if (i === 0) layeredCritter(ctx, hit, 'pond.dragonfly', dq, s, t, [dx, dz, dy]);
         if (WORKSHOP) {
           const dq2 = Pc(POND_POS.x + Math.sin(da + 0.05) * 1.9, POND_POS.z + Math.cos((da + 0.05) * 1.4) * 0.75, 0.75);
           ctx.save(); ctx.translate(dq[0], dq[1]); if (dq2[0] < dq[0]) ctx.scale(-1, 1); drawDragonfly(ctx, s * 0.7, t, i); ctx.restore();
@@ -498,14 +511,11 @@ const marketCenter = () => {
 };
 
 registerEcosystem('meadowLife', {
-  drawAir(ctx, t, night, mix) {
+  collect({ add, hit }, t) {
     const bp = W?.siteAt?.('barn') || { x: 19.4, z: -4.8 };
     const cx = bp.x, cz = bp.z + 1.2;
-    if (mix < 0.12 || !onScreenX(cx, 12)) return;
-    const s = cam.ks;
+    if (!inView(cx, cz, 12)) return;
     const boost = F.butterBurst > 0 ? 1 + F.butterBurst * 0.9 : 1;
-    ctx.save();
-    ctx.globalAlpha = clamp(mix);
     for (let i = 0; i < BUTTERFLIES.length; i++) {
       const b = BUTTERFLIES[i];
       const offX = b.bx - 21.2, offZ = b.bz + 3.5;
@@ -513,27 +523,26 @@ registerEcosystem('meadowLife', {
       const bz = cz + offZ + Math.cos(t * b.sp * 1.3 + b.ph) * 0.6;
       const by = 0.85 + Math.sin(t * 2.2 * boost + b.ph) * 0.25 + (F.butterBurst > 0 ? F.butterBurst * 0.45 : 0);
       const q = Pc(bx, bz, by);
+      const s = cam.ks * sceneryScale(bx, bz);
       const flap = Math.abs(Math.sin(t * 10 * boost + b.ph));
       const w = s * 0.16;
-      ctx.save();
-      ctx.translate(q[0], q[1]);
-      if (WORKSHOP) drawButterfly(ctx, s * 1.2, b.col, flap);
-      else {
-      ctx.fillStyle = b.col;
-      ctx.beginPath();
-      ctx.ellipse(-w * 0.35 * flap, -w * 0.2, w * 0.52 * flap + 0.5, w * 0.42, -0.3, 0, TAU);
-      ctx.ellipse(w * 0.35 * flap, -w * 0.2, w * 0.52 * flap + 0.5, w * 0.42, 0.3, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = alpha(PAL.ink, 0.55);
-      ctx.fillRect(-0.5, -w * 0.4, 1, w * 0.7);
-      }
-      ctx.restore();
-      const explore = !F.activeId ? smooth(clamp((cam.zoom - 1.45) / 0.55)) : 0;
-      if (((F.activeId === 'pasture' && mix > 0.45) || explore > 0.45) && i === 1) {
-        addEcoHit(q[0], q[1], Math.max(12, s * 0.55), 'focusEco', 'pasture:butterfly', tr('focus.pasture.butterfly'));
-      }
+      add(bx, bz, (ctx) => {
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (WORKSHOP) drawButterfly(ctx, s * 1.2, b.col, flap);
+        else {
+          ctx.fillStyle = b.col;
+          ctx.beginPath();
+          ctx.ellipse(-w * 0.35 * flap, -w * 0.2, w * 0.52 * flap + 0.5, w * 0.42, -0.3, 0, TAU);
+          ctx.ellipse(w * 0.35 * flap, -w * 0.2, w * 0.52 * flap + 0.5, w * 0.42, 0.3, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = alpha(PAL.ink, 0.55);
+          ctx.fillRect(-0.5, -w * 0.4, 1, w * 0.7);
+        }
+        ctx.restore();
+        if (i === 1) wildlifeHit(hit, q[0], q[1], Math.max(7, s * 0.55), 'pasture:butterfly', 'focus.pasture.butterfly', [bx, bz, by]);
+      });
     }
-    ctx.restore();
   },
   drawOverlay(ctx, t, mix) {
     if (mix < 0.45 || !W?.ensureFarm || !W?.animalName) return;
@@ -570,27 +579,27 @@ registerEcosystem('meadowLife', {
 });
 
 registerEcosystem('plazaLife', {
-  drawAir(ctx, t, night, mix) {
+  collect({ add, hit }, t, night) {
     const pc = plazaCenter();
-    if (mix < 0.15 || !onScreenX(pc.x, 8)) return;
-    const s = cam.ks;
-    ctx.save();
-    ctx.globalAlpha = clamp(mix);
+    if (night >= 0.35 || !inView(pc.x, pc.z, 8)) return;
     for (let i = 0; i < 3; i++) {
       const px = pc.x + i * 1.65 + Math.sin(t * 0.45 + i * 2) * 0.5;
       const pz = pc.z + Math.cos(t * 0.35 + i * 1.7) * 0.35;
+      const s = cam.ks * sceneryScale(px, pz);
       const peck = Math.max(0, Math.sin(t * 3.8 + i * 2.1)) * 0.08 * s;
       const q = Pc(px, pz, 0);
-      if (WORKSHOP) {
-        const f = Math.cos(t * 0.45 + i * 2) >= 0 ? 1 : -1;   // facing the way it is walking
-        ctx.save(); ctx.translate(q[0], q[1]); drawDove(ctx, s * 1.5, t, f, peck / s); ctx.restore();
-        continue;
-      }
-      ctx.fillStyle = PAL.cream;
-      ctx.beginPath(); ctx.ellipse(q[0], q[1] - s * 0.11, s * 0.13, s * 0.08, 0, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(q[0] + (i % 2 ? 1 : -1) * s * 0.11, q[1] - s * 0.19 + peck, s * 0.06, 0, TAU); ctx.fill();
+      add(px, pz, (ctx) => {
+        if (i === 0) layeredCritter(ctx, hit, 'plaza.dove', q, s, t, [px, pz, 0]);
+        if (WORKSHOP) {
+          const facing = Math.cos(t * 0.45 + i * 2) >= 0 ? 1 : -1;
+          ctx.save(); ctx.translate(q[0], q[1]); drawDove(ctx, s * 1.5, t, facing, peck / s); ctx.restore();
+        } else {
+          ctx.fillStyle = PAL.cream;
+          ctx.beginPath(); ctx.ellipse(q[0], q[1] - s * 0.11, s * 0.13, s * 0.08, 0, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.arc(q[0] + (i % 2 ? 1 : -1) * s * 0.11, q[1] - s * 0.19 + peck, s * 0.06, 0, TAU); ctx.fill();
+        }
+      });
     }
-    ctx.restore();
   },
 });
 
@@ -646,33 +655,23 @@ registerEcosystem('keepLife', {
   },
 });
 
-export function drawFocusEcosystem(ctx, layer, t, night) {
-  // Always draw pond koi subtly on normal view too; panning & zooming closer brings nearby ecosystems to life!
-  if (layer === 'water') F.hits.length = 0;
+export function drawLocalEcosystem(ctx, layer, t, night, hit) {
   const explore = !F.activeId ? smooth(clamp((cam.zoom - 1.45) / 0.55)) : 0;
   for (const sp of FOCUS_SPOTS) {
     const eco = ECO_REGISTRY.get(sp.ecosystem);
     if (!eco) continue;
-    let mix = sp.id === F.activeId ? F.mix : (sp.id === 'pond' ? 0.18 : 0);
-    if (explore > 0 && (!sp.when || sp.when())) {
+    const world = sp.ecosystem === 'pondLife';
+    let mix = world ? 1 : sp.id === F.activeId ? F.mix : 0;
+    if (!world && explore > 0 && (!sp.when || sp.when())) {
       const a = sp.anchor();
       if (a && inView(a[0], a[1], 7, 5)) mix = Math.max(mix, explore);
     }
     if (mix <= 0.01) continue;
-    if (layer === 'water') eco.drawWater?.(ctx, t, night, mix);
-    else if (layer === 'surface') eco.drawSurface?.(ctx, t, night, mix);
-    else if (layer === 'air') eco.drawAir?.(ctx, t, night, mix);
+    if (layer === 'water') eco.drawWater?.(ctx, t, night, mix, hit);
+    else if (layer === 'surface') eco.drawSurface?.(ctx, t, night, mix, hit);
+    else if (layer === 'air') eco.drawAir?.(ctx, t, night, mix, hit);
   }
-  if (layer === 'air') {
-    if (F.activeId) { drawCritters(ctx, t, night, F.mix); drawFollowRing(ctx, t); }
-    else if (explore > 0.2) {
-      for (const sp of FOCUS_SPOTS) {
-        if (sp.when && !sp.when()) continue;
-        const a = sp.anchor();
-        if (a && inView(a[0], a[1], 7, 5)) drawCrittersFor(sp.id, ctx, t, night, explore);
-      }
-    }
-  }
+  if (layer === 'air' && F.activeId) drawFollowRing(ctx, t);
 }
 
 // a followed resident wears a soft ring on the ground, so it stays easy to pick out in a crowd
@@ -714,25 +713,13 @@ export function drawFocusOverlay(ctx, t) {
   eco?.drawOverlay?.(ctx, t, F.mix);
 }
 
-export function hitTestFocus(sx, sy) {
-  if (!F.hits.length) return null;
-  if (!F.activeId && cam.zoom < 1.55) return null;
-  if (F.activeId && F.mix < 0.35) return null;
-  for (let i = F.hits.length - 1; i >= 0; i--) {
-    const h = F.hits[i];
-    if (sx >= h.x0 && sx <= h.x1 && sy >= h.y0 && sy <= h.y1) return h;
-  }
-  return null;
-}
-
-export function interactFocus(hit) {
-  if (!hit || hit.kind !== 'focusEco') return false;
+export function interactCritter(hit) {
+  if (hit?.kind !== 'critter') return false;
   if (hit.ref.startsWith('crit:')) {
     const c = critterHit(hit.ref.slice(5));
     if (!c) return false;
     reactCritter(c.id);
-    const tt = performance.now() / 1000;
-    const pos = c.pos(tt, { t: tt, night: 0, day: W?.S?.day ?? 0.5 }, stOf(c.id)) || [0, 0, 0];
+    const pos = hit.at;
     const first = discover(c.id, pos);
     if (!first) W?.toast?.(tr('note.' + c.id + '.again'), 'moment');
     c.onTap?.(pos, first);
@@ -749,7 +736,7 @@ export function interactFocus(hit) {
     return true;
   }
   if (hit.ref === 'pasture:butterfly') {
-    discover('meadow.butterfly', [18.6, -3.8, 1.0]);
+    discover('meadow.butterfly', hit.at);
     const bp = W?.siteAt?.('barn') || { x: 19.4, z: -4.8 };
     F.butterBurst = 1.3;
     W?.burst?.(bp.x - 1.2, bp.z + 1.0, 1.0, 9, 'spark', PAL.gold);
@@ -840,7 +827,7 @@ export function acceptSuggestion() {
 }
 
 // ------------------------------------------------------------------ critters: small things that live at a place
-// Registered per place, drawn only while that place is in focus, each findable once.
+// Registered by habitat and discoverable in the world at any camera zoom.
 const CRITTERS = new Map();
 export function registerCritters(spot, defs) { CRITTERS.set(spot, defs); for (const d of defs) registerDiscovery(spot, d.id); }
 // every critter of every place, for the Lab's contact sheet
@@ -848,8 +835,6 @@ export const allCritters = () => [...CRITTERS.values()].flat();
 export const focusMix = () => F.mix;
 export const focusZoom = () => F.zoom;
 export function critterHit(id) {
-  const cur = CRITTERS.get(F.activeId)?.find((c) => c.id === id);
-  if (cur) return cur;
   for (const list of CRITTERS.values()) {
     const found = list.find((c) => c.id === id);
     if (found) return found;
@@ -858,38 +843,27 @@ export function critterHit(id) {
 }
 const CST = new Map();   // per-critter animation state
 const stOf = (id) => CST.get(id) || (CST.set(id, { react: 0 }), CST.get(id));
-function drawCritters(ctx, t, night, mix) {
-  drawCrittersFor(F.activeId, ctx, t, night, mix);
-}
-function drawCrittersFor(spotId, ctx, t, night, mix) {
-  const list = CRITTERS.get(spotId);
-  if (!list || mix < 0.25) return;
-  const s = cam.ks, top = cam.view === 'top';
-  const env = { t, night, day: W?.S?.day ?? 0.5, winter: !!W?.winter?.(), top };
-  for (const c of list) {
-    if (c.when && !c.when(env)) continue;
-    const st = stOf(c.id);
-    if (st.react > 0) st.react = Math.max(0, st.react - 1 / 60);
-    const pos = c.pos(t, env, st);
-    if (!pos) continue;
-    const q = Pc(pos[0], pos[1], pos[2] || 0);
-    // Workshop Ink draws each one as a small model of its own (workshop-critters.js), a little larger so it can be named
-    const art = WORKSHOP ? CRITTER_ART[c.id] : null;
-    const u = s * (c.size || 1) * (top ? 0.9 : 1) * 1.7 * (art ? art.k : 1);   // small things, but readable at a glance in a thin strip
-    ctx.save();
-    ctx.globalAlpha = clamp(mix);
-    ctx.translate(q[0], q[1]);
-    if (art) drawCritterArt(art, ctx, u, t, st, env); else c.draw(ctx, u, t, st, env);
-    ctx.restore();
-    if (!isFound(c.id) && mix > 0.5) {
-      // a faint twinkle where something has not been noticed yet: a nudge to look, never a marker or a tutorial
-      const tw = 0.5 + 0.5 * Math.sin(t * 2.6 + c.id.length * 1.7);
-      const r = Math.max(1.2, s * 0.06) * (0.7 + tw * 0.6), tx = q[0], ty = q[1] - u * 0.5;
-      ctx.save(); ctx.globalAlpha = clamp(mix) * (0.25 + tw * 0.5); ctx.fillStyle = PAL.cream;
-      ctx.beginPath(); ctx.moveTo(tx, ty - r * 2); ctx.lineTo(tx + r * 0.5, ty - r * 0.5); ctx.lineTo(tx + r * 2, ty); ctx.lineTo(tx + r * 0.5, ty + r * 0.5);
-      ctx.lineTo(tx, ty + r * 2); ctx.lineTo(tx - r * 0.5, ty + r * 0.5); ctx.lineTo(tx - r * 2, ty); ctx.lineTo(tx - r * 0.5, ty - r * 0.5); ctx.closePath(); ctx.fill(); ctx.restore();
+export function collectWorldCritters(scene, t, night) {
+  const { add, hit } = scene;
+  for (const eco of ECO_REGISTRY.values()) eco.collect?.(scene, t, night);
+  const env = { t, night, day: W?.S?.day ?? 0.5, winter: !!W?.winter?.(), top: cam.view === 'top' };
+  for (const list of CRITTERS.values()) {
+    for (const c of list) {
+      if (c.layered || (c.when && !c.when(env))) continue;
+      const st = stOf(c.id);
+      const pos = c.pos(t, env, st);
+      if (!pos || !inView(pos[0], pos[1], 2, 2)) continue;
+      const [x, z, y = 0] = pos;
+      const q = Pc(x, z, y);
+      const art = WORKSHOP ? CRITTER_ART[c.id] : null;
+      const u = cam.ks * sceneryScale(x, z) * (c.size || 1) * (env.top ? 0.9 : 1) * 1.7 * (art?.k ?? 1);
+      add(x, z, (ctx) => {
+        ctx.save(); ctx.translate(q[0], q[1]);
+        if (art) drawCritterArt(art, ctx, u, t, st, env); else c.draw(ctx, u, t, st, env);
+        ctx.restore();
+        wildlifeHit(hit, q[0], q[1] - u * 0.15, Math.max(7, u * (c.hit || 0.55)), 'crit:' + c.id, 'note.' + c.id, pos);
+      });
     }
-    if (mix > 0.45) addEcoHit(q[0], q[1] - u * 0.15, Math.max(11, u * (c.hit || 0.55)), 'focusEco', 'crit:' + c.id, tr('note.' + c.id));
   }
 }
 export function reactCritter(id) { stOf(id).react = 1.2; }
@@ -907,5 +881,4 @@ export const focusDebug = {
   cycle: cycleFocusSpot,
   suggest: suggestFocus,
   notes: notesState,
-  hits: () => F.hits.map((h) => ({ ref: h.ref, x: Math.round((h.x0 + h.x1) / 2), y: Math.round((h.y0 + h.y1) / 2) })),
 };

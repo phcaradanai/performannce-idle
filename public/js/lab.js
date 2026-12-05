@@ -1,6 +1,7 @@
 // Visual Lab, in-game half. Loaded only by main.js when the page runs with ?lab=1 (lab-guard.js has sealed every write
 // path first). It seeds a sandbox kingdom, exposes window.LAB for lab.html, and draws contact sheets with the real
 // production painters. Everything it lists is read from the game's own registries, so new content appears here by itself.
+import { VIEWS as TOWN_VIEWS } from './town.js';
 import * as W from './world.js';
 import { cam, setOverview, setCameraPose, startingPose, minZoom, panByScreenDelta, Pc, LANDMARKS } from './cam.js';
 import { PAL, THEMES, applyTheme, themeId, TAU, alpha } from './util.js';
@@ -769,7 +770,13 @@ export function shot(name, arg) {
     return true;
   }
   if (name === 'market' || name === 'hidden') { at(25, -0.9); return true; }
+  // the approved example: the mine, a lane tower and a cottage in one frame (the standard's first place)
+  if (name === 'triad') { at(46.6, 3.9, near * 1.12); return true; }
+  // the stage: the same frame with the mine yard busy, so a cart rides the loop while the cottage, mine, tower and gate stand around it
+  if (name === 'stage') { vital('disk', 'medium'); W.live.cartAcc = 99; at(46.6, 3.9, near * 1.12); return true; }
   if (name === 'event') { at(arg ?? 26, cam.perspective ? -1.5 : undefined); return true; }
+  // the rebuilt town's other districts, framed where its blueprint says they are (town.js VIEWS)
+  if (cam.perspective && ['farm', 'gate', 'towers', 'jetty', 'practice', 'orchard', 'wilds'].includes(name)) { const v = TOWN_VIEWS[name]; at(v.x, v.z, near); return true; }
   if (cam.perspective && (name === 'castle' || name === 'rift')) {
     const west = name === 'castle';
     setCameraPose({ ...p, x: west ? 5 : W.RIFT_X, z: 0, y: west ? 4 : 2.6 });
@@ -850,7 +857,7 @@ export function install(ctx) {
   // direct views: &vital=gpu:high · &shot=forge|mine|castle · &play=concert (an event at playing size)
   if (p.get('vital')) { const [k, l] = p.get('vital').split(':'); vital(k, l); }
   // (applied again once the frame has its final size)
-  if (['forge', 'mine', 'castle', 'rift', 'market', 'hidden'].includes(shotId)) {
+  if (['forge', 'mine', 'castle', 'rift', 'market', 'hidden', 'farm', 'gate', 'towers', 'jetty', 'practice', 'orchard', 'wilds', 'triad', 'stage'].includes(shotId)) {
     let subject = null;
     setTimeout(() => {
       shot(shotId);

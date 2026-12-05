@@ -1,0 +1,136 @@
+{
+ "base": "http://localhost:7788",
+ "shots": [
+  {
+   "out": "docs/art/town/before-overview.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=overview&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-default.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-market.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-castle-end.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=castle&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-rift-end.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=rift&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-night-default.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.95&edge=showcase&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-dock-bottom.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=bottom&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-dock-left.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=left&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-dock-top.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=top&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-closeup-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=workshop&town=legacy",
+   "setup": "CD.zoom(3.4)",
+   "steps": 4,
+   "after": 2500,
+   "wait": 5000
+  },
+  {
+   "out": "docs/art/town/before-dock-right.jpg",
+   "w": 285,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=right&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-dock-top-wide.jpg",
+   "w": 1200,
+   "h": 330,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=top&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-night-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.93&edge=showcase&shot=market&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-watercolor-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=watercolor&day=0.45&edge=showcase&shot=market&dir=workshop&town=legacy",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-event-concert.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.76&edge=showcase&play=concert&dir=workshop&town=legacy",
+   "steps": 24,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/before-event-bard.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=workshop&town=legacy",
+   "setup": "LAB.run('guests','bard')",
+   "steps": 10,
+   "after": 2500
+  }
+ ]
+}

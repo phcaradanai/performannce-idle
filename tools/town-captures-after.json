@@ -1,0 +1,213 @@
+{
+ "base": "http://localhost:7788",
+ "shots": [
+  {
+   "out": "docs/art/town/after-overview.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=overview&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-default.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-market.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-castle-end.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=castle&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-rift-end.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=rift&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-night-default.png",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.95&edge=showcase&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-dock-bottom.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=bottom&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-dock-left.png",
+   "w": 330,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=left&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-dock-top.png",
+   "w": 1600,
+   "h": 230,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=top&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-closeup-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=town",
+   "setup": "CD.zoom(3.4)",
+   "steps": 4,
+   "after": 2500,
+   "wait": 5000
+  },
+  {
+   "out": "docs/art/town/after-dock-right.jpg",
+   "w": 285,
+   "h": 800,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=right&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-dock-top-wide.jpg",
+   "w": 1200,
+   "h": 330,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=top&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-night-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.93&edge=showcase&shot=market&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-watercolor-market.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=watercolor&day=0.45&edge=showcase&shot=market&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-event-concert.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.76&edge=showcase&play=concert&dir=town",
+   "steps": 24,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-event-bard.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=market&dir=town",
+   "setup": "LAB.run('guests','bard')",
+   "steps": 10,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-blueprint.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=overview&bp=1&dir=town",
+   "steps": 4,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-life-farm.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=farm&dir=town",
+   "steps": 6,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-life-jetty.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=jetty&dir=town",
+   "steps": 6,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-life-practice.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&shot=practice&dir=town",
+   "steps": 6,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-critter-lake.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.22&edge=showcase&dir=town",
+   "setup": "CD.focus.set('town.lake')",
+   "steps": 5,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-critter-orchard.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.5&edge=showcase&dir=town",
+   "setup": "CD.focus.set('town.orchard')",
+   "steps": 5,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-critter-wilds-dawn.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.22&edge=showcase&dir=town",
+   "setup": "CD.focus.set('town.wilds')",
+   "steps": 5,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-pan-harbour.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&dir=town",
+   "setup": "for(let i=0;i<60;i++)CD.pan(0,-400)",
+   "steps": 1,
+   "after": 2500
+  },
+  {
+   "out": "docs/art/town/after-pan-wilds.jpg",
+   "w": 1440,
+   "h": 900,
+   "url": "/index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=showcase&dir=town",
+   "setup": "for(let i=0;i<60;i++)CD.pan(-400,0)",
+   "steps": 1,
+   "after": 2500
+  }
+ ]
+}

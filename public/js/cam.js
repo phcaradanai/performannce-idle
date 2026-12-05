@@ -3,7 +3,7 @@
 // and fullscreen. Resizing changes how much of the world is visible while keeping
 // the current zoom and look-at steady.
 import { clamp, lerp } from './util.js';
-import { AX, AZ, BX, BZ, LIFT, groundToView, viewToGround, frameLimits, overviewBounds, overviewScale, perspectiveScale } from './perspective.js';
+import { AX, AZ, BX, BZ, LIFT, groundToView, viewToGround, frameLimits, overviewBounds, overviewScale, perspectiveScale, landSpan, seaCeiling } from './perspective.js';
 import { OVERLOOK } from './artdir.js';
 
 export const LANE = { min: -2, max: 101 };
@@ -149,7 +149,11 @@ export function startingPose(view = cam.view, W = cam.W, H = cam.H, showcase = c
 }
 
 export function minZoom() {
-  if (cam.perspective) return overviewPose().zoom;
+  if (cam.perspective) {
+    const overview = overviewPose().zoom;
+    // never look wider than the finished land, whatever the window's shape
+    return landSpan ? Math.max(overview, cam.W / (landSpan.w * BASE_UNIT), cam.H / (landSpan.h * BASE_UNIT)) : overview;
+  }
   if (cam.showcase && cam.view === 'side') return showcaseMinZoom(cam.W, cam.H);
   return Math.max(0.22, Math.min(0.62, overviewPose(cam.view, cam.W, cam.H).zoom * 0.92));
 }
@@ -179,7 +183,8 @@ function clampPose(pose, limitZoom = true) {
     const cu = broad ? (overviewBounds.left + overviewBounds.right) / 2 + (ax - W / 2) / u
       : fitAxis(u0, left, right, ax / u, (W - ax) / u);
     const cv = tall ? (overviewBounds.top + overviewBounds.bottom) / 2 + (ay - H / 2) / u
-      : fitAxis(v0 - y * LIFT, top, bottom, ay / u, (H - ay) / u);
+      // the centre may not drift far past the front shore: the widest pan still has the town on screen, not a field of water
+      : Math.min(fitAxis(v0 - y * LIFT, top, bottom, ay / u, (H - ay) / u), seaCeiling(cu, 4.5));
     [x, z] = viewToGround(cu, cv + y * LIFT);
   } else if (view === 'side') {
     const depth = sideDepth(), lift = y * sideHeight() / depth, shear = sideShear();

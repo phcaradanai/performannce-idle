@@ -99,13 +99,13 @@ on a shell, or it will be clipped. Check the `wildlife` sheet for that. Draw a g
 figure it goes to a light layer above the figure, outside the contour. A new animal painter needs only the `part`
 split and one `inkedBody` call.
 
-**Focus critters (Workshop Ink).** A place's critters (`registerCritters` in `focus-places.js`) keep their data and
+**Town critters (Workshop Ink).** A habitat's critters (`registerCritters` in `focus-places.js`) keep their data and
 behaviour there; their Workshop drawing lives in `workshop-critters.js` as `CRITTER_ART[id] = { k, box, draw, after, ink }`.
 `draw(g, u, t, st, env, part)` works in units of `u` with the origin where the critter touches its ground, perch or
 water, facing right; `box` is the body's box in `u` for the contour; `k` is how much larger than the old drawing it is
 shown; `after` is laid on top (a sleeper's z's, a glint); `ink: false` for light. The pond's frog, koi, lilies and
 dragonflies, the plaza doves and the meadow butterflies are drawn by their ecosystems in `focus.js` and use the
-painters exported from the same file. Judge them on the `critters` sheet at `ks` 38 (playing size), then in a close-up.
+painters exported from the same file. Judge them on the `critters` sheet at `ks` 38, at the normal world zoom and in a close-up.
 
 | Material | How to paint it | Approved example |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ painters exported from the same file. Judge them on the `critters` sheet at `ks`
 | View | Where | What changes |
 | --- | --- | --- |
 | **Side** | Horizontal docks (top and bottom); the expedition pane; Lab sheets by default | The designed pose: a three-quarter elevation, camera a little above eye level, facing ±x |
-| **Showcase** | Fullscreen | 30° yaw, 54° elevation. Project the footprint, roof, door, shadow and hit region from the same world anchor. Preserve upright silhouettes at playing size. |
+| **Showcase** | Fullscreen | A front-biased three-quarter view (`VIEW_DEG` in `perspective.js`: 12° yaw, 38° elevation under Hearth Ink; the earlier Lantern Ink pass used 30° and 54°). Project the footprint, roof, door, shadow and hit region from the same world anchor through `pt()` and the kit (`perspective-kit.js`), and take the ground directions you need from `VIEWER` and `GROUND_RIGHT`, never a hard-coded angle. Face the front toward the viewer so doors, windows and figures have room to read; show the roof and one narrow side, and let the model decide how much. Preserve upright silhouettes at playing size. |
 | **Top** | Vertical docks (left, right) | The camera is high. Show *more top and less side*: shorter walls and taller roofs on buildings, shorter trunks on trees. Animals and the cat get shorter legs (×0.55), a deeper back (×1.22) and a rounder contact shadow. |
 | Screen | Glass moments, the HUD | Drawn on the glass, not in the world |
 
@@ -376,3 +376,21 @@ In the Lab, set *Version* to Crafted Ink:
    docks, day and night.
 3. Check it once in Watercolor.
 4. Add a matched shot to `tools/crafted-captures.json` if it is a family's benchmark.
+
+## 11. Town models (Townwright Ink)
+
+The vale's houses, trees, hedges, fences, walls, boats, piers, benches and practice gear are held to the same recipe as a building: real anatomy first,
+then volume, then material, then a side and a top read where the dock needs one. What is specific to them:
+
+- **Where they live.** Fullscreen painters are in `town-dress.js` (live, depth-sorted) and `town-land.js` (baked ground). A painter takes the projected
+  anchor and the zoom scale `k = cam.ks`, never a pixel size, so one model serves the overview and a close-up.
+- **Outline.** Every silhouette uses `ink()` (`contourWidth()` scaled by `k`) in an `edge(colour)` tint: the material's own colour, darkened toward
+  the palette ink. Seams and grain use a quieter tint at 0.6 of the weight, never the contour.
+- **Materials.** Plank (benches, jetty boards, fences), turf and leaf (hedges, trees), stone (walls, parapets, paving), earth (banks), cloth (sails,
+  awnings): each has a lit face, a shaded return and a contact shadow in `PAL` tints. Do not invent a new colour for a new thing: mix two from the palette.
+- **Scale.** Size against the 1.25 unit villager, as for buildings; check each model beside a villager in the Lab's contact sheets.
+- **Cost.** Anything repeated (a tree, a hedge segment, a fence post) is cached or drawn from few primitives and culled to the view. Per-frame work is
+  only what moves (a float, a flag, an actor).
+- **Check.** Open the Lab's *Rebuilt town · every district* at game size and at 2×, then Watercolor and night. The model should read in the first, and
+  hold its silhouette in the others.
+

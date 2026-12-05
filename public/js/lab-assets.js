@@ -277,6 +277,20 @@ function build() {
   add('Terrain', 'road', { name: 'Road and trail', aliases: ['road', 'path', 'trail', 'cobbles'], scene: true });
   add('Terrain', 'overlook', { name: 'Near bank and overlook', aliases: ['foreground', 'signpost', 'wheelbarrow', 'ferns', 'lantern post', 'overlook'], scene: true });
   add('Terrain', 'fences', { name: 'Fences', aliases: ['fence', 'hedge', 'wall', 'picket'], scene: true });
+  // Lantern Vale (town.js, town-dress.js, town-land.js): the rebuilt fullscreen town's derived scenery. Each piece opens on the scene
+  // where the blueprint stands it (Lab · Rebuilt town · blueprint draws the whole plan over the same frame)
+  for (const [id, name, al, at] of [
+    ['harbour', 'Harbour: piers and boats', ['pier', 'jetty', 'boat', 'sailboat', 'rowboat', 'lake', 'shore'], [24.4, -34]],
+    ['court-wall', 'Castle court wall', ['wall', 'stone wall', 'parapet', 'castle court'], [11.6, -2.4]],
+    ['farm-fences', 'Farm fences, hedges and fields', ['fence', 'hedge', 'paddock', 'rail', 'farm', 'rows'], [7, -12.5]],
+    ['lanes', 'Lanes, yards and plazas', ['lane', 'path', 'plaza', 'market square', 'yard', 'cobbles', 'green'], [27.2, 0.2]],
+    ['terraces', 'Terraces, stairs and cottage heights', ['terrace', 'stairs', 'steps', 'garden', 'heights', 'cottages', 'homes'], [30, 12.4]],
+    ['brooks', 'Brooks and bridges', ['stream', 'brook', 'bridge', 'waterfall', 'ruin bridge'], [77.3, 0]],
+    ['orchard', 'Orchard slopes', ['orchard', 'trees', 'fruit', 'hill'], [30, 27]],
+    ['isles', 'Reed isle and pine isle', ['island', 'isle', 'reeds', 'sea'], [60, -53]],
+    ['life', 'District life: farmers, porter, recruit and fisher', ['farmer', 'porter', 'fisher', 'recruit', 'villagers', 'work', 'practice yard'], [8.2, -13]],
+    ['far-ranges', 'Far ranges and forest', ['mountains', 'hills', 'far land', 'forest', 'pines'], [60, 50]],
+  ]) add('Terrain', 'town:' + id, { name, aliases: ['lantern vale', 'rebuilt town', ...al], tags: 'Lantern Vale · fullscreen town', scene: true, fullscreen: true, anchor: () => [at[0], at[1], 1.2] });
   add('Effects', 'fire', { name: 'Fire', aliases: ['flame', 'fire', 'hearth', 'forge fire'], w: 2, paint: (g, ks, t) => { Fi.drawCoals(g, 0, 0, ks * 1.2, { t }); Fi.drawFire(g, 0, 0, ks * 1.2, ks * 1.8, { t }); }, uses: ['fire.drawFire', 'fire.drawCoals'] });
   add('Effects', 'banner', { name: 'Banner', aliases: ['flag', 'pennant', 'banner'], paint: (g, ks, t) => { g.fillStyle = PAL.woodDark; g.fillRect(-0.05 * ks, -2 * ks, 0.1 * ks, 2 * ks); A.drawBanner(g, 0, -2 * ks, ks, t, PAL.coral); }, uses: ['art.drawBanner'] });
   add('Effects', 'glow', { name: 'Glow and lights', aliases: ['light', 'glow', 'lamp light', 'night lights'], scene: true, need: () => ({ day: '0.95' }), uses: ['art.drawGlow', 'art.drawGlowPlain', 'art.drawGlowSignal'] });
@@ -476,10 +490,10 @@ export const ALWAYS_ON = {
 export const NOT_ASSETS = {
   'art.clearSprite': 'cache helper', 'art.clampSprite': 'math helper', 'art.drawPuff': 'cloud and smoke helper (Clouds)',
   'easter-eggs.drawStagedLabels': 'labels over staged eggs', 'easter-eggs.drawStagedRoad': 'event road under staged eggs (Events · eggs)',
-  'easter-eggs.drawStagedOverlay': 'overlay for staged eggs (Events · eggs)', 'focus.drawFocusEcosystem': 'focus-mode wildlife layer (Focus places)',
+  'easter-eggs.drawStagedOverlay': 'overlay for staged eggs (Events · eggs)', 'focus.drawLocalEcosystem': 'pond wildlife and close-up ambience',
   'focus.drawFocusOverlay': 'focus-mode frame', 'layout.drawArrangeOverlay': 'Arrange-mode editing overlay', 'watercolor.drawPaperOverlay': 'Watercolor paper pass',
   'watercolor.watercolorizeSprite': 'Watercolor sprite pass', 'iw-build.iwHouseSprite': 'Inkwell cottage painter (Buildings · cottages, version Inkwell+)',
-  'guests.drawEmblem': 'banner emblem on the castle flags (Castle)', 'wonders.drawWonderLabels': 'labels for small wonders',
+  'guests.drawEmblem': 'banner emblem on the castle flags (Castle)', 'art.perspectiveBarnSprite': 'fullscreen barn: the Barn entry opens the same building in the live scene', 'moments.drawWildForSheet': 'contact-sheet helper for the Town critters sheet', 'wonders.drawWonderLabels': 'labels for small wonders',
 };
 // renderer trace names (scene items and click kinds) that are parts of an entry rather than assets, and why
 export const TRACE_PARTS = { 'item:object': 'anonymous depth-sorted helpers', 'item:plaza': 'the well (Props · well)', 'item:lamp': 'street lamps (Props · lamp)', 'item:prop': 'village props (Props)',
@@ -489,8 +503,9 @@ export const TRACE_PARTS = { 'item:object': 'anonymous depth-sorted helpers', 'i
   'hit:lumber:lumber': 'log pile (Props · logs)', 'hit:quarry:stones': 'stone pile (Props · stones)', 'hit:farm:hay': 'hayrick (Props · hay)', 'hit:info:well': 'well (Props · well)',
   'hit:keep': 'castle keepsake (Props)', 'item:fence': 'fences (Terrain · fences)', 'item:pond': 'pond (Terrain · pond)', 'item:event': 'staged event props (Events)',
   'item:guest': 'visitors (Characters)', 'item:a': 'animals (Creatures)', 'item:v': 'villagers (Characters)', 'hit:villager': 'villagers', 'hit:guard': 'gate guards (Characters · villager)', 'hit:animal': 'animals',
-  'item:fixed': 'arranged decor (Props)', 'hit:spot:pond': 'pond', 'item:keep': 'castle keep' };
-const norm = (tok) => tok.replace(/^(item|hit):([a-zA-Z]+?)\d+$/, '$1:$2').replace(/^(item:project:[a-zA-Z]+):.*$/, '$1').replace(/^(item:(?:statue|cart|wall)):.*$/, '$1').replace(/^(hit:statue):.*$/, '$1');
+  'item:fixed': 'arranged decor (Props)', 'hit:spot:pond': 'pond', 'item:keep': 'castle keep',
+  'hit:critter': 'individual Field Notes discoveries (Town critters contact sheet)' };
+const norm = (tok) => tok.replace(/^(item|hit):([a-zA-Z]+?)\d+$/, '$1:$2').replace(/^(item:project:[a-zA-Z]+):.*$/, '$1').replace(/^(item:(?:statue|cart|wall)):.*$/, '$1').replace(/^(hit:(?:statue|critter)):.*$/, '$1');
 function claimed() {
   const set = new Set();
   for (const e of entries()) for (const p of e.probe || []) set.add(p);
@@ -515,6 +530,7 @@ function spriteFamily(k) {
   const parts = k.split(':');
   let a = parts[0].replace(/^(cf|iw|lv)/, '');
   if (/^(prop|ornament|province)$/.test(a)) return a + ':' + parts[1];
+  if (a === 'perspective') return 'persp:' + parts[1];     // the fullscreen buildings: perspective:house, :market, :keep, :gate ...
   if (/^(proj)$/.test(a)) return 'proj';
   if (a === 'cfprop' || parts[0] === 'cfprop') return 'prop:' + parts[1];
   if (/^(bell|spire|castle|gate|granary|mill|mine|forge|elderoak|riftframe|archer|mage|house|lhouse|rhouse|thouse|plot|isle|trunk|canopy|bush|rock|flowers|site|scaffold|whale|cloud|statue)$/.test(a)) return a;
@@ -522,7 +538,9 @@ function spriteFamily(k) {
 }
 const SPRITE_CLAIM = { barn: 'barn', bell: 'bell', spire: 'spire', castle: 'castle', gate: 'gate', gateTop: 'gate', granary: 'granary', mill: 'windmill', mine: 'mine', forge: 'forge', elderoak: 'elderOak', riftframe: 'rift',
   archer: 'archerTower', mage: 'mageTower', house: 'cottage', lhouse: 'tallHouse', rhouse: 'roundHouse', thouse: 'thatchHouse', plot: 'plot', isle: 'skyIsle', trunk: 'tree', canopy: 'tree',
-  bush: 'bush', rock: 'rock', flowers: 'flowers', site: 'construction', scaffold: 'construction', proj: 'project', whale: 'cameo:fireflyWhale', cloud: 'clouds', puff: 'clouds', glow: 'glow' };
+  bush: 'bush', rock: 'rock', flowers: 'flowers', site: 'construction', scaffold: 'construction', proj: 'project', whale: 'cameo:fireflyWhale', cloud: 'clouds', puff: 'clouds', glow: 'glow',
+  'persp:barn': 'barn', 'persp:granary': 'granary', 'persp:forge': 'forge', 'persp:cottage': 'cottage', 'persp:tall': 'tallHouse', 'persp:round': 'roundHouse', 'persp:thatch': 'thatchHouse', 'persp:market': 'market', 'persp:keep': 'castle', 'persp:gate': 'gate',
+  'persp:mill': 'windmill', 'persp:bell': 'bell', 'persp:mine': 'mine', 'persp:archer': 'archerTower', 'persp:mage': 'mageTower' };
 
 export async function coverage(look, o = {}) {
   const t0 = performance.now(), list = entries(), report = { view: cam.view, entries: list.length, variants: 0, problems: [], allowlisted: [], byCat: {} };
@@ -559,11 +577,16 @@ export async function coverage(look, o = {}) {
       if (!e.hit) {
         // located by a world anchor: it must project inside this frame once revealed
         if (!e.anchor) continue;
+        // Lantern Vale's derived scenery is drawn in fullscreen only: the docks skip it and the showcase frame proves it
+        if (e.fullscreen && !(cam.showcase && cam.perspective)) { (report.fullscreenOnly ||= []).push(e.id); continue; }
         o.show(e.id, { trigger: false });
         // some things stand only in one view (the lighthouse is seen from above only)
         if (!e.anchor(e.def)) { report.otherView = (report.otherView || 0) + 1; continue; }
         const b = screenBox(e.id);
-        if (!b || b[2] < 0 || b[0] > cam.W || b[3] < 0 || b[1] > cam.H) (report.offScreen ||= []).push(e.id);   // a narrow dock may crop it: the CLI fails it only when no dock shows it
+        if (!b || b[2] < 0 || b[0] > cam.W || b[3] < 0 || b[1] > cam.H) {
+          if (e.fullscreen) bad(e.id, 'its place in the scene is outside the fullscreen view');
+          else (report.offScreen ||= []).push(e.id);   // a narrow dock may crop it: the CLI fails it only when no dock shows it
+        }
         else { report.inScene = (report.inScene || 0) + 1; if (!ver.has(e.id)) ver.set(e.id, 'scene'); }
         continue;
       }
@@ -616,7 +639,7 @@ export async function coverage(look, o = {}) {
   // 6. rendered: whatever is not proven yet is triggered (or its conditions applied) in the live frame, which must change
   report.alwaysOn = []; report.unchecked = []; report.renderFailed = [];
   for (const e of list) {
-    if (ver.has(e.id) || stillBad.has(e.id)) continue;
+    if (ver.has(e.id) || stillBad.has(e.id) || report.fullscreenOnly?.includes(e.id)) continue;
     if (ALWAYS_ON[e.id]) { report.alwaysOn.push(e.id + ' — ' + ALWAYS_ON[e.id]); continue; }
     const n = e.need?.(e.def) || {}, cond = n.loc || n.season != null || n.day != null || n.weather;
     const mode = e.run || e.runModel ? 'event' : cond ? 'condition' : null;

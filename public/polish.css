@@ -37,6 +37,10 @@ body.v #hud .pill { width: fit-content; }
 body.v #hud .grp { align-self: flex-start; }
 body.app #stage.edge-right #hud { left: 10px; }
 body.app #stage.edge-left #hud { right: 10px; }
+/* fullscreen: the kingdom is the whole picture. Quiet and Scenic keep no permanent bar across it: the controls float in the
+   corner, fade when the pointer rests and come back the moment it moves or a panel opens */
+body.idle:not(.ui-full):not(.panel-open) #stage.edge-showcase #hud:not(:hover):not(:focus-within) { opacity: 0; }
+body.idle:not(.ui-full):not(.panel-open) #stage.edge-showcase #hud:not(:focus-within) * { pointer-events: none; }
 body.quiet.idle #hud:focus-within, body.quiet.idle.panel-open #hud { opacity: 1; }
 body.quiet.idle #hud:focus-within button, body.quiet.idle.panel-open #hud button { pointer-events: auto; }
 @container (max-width: 465px) {
@@ -662,6 +666,8 @@ body.scenic:not(.hud-gutter) #stage.edge-showcase #hud:hover :is(.pill, .ibtn) {
   pointer-events: auto;
 }
 body.scenic:has(#stage.edge-showcase) #dock:not(:hover):not(:focus-within) { opacity: 0; }
+/* Quiet fullscreen keeps no permanent bar either: the dock chooser rests with the rest of the controls and returns on hover or focus */
+body.idle:not(.ui-full):not(.panel-open):has(#stage.edge-showcase) #dock:not(:hover):not(:focus-within) { opacity: 0; transition: opacity .5s; }
 body.scenic #hud #smiteChip.away { opacity: 0; }
 body.scenic .toast:not(.danger):not(.elite) { display: none; }
 /* notices rest in the quiet foreground corner instead of over the sky and the skyline */

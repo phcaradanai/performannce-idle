@@ -392,6 +392,36 @@ The concert comparison holds both sides at the same beat and hour.
 The quick catalog pass opened all 513 entries in the 1600 × 230 and 330 × 800 docks. It checked catalog routing,
 painter coverage and traced scene placement. Live motion was reviewed separately in selected scenes.
 
+## 15. Lantern Vale: the rebuilt town (2026-12-04)
+
+The town was rebuilt as one authored place: a live perspective blueprint (`town.js`) with baked land and live dressing, a fixed world layout
+shared by fullscreen and all four docks, one outline rule for the whole family, district life and new habitats. The standard is in the Art Bible
+(*Townwright Ink*); the camera and plan in the [Perspective Bible](PERSPECTIVE_BIBLE.md); the tools in the [Visual Lab guide](VISUAL_LAB.md).
+
+| Family | Entries | Inspected in the live game |
+| --- | --- | --- |
+| Terrain (ten `town:*` entries, fullscreen only) | harbour (piers and boats), castle court wall, farm fences, hedges and fields, lanes, yards and plazas, terraces and stairs, brooks and bridges, orchard slopes, the two isles, district life, far ranges and forest | Overview, market, farm, forge, jetty, practice yard, orchard, wilds, castle end, Rift end; Classic and Watercolor; day and night; two palettes; four docks; four provinces |
+| Folk with routines | farmer (wheat), farmer (rows), porter, recruit, fisher | at the farm, market, practice yard and jetty; resting at night |
+| Places and critters | The Front Lake (ducks, heron), The Orchard Slopes (bees, fox), The Wilds Beyond the Rift (deer, fireflies, frog) | each tapped and recorded at its own hours (`CD.focus.hits()`); existing places and discovery IDs unchanged |
+| Events | Starlight Concert on the lantern green | with the stage clear of benches and lamps, overview and close-up |
+
+**Cost** (smoothed frame work `UI.perf.ms` in a live Lab showcase frame, 1440×900, headless software canvas, so read the ratio and not the milliseconds):
+
+| View | Earlier layout | Lantern Vale |
+| --- | --- | --- |
+| Overview | 43 ms (56 % idle) | 48 ms (45 % idle) |
+| Market at 3.4× | 32 ms | 37 ms (74 % idle) |
+| Hard pan sweep at 2.1× (sharp tiles baking) | 23 ms | 41 ms (136 tile bakes in 5 s, about 7 ms each, worst 20) |
+
+Memory: the baked land is one 3200×2240 canvas (7.2 Mpx, about 29 MB) baked once in about 70 ms; sharp tiles add about 20 MB at 3.4× zoom (47 tiles) and are capped at 64.
+The first measurement found the vale at about 170 ms in the overview: its scene asks for about 270 distinct sprites (87 tree shapes in two parts, houses, props, bushes)
+and the sprite cache was a 260-entry LRU, so every sprite missed every frame (`getImageData` in `conform()` was a third of the frame). `MAX_SPRITES` in `art.js` is now 420.
+If the vale gains more distinct tree or prop shapes, keep the distinct sprite count in the overview below that cap (`TRACE.sprites` in a Lab frame lists them).
+
+Checks that ran for this pass: `node --test test/*.test.mjs` (48 tests, including 15 for the blueprint, the pan limits and the Arrange band), `node tools/lab-coverage.mjs --quick` (523 entries
+in the bottom dock, left dock and showcase frame), panning to all four ends of the envelope, focus reveal on each new place, critter taps, the HUD
+fade in Quiet, the real game's interface in Full, Quiet and Scenic after 3.5 s idle (Quiet and Scenic now leave only the scene; the dock chooser rests with the HUD in Quiet), and Arrange on an isolated save (a placed prop and a moved house survive a reload; an invalid zone is refused).
+
 ## 11. Open issues
 
 Observed but not changed:
@@ -452,7 +482,7 @@ Observed but not changed:
 
 | Farm animals, companions, cat, wild creatures | No outer contour; white sheep, cow, goat and alpaca melted into pale grass. | **Fixed**: the foes' contour via `inkedBody()`. Checked on the `animals`, `companions` and new `wildlife` sheets (side and top view), in the scene, and in Watercolor. Cost 44–53 µs per animal draw. |
 | Building close-ups during events | Focusing a building (the Market during the night market) faded the crowd in front of it to ghosts with blurred edges. | **Fixed**: people are kept whole when a building or place is the focus subject. |
-| Focus critters (all places) | Built from three or four plain ovals each: the plaza cat, the market parrot, the keep gargoyle and the moon lotus read as coloured blobs in a close-up (player report with screenshots), and so did the doves, frog, hare, owl, mouse, mole, bat and the rest. | **Redrawn** under Workshop Ink with real anatomy, a lit volume and the shared contour, shown about 25% larger (`workshop-critters.js`); checked on the `critters` sheet at `ks` 38 and 90 (side view). In-scene close-ups seen: plaza cat, doves and coin (side, Watercolor; top view on a 330 px dock at screenshot scale), market macaw (Watercolor and Classic), keep gargoyle and wisp, moon lotus at night, gate sparrow. Not yet seen in a close-up: the pup, pond frog, koi and dragonflies, and the Pasture, Mine and Rift critters (sheet only). |
+| Town critters (eight habitats) | Small discoveries were tied to place focus or inspect zoom. Their models and habitat-specific animations already lived in `focus-places.js` and `workshop-critters.js`. | **World-layer** drawing and click targets now follow each habitat at normal zoom, with the same Field Notes IDs and day/season rules. Verified the frog discovery by clicking in a Classic Showcase overview, neighbouring Gate wildlife during Mine focus, Classic top/bottom strips at 1280 px, and the bat and other nocturnal critters in 330 px Watercolor left/right docks. The `critters` contact sheet remains available for close-up art review. |
 
 Open after this audit:
 
@@ -473,6 +503,48 @@ Open after this audit:
 - Villagers and visitors were not part of the contour pass; they keep their current linework.
 - **Pale night-market bunting**: in a Market close-up, the teal-and-cream bunting strung in front of the forge still reads
   pale. Not yet established whether the reveal is cutting it or its colours are simply light. Not changed.
+
+### Lantern Vale (2026-12-04)
+
+- **Vale is fullscreen-only.** The docks draw the same canonical world from the side and from above, without the terraces, lakes or harbour. This is on purpose
+  (the docks are strips) and is stated in the Perspective Bible.
+- **Ultrawide windows zoom in.** The widest view is limited by `landSpan` so that finished land always fills the frame; a very wide, short window shows
+  less of the town than its pixel width suggests.
+- **Other provinces** (coast, dune, tundra) keep the earlier lowland and its look. The vale's terraces, lakes, harbour, folk and new critters belong to the vale.
+- **A faint raised-lawn edge** remains on the far north-west terrace top when the view is panned to its far corner. It now takes the ground's tone; it is not a bank.
+- **Concert in the narrow top view** and the other earlier items above are unchanged by this pass.
+- **Full coverage run** (`node tools/lab-coverage.mjs`, live renders): 523 entries; bottom dock, left dock and showcase frames PASS except `telemetry` ("triggered, but nothing changed on screen"), which fails the same way on a clean checkout of HEAD, in the earlier layout and in every dock, so it is not from this pass. `lightning` failed once while the machine was busy and passed when rerun alone. The check takes about 20 minutes.
+
+### Hearth Ink (2026-12-05)
+
+The art-direction correction: fullscreen moved from the 30°/54° diagonal (Lantern Ink) to a front-biased three-quarter camera (12° yaw, 38° elevation) and the
+rules about it were rewritten (Art Bible, *The Hearth standard*; Perspective Bible, *Camera and scale*). Lantern Ink stays selectable; matched captures are in `docs/art/hearth/`.
+
+| Family | Finding | Status |
+| --- | --- | --- |
+| Mine | The diagonal camera foreshortened the tunnel face. | **Redrawn** for the front: broad quarried face, rounded hill, rails that leave the tunnel and stay on the yard; the whole yard moves with the mine in Arrange (checked on the sealed Lab: yard box, mouth and cart loop all followed a move from x 44 to 32). |
+| Archer and mage towers | The balcony was seen on a diagonal, with a narrow front. | **Redrawn** for the front: a wide balcony face with the guard standing inside it, a hipped roof with an eave; shaft lit on the left, shaded on the right (stage audit). |
+| Cottage family | The door, its steps and the lane's arrival have to read at a glance. | **Drawn**: door and window on the front, a two-step stoop, a worn apron and flat stones where the lane arrives, eave shadow. Inspected in the forge, triad, stage and concert frames. |
+| Gate | At the lower camera the first attempt read as a plain block: the portcullis face shrank to a sliver. | **Redrawn** with its own side plane (`brush(g, px, view)`): readable wooden portcullis, a pennant and arrow slit on the face, lowered pylons so the cart stays visible. |
+| Windmill, clock tower, silo | Flat front-elevation sprites, which do not turn with the camera. | **Built** as volumes (`perspective-works.js`, the silo in `vitals.js`); the bell hangs in a dark belfry opening, clear of the roof. |
+| Camera constants | 30°-specific numbers in painters, the town's edge rules and the tower's launch height. | **Derived** from the camera (`VIEWER`, `GROUND_RIGHT`, `LIFT`); no painter assumes an angle. |
+| Tests and coverage | Two assertions encoded the diagonal's geometry (the road's drop between two districts; the whole-kingdom Overview in a portrait window); the east end of the land projected beyond the pan envelope. | **Updated**: `frameLimits.right` 122 in Hearth, the road assertion states what the camera guarantees, and "whole kingdom" is decided from the actual scale. `node --test test/*.test.mjs`: 48 pass. Two assertions were loosened to fit the new camera (the road's required drop between two districts went from 3 to 1 unit of scale; a window now counts as showing the whole kingdom only when the land-height limit does not force it closer, which a 720×1000 window no longer does) and the tests run only under the default version, so Lantern and Townwright are not covered by them. `lab-coverage --quick`: 523 entries, every painter and traced scene item claimed (the five new `persp:` families were added to the claim map). |
+
+Inspected in the live game (sealed Lab, Classic): the stage, triad, mine, towers, forge, castle, rift, overview and concert frames; night, Watercolor and the plum palette on the stage;
+the bottom (1600×230) and left (330×800) docks; both pan limits of the Overview.
+
+Open after this pass:
+
+- **Docks are not Hearth.** The bottom strip is a side elevation and the left strip a top view, as before; they keep the earlier drawing and the same stored placements.
+- **Front-elevation props not yet volumes:** fences, plank bridges and stair runs (the bridges read as stacked slabs in the Rift frame), fountains, wards, the greenhouse, the conservatory and the mine's tipple. They sit acceptably on the ground but do not turn with the camera; rebuild them from `perspective-kit.js`, do not skew them.
+- **Paths to entrances:** the cottage has an apron and the gate a lane; the mine mouth rests on its yard and the existing lane, and no dedicated spur was drawn to it.
+- **The far top corner at the pan limit** shows the baked mountain ranges beyond the forest, in Lantern as a jagged crest and in Hearth as a flatter hazy band (its lower camera sees the range's body). Checked against Lantern at the same limit: the same backdrop, not an unfinished edge and not something Hearth broke. A crest with more shape would help Hearth there.
+- **Portrait windows** (for example 720×1000) cannot zoom out far enough to show the whole Overview width (the land-height limit); the road corridor is always inside.
+- **Cart in track bends:** the wheelbase is rigid, so up to 0.17 units off a rail in the short bends (0 on the straights).
+- **Focus close-ups** cut a rounded window through the neighbouring cottages and the windmill (by design in `focus-occlusion.js`); a hard vertical edge can show through them while a place is focused.
+- **Overview cost:** 1–3 ms above Lantern in the headless measurement, most likely from drawing the Overview larger; see the Perspective Bible.
+- **Full coverage run** (live event renders) was not repeated; the quick run above was.
+- **No rendering library was added.** The measurements and the conditions for re-opening PixiJS or Three.js are in the Perspective Bible (*Rendering technique*).
 
 The original coverage matrix records the first inventory pass. The later checks above extend it. Individual keepsakes,
 every Atelier and Grand Work variation, and every frame of longer events still have partial visual coverage.

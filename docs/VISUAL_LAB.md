@@ -35,7 +35,7 @@ The Workshop Ink fixes (see the Art Bible's *Workshop Ink*), each live:
 - [Events at the forge · playing size](http://localhost:7788/lab.html#preset=forgeEvents&art=classic) and [Starlight Concert · Workshop vs Overlook](http://localhost:7788/lab.html#preset=concertVs&art=classic)
 - [Creatures contact sheet](http://localhost:7788/lab.html#sheet=mobs&ks=100&art=classic) (foe contours, golem, wraith)
 - [Animals](http://localhost:7788/lab.html#sheet=animals&ks=90&art=classic), [companions](http://localhost:7788/lab.html#sheet=companions&ks=90&art=classic) and [wildlife](http://localhost:7788/lab.html#sheet=wildlife&ks=70&art=classic) (fox family, deer, white stag, tortoise, owl, dragonling) with the shared contour
-- [Focus critters](http://localhost:7788/lab.html#sheet=critters&ks=38&art=classic) at playing size (and `ks=90` for detail): every place's critters plus the pond's and plaza's own creatures
+- [Town critters](http://localhost:7788/lab.html#sheet=critters&ks=38&art=classic) at playing size (and `ks=90` for detail): every habitat's critters, including the pond fauna, plaza doves and meadow butterflies. To check placement and scale, pan through the regular town scene by day, at dusk and at night.
 - A single frame, full size: `index.html?lab=1&embed=1&edge=showcase&dir=workshop&art=classic&vital=gpu:high&shot=forge`
   (also `vital=disk:low|medium|high&shot=mine`, `shot=castle`, `play=concert`)
 
@@ -139,6 +139,57 @@ the wall clock, and one long `advance(52)` per frame in turn lets them drift.
 - `sendBeacon`, `confirm` and `alert` are inert. `main.js` also pauses saving and seeds the sandbox kingdom from `js/lab.js`.
 
 Normal pages pay nothing: the guard returns at once without `lab=1`, and `lab.js` is only imported in Lab mode.
+
+## The rebuilt town (Lantern Vale)
+
+Fullscreen shows the vale ([Perspective Bible](PERSPECTIVE_BIBLE.md)); the Lab compares it with the earlier layout and shows every district.
+
+| Preset | What it shows |
+| --- | --- |
+| [`townBefore`](http://localhost:7788/lab.html#preset=townBefore) | Earlier layout (`town=legacy`) and the vale at the same state, hour and viewport: whole kingdom, market and forge, castle end, Rift end. |
+| [`townBlueprint`](http://localhost:7788/lab.html#preset=townBlueprint) | The plan (`bp=1`) drawn over the live frame: districts, routes, yards, bridges. |
+| [`townViews`](http://localhost:7788/lab.html#preset=townViews) | Every district: castle, market, forge, farm, gate, mine, towers, rift, jetty, practice, orchard, wilds. |
+| [`townModes`](http://localhost:7788/lab.html#preset=townModes) | Classic and Watercolor, day and night, a second palette. |
+| [`townDocks`](http://localhost:7788/lab.html#preset=townDocks) | The same world in the four docks (side and top views). |
+| [`townProvinces`](http://localhost:7788/lab.html#preset=townProvinces) | Vale, coast, dune and tundra: the vale is its own province; the others keep the earlier lowland. |
+
+Frame parameters: `town=legacy` paints the earlier layout (its smaller pan envelope too); `bp=1` overlays the blueprint; `dir=hearth` is the
+active art version (the default; `dir=lantern` is the 30°/54° pass, `dir=town` the vale before the volume rebuild); `angle=yaw,elevation` tries another camera on
+one frame (Lab only); `shot=` accepts `overview|market|castle|rift|farm|gate|towers|jetty|practice|orchard|wilds` besides the earlier names;
+`loc=` picks the province and `day=` the hour. In the game, `CD.focus.set('town.lake'|'town.orchard'|'town.wilds')` frames a habitat and
+`CD.focus.hits()` lists the critters on screen to tap (`crit:<id>`); `CD.pan(dx, dy)` and `CD.overview()` move the camera.
+
+Coverage: the nine `town:*` Terrain entries and `town:life` are marked `fullscreen: true`. The docks do not draw the vale, so the check defers them in the docks and
+proves them in the **showcase** frame (1280×720), which the CLI now always keeps in the run (`deferred` in `tools/lab-coverage.mjs`). The perspective sprite
+families the vale adds (`persp:*`) are claimed in `SPRITE_CLAIM`.
+
+## Stage: the four anchors in one frame, and its audit
+
+[`stage`](http://localhost:7788/lab.html#preset=stage) frames the **Cottage, Mine, Tower and Gate together with a moving ore cart** in one live Classic frame (`shot=stage`: the mine
+is fed so its cart runs), in Townwright, Lantern and Hearth with the same viewport, hour, seed and held state. It is the frame the art direction is judged on:
+can the mine entrance, the tower balcony, the cottage door and the gate be recognised at a glance, and do their bases sit on the same ground?
+
+`node tools/stage-audit.mjs [base-url] [--dirs=town,lantern,hearth] [--secs=6] [--w=1440 --h=900] [--json]` drives that scene in headless Chrome (the
+dev server must be running) and measures instead of eyeballing:
+
+| Check | What it measures |
+| --- | --- |
+| anchor | the sprite's drawn centre and foot against its projected base and hit box (px) |
+| contact | the share of the strip under each sprite's base that is a soft, dark, translucent shadow |
+| light | whether the left half of the tower's shaft and of the hill is lighter than the right (one warm light from the upper left) |
+| pivot | the cart's heading against the rail under it, and how far its four wheels are from the two rails over a full loop, on straights and in bends |
+| occlusion | after focusing the mine, which covers fade (`LAB.occlusion()`) |
+| frame | the game's own per-frame cost (`CD.UI.perf.ms`) while the cart runs and the camera drifts, plus a CPU profile bucketed by file: sprite painters, scene drawing, ground and camera, simulation, GC, idle, and the browser's own raster |
+
+Read the numbers as relative: headless Chrome here has no GPU, and a busy machine moves every figure together (re-run, and alternate versions). Last
+run (Stage, 1440×900, 6 s): anchors within 0.5 px; contact shadow under all four bases; tower and hill lit from the left in Hearth (the tower's shaft did not read lighter on the left in
+Townwright or Lantern); cart heading exact, wheels on the rails on straights and up to 0.17 units off in bends; frame 15.6 / 15.1 / 15.3 ms
+(Townwright / Lantern / Hearth); sprite painters and blits 0.4–0.7 % of the profile, idle 81 %. The
+[Perspective Bible](PERSPECTIVE_BIBLE.md) records what that means for the rendering technique (no PixiJS or Three.js was needed).
+
+Matched captures of the Lantern pass against Hearth (stage, triad, mine, towers, forge, castle, overview, night, Watercolor, a second palette, both docks, the concert) are in
+`docs/art/hearth/`; the capture helper opens each as `index.html?lab=1&embed=1&ui=quiet&hold=1&art=classic&day=0.45&edge=…&dir=…&shot=…` and overrides only the
+parameter being compared (a repeated parameter is ignored: the first copy wins).
 
 ## Coverage check
 

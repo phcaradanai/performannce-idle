@@ -18,7 +18,8 @@ import * as A from './art.js';
 import { PAL, H, alpha, mixHex, clamp, lerp, smooth, invLerp, TAU } from './util.js';
 import { riftColors } from './rifts.js';
 import { drawFire } from './fire.js';
-import { RIG, OVERLOOK, WORKSHOP } from './artdir.js';
+import { RIG, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
+import { drawYardRails } from './perspective-mine.js';
 import { t as tr } from './i18n.js';
 
 const V = { gpu: 0, cpu: 0, ram: 0.5, disk: 0, net: 0, procs: 0.3, last: 0, sparks: [], bolt: 0, boltX: 0, flash: 0,
@@ -311,6 +312,30 @@ function silos(add, light, hit, t) {
     spots.forEach(([x, z], i) => {
       const q = Pc(x, z, 0), X = q[0] - w / 2, Y = q[1] - h, f = clamp(r * 4 - i);
       bx0 = Math.min(bx0, X); by0 = Math.min(by0, Y - w * 0.5); bx1 = Math.max(bx1, X + w); by1 = Math.max(by1, q[1]);
+      if (LANTERN && cam.perspective) {
+        // Lantern Ink: a round glass-and-timber silo that stands on the ground, lit from the left, with a conical cap
+        const R = w * 0.5, ry = R * 0.8, top = q[1] - h, cap = top - w * 0.95;
+        ctx.fillStyle = alpha('#3b2e45', 0.2); ell(ctx, q[0] + R * 0.95, q[1] - ry * 0.05, R * 1.3, ry * 0.85);
+        const bodyPath = () => { ctx.beginPath(); ctx.moveTo(q[0] - R, top); ctx.lineTo(q[0] - R, q[1]); ctx.ellipse(q[0], q[1], R, ry, 0, Math.PI, 0, true); ctx.lineTo(q[0] + R, top); ctx.ellipse(q[0], top, R, ry, 0, 0, Math.PI); ctx.closePath(); };
+        bodyPath(); const gl = ctx.createLinearGradient(q[0] - R, 0, q[0] + R, 0); const glass = mixHex(PAL.sky, PAL.cream, 0.35);
+        gl.addColorStop(0, mixHex(glass, '#ffffff', 0.35)); gl.addColorStop(0.55, glass); gl.addColorStop(1, mixHex(glass, PAL.ink, 0.3)); ctx.fillStyle = gl; ctx.fill();
+        ctx.save(); bodyPath(); ctx.clip();
+        if (f > 0) {
+          const lv = h * f, gy = q[1] - lv + (f < 1 ? Math.sin(t * 2 + i) * 0.8 : 0), gc = hot ? mixHex(PAL.wheat, PAL.coral, 0.55) : PAL.wheat;
+          const gg = ctx.createLinearGradient(q[0] - R, 0, q[0] + R, 0); gg.addColorStop(0, mixHex(gc, '#ffffff', 0.18)); gg.addColorStop(1, mixHex(gc, PAL.ink, 0.25));
+          ctx.fillStyle = gg; ctx.fillRect(q[0] - R, gy, w, lv + ry); ctx.fillStyle = alpha(PAL.wheatHead, 0.9); ell(ctx, q[0], gy, R, ry);
+        }
+        ctx.fillStyle = alpha('#ffffff', 0.3); ctx.fillRect(q[0] - R * 0.68, top, Math.max(1, R * 0.22), h);
+        ctx.restore();
+        ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = 1.6; for (let j = 1; j < 3; j++) { ctx.beginPath(); ctx.ellipse(q[0], q[1] - (h * j) / 3, R, ry, 0, 0, Math.PI); ctx.stroke(); }
+        bodyPath(); ctx.strokeStyle = alpha(PAL.ink, 0.5); ctx.lineWidth = 1; ctx.stroke();
+        const capCol = f >= 1 ? (hot ? PAL.coral : PAL.roofRed) : PAL.roofBlue, cg = ctx.createLinearGradient(q[0] - R - 2, 0, q[0] + R + 2, 0);
+        cg.addColorStop(0, mixHex(capCol, '#ffffff', 0.22)); cg.addColorStop(0.5, capCol); cg.addColorStop(1, mixHex(capCol, PAL.ink, 0.32));
+        ctx.beginPath(); ctx.moveTo(q[0] - R - 2, top); ctx.lineTo(q[0], cap); ctx.lineTo(q[0] + R + 2, top); ctx.ellipse(q[0], top, R + 2, ry + 1, 0, 0, Math.PI); ctx.closePath();
+        ctx.fillStyle = cg; ctx.fill(); ctx.strokeStyle = alpha(PAL.ink, 0.5); ctx.stroke();
+        if (hot && f >= 1) light(q[0], Y + h * 0.4, k * 2.6, PAL.coral, 0.7);
+        return;
+      }
       ctx.fillStyle = alpha('#3b2e45', 0.18); ell(ctx, q[0] + 1, q[1], w * 0.8, w * 0.22);
       // the tube: dark glass, subtle cylindrical sheen, wooden frame, grain level, conical cap
       ctx.fillStyle = PAL.woodDark; ctx.fillRect(X - 1, Y - 1, w + 2, h + 1);
@@ -362,6 +387,12 @@ export function drawMineYard(ctx) {
   ctx.beginPath(); ctx.ellipse(cx, cy + k * 0.05, rx, ry, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = alpha(mixHex(PAL.dirt, PAL.ink, 0.12), 0.18);
   ctx.beginPath(); ctx.ellipse(cx, cy + k * 0.05, rx * 0.55, ry * 0.42, 0, 0, TAU); ctx.fill();
+  if (LANTERN && cam.perspective) {
+    drawYardRails(ctx, y, Pc, k);
+    drawTipple(ctx, k, L, pile);
+    ctx.restore();
+    return;
+  }
   // gravel ballast under the whole run, the spur included
   ctx.strokeStyle = alpha(mixHex(PAL.dirt, PAL.stone2, 0.45), 0.7); ctx.lineWidth = Math.max(4, gauge * 2.3);
   ring(0, gauge * 0.3); ctx.stroke();
@@ -381,7 +412,12 @@ export function drawMineYard(ctx) {
   ctx.strokeStyle = alpha(mixHex(PAL.ink, PAL.stone2, 0.25), 0.92); ctx.lineWidth = Math.max(1.3, k * 0.08);
   ctx.beginPath(); ctx.moveTo(mouth[0] - gauge * 0.42, mouth[1] + gauge * 0.15); ctx.lineTo(spur[0] - gauge * 0.42, spur[1] + gauge * 0.15);
   ctx.moveTo(mouth[0] + gauge * 0.42, mouth[1] + gauge * 0.15); ctx.lineTo(spur[0] + gauge * 0.42, spur[1] + gauge * 0.15); ctx.stroke();
-  // the tipple: a low timber stage at the far end of the loop, its chute leaning toward the stockpile
+  drawTipple(ctx, k, L, pile);
+  ctx.restore();
+}
+
+// the tipple: a low timber stage at the far end of the loop, its chute leaning toward the stockpile
+function drawTipple(ctx, k, L, pile) {
   const ex = pile[0] - L[0], ey = pile[1] - L[1], el = Math.hypot(ex, ey) || 1, ux = ex / el, uy = ey / el;
   const tw = k * 0.55, th = k * 0.32, wood = PAL.wood2 || PAL.wood;
   ctx.fillStyle = alpha(PAL.ink, 0.22); ctx.beginPath(); ctx.ellipse(L[0], L[1] + k * 0.05, tw * 1.1, k * 0.14, 0, 0, TAU); ctx.fill();
@@ -391,7 +427,6 @@ export function drawMineYard(ctx) {
   ctx.beginPath(); ctx.rect(L[0] - tw, L[1] - th - k * 0.08, tw * 2, k * 0.1); ctx.fill(); ctx.stroke();
   ctx.fillStyle = mixHex(wood, PAL.ink, 0.15);
   ctx.beginPath(); ctx.moveTo(L[0] + ux * tw * 0.4, L[1] - th); ctx.lineTo(L[0] + ux * tw * 1.5, L[1] - th * 0.35 + uy * k * 0.2); ctx.lineTo(L[0] + ux * tw * 1.5, L[1] - th * 0.1 + uy * k * 0.2); ctx.lineTo(L[0] + ux * tw * 0.4, L[1] - th + k * 0.12); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.restore();
 }
 
 function mine(add, light, hit, t, dt) {

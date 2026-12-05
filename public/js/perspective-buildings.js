@@ -1,17 +1,23 @@
 import { AX, AZ, BX, BZ, LIFT } from './perspective.js';
-import { PAL, alpha, mixHex, mulberry, shade, tint, TAU } from './util.js';
+import { PAL, alpha, mixHex, mulberry, shade, tint, TAU, theme } from './util.js';
+import { TOWN, LANTERN, HEARTH } from './artdir.js';
+import { contourWidth } from './contours.js';
 
 const point = (x, z, y = 0) => [AX * x + AZ * z, BX * x + BZ * z - LIFT * y];
 
-function brush(g, px) {
+// A painter may ask for its own axes (`view`): an object whose side must be read, like the gate, is drawn with a wider side plane than
+// the camera's own, the way an illustrator turns a door toward the viewer. Everything else uses the scene's axes.
+export function brush(g, px, view = null) {
   const outline = mixHex(PAL.ink, PAL.woodDark, 0.36);
+  const P = view ? (x, z, y = 0) => [view.AX * x + view.AZ * z, view.BX * x + view.BZ * z - view.LIFT * y] : point;
+  const M = view ? [view.AX, view.BX, view.AZ, view.BZ] : [AX, BX, AZ, BZ];
   function stroke(points, color, weight) {
     g.beginPath();
-    points.forEach(([x, y, z], i) => { const q = point(x, y, z); i ? g.lineTo(...q) : g.moveTo(...q); });
+    points.forEach(([x, y, z], i) => { const q = P(x, y, z); i ? g.lineTo(...q) : g.moveTo(...q); });
     g.strokeStyle = color; g.lineWidth = weight; g.stroke();
   }
   function plane(points, color, amount = 0.15) {
-    const q = points.map(v => point(...v));
+    const q = points.map(v => P(...v));
     g.beginPath();
     q.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
     g.closePath();
@@ -19,7 +25,10 @@ function brush(g, px) {
     const wash = g.createLinearGradient(0, upper, 0, lower);
     wash.addColorStop(0, tint(color, amount)); wash.addColorStop(1, shade(color, amount * 0.77));
     g.fillStyle = wash; g.fill();
-    g.strokeStyle = alpha(outline, 0.76); g.lineWidth = Math.min(0.060, Math.max(px, 0.035)); g.stroke();
+    // Townwright Ink: the same slim contour every other model uses, tinted by the plane it edges
+    if (TOWN) { g.strokeStyle = alpha(mixHex(PAL.ink, shade(color, 0.38), 0.3), 0.66); g.lineWidth = contourWidth(px, 0.95); }
+    else { g.strokeStyle = alpha(outline, 0.76); g.lineWidth = Math.min(0.060, Math.max(px, 0.035)); }
+    g.stroke();
   }
   const quad = (x, z, y, w, d) => [[x, z, y], [x + w, z, y], [x + w, z + d, y], [x, z + d, y]];
   function box(x, z, y, w, d, h, col, cap = tint(col, 0.18)) {
@@ -31,13 +40,13 @@ function brush(g, px) {
     plane([[x, z, y], [x + w, z, y], [x + w, z, y + h], [x, z, y + h]], col);
   }
   function shadow(x, z, w, d) {
-    g.save(); g.transform(AX, BX, AZ, BZ, 0, 0);
+    g.save(); g.transform(M[0], M[1], M[2], M[3], 0, 0);
     const shadeWash = g.createRadialGradient(0, 0, 0, 0, 0, 1);
     shadeWash.addColorStop(0, alpha(PAL.ink, 0.25)); shadeWash.addColorStop(1, alpha(PAL.ink, 0));
     g.translate(x + 0.36, z - 0.38); g.scale(w, d);
     g.fillStyle = shadeWash; g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fill(); g.restore();
   }
-  return { stroke, plane, quad, box, front, shadow };
+  return { stroke, plane, quad, box, front, shadow, P };
 }
 
 function roofCap(p, x, z, h, radius, height, color) {
@@ -111,10 +120,12 @@ export function paintPerspectiveKeep(g, px, level) {
     battlement: [u0, u1, v0, v1] };
 }
 
+// Hearth Ink turns the gatehouse's passage toward the viewer: its Rift-facing plane (portcullis, arch) gets a wide side, so the entrance reads
+const GATE_VIEW = HEARTH ? { AX, BX, LIFT, AZ: 0.5, BZ: -0.28 } : null;
 export function paintPerspectiveGate(g, px, level, damaged, open) {
-  const p = brush(g, px), { box, stroke, plane, shadow } = p;
+  const p = brush(g, px, GATE_VIEW), { box, stroke, plane, shadow, P } = p;
   const wall = level > 1 ? PAL.stone : PAL.wood2, trim = level > 1 ? PAL.stone2 : PAL.woodDark;
-  const top = 4.55, torches = [point(0.98, -1.18, 1.9), point(0.98, 1.18, 1.9)];
+  const top = HEARTH ? 3.95 : 4.55, torches = [P(0.98, -1.18, 1.9), P(0.98, 1.18, 1.9)];
   shadow(0, 0, 2.1, 3.05);
   const pillar = (z) => {
     box(-0.94, z, 0, 1.75, 0.84, top, wall);
@@ -135,6 +146,13 @@ export function paintPerspectiveGate(g, px, level, damaged, open) {
   }
   box(-0.86, -1.15, 3.51, 1.56, 2.35, 0.22, trim);
   pillar(-1.92);
+  if (HEARTH) {
+    // the gatehouse's front face carries a pennant and an arrow slit, so it reads as a place with people behind it, not a plain block
+    const fz = -1.925, slit = [[-0.62, fz, 2.2], [-0.4, fz, 2.2], [-0.4, fz, 2.95], [-0.51, fz, 3.2], [-0.62, fz, 2.95]];
+    plane(slit, mixHex(PAL.ink, PAL.lavender, 0.15), 0.04);
+    plane([[0.02, fz, 3.45], [0.62, fz, 3.45], [0.62, fz, 1.75], [0.32, fz, 2.1], [0.02, fz, 1.75]], level > 1 ? PAL.teal : PAL.coral, 0.1);
+    stroke([[0.0, fz - 0.01, 3.5], [0.64, fz - 0.01, 3.5]], PAL.woodDark, 0.06);
+  }
   return { projected: true, torches };
 }
 
@@ -203,6 +221,20 @@ export function paintPerspectiveHouse(g, px, o) {
   const doorway = forge ? -0.95 : tall ? -0.29 : barn || granary ? -0.68 : -0.46;
   const doorW = forge ? 1.57 : barn || granary ? 1.36 : 0.77;
   const dh = forge ? 1.72 : barn || granary ? 1.94 : 1.97;
+  if (LANTERN) {
+    // Lantern Ink: the door meets the street. A worn apron of road runs from the stoop toward the lane, with a few flat
+    // stones set into it, so a house never floats on the grass.
+    const cx = doorway + doorW / 2, rx = 0.62 + doorW * 0.42, rz = 0.5 + doorW * 0.1;
+    g.save(); g.transform(AX, BX, AZ, BZ, 0, 0);
+    g.beginPath(); g.ellipse(cx, -0.5 - rz * 0.78, rx, rz, 0, 0, TAU);
+    g.fillStyle = alpha(PAL.road, 0.96); g.fill();
+    g.strokeStyle = alpha(PAL.road2, 0.9); g.lineWidth = 0.05; g.stroke();
+    for (const [sx, sz, sr] of [[-0.2, -0.82, 0.17], [0.2, -1.08, 0.19], [-0.12, -1.34, 0.15]]) {
+      g.beginPath(); g.ellipse(cx + sx * (doorW > 1 ? 1.4 : 1), sz, sr, sr * 0.8, 0, 0, TAU);
+      g.fillStyle = tint(PAL.road, 0.14); g.fill(); g.strokeStyle = alpha(PAL.road2, 0.85); g.lineWidth = 0.03; g.stroke();
+    }
+    g.restore();
+  }
   box(doorway - 0.14, -0.52, 0, doorW + 0.28, 0.41, 0.12, PAL.stone);
   box(doorway - 0.08, -0.27, 0.09, doorW + 0.18, 0.23, 0.13, PAL.stone2);
   const arch = (x, y, width, height, col) => plane([[x, -0.026, y], [x + width, -0.026, y], [x + width, -0.026, y + height * 0.73],
@@ -245,6 +277,15 @@ export function paintPerspectiveHouse(g, px, o) {
   }
   window(d * 0.49, tall ? 2.28 : 0.91, true);
   if (barn || granary) window(-0.27, h - 0.75, false);
+  if (LANTERN) {
+    // the roof's overhang drops a soft band of shade on the wall under it; the side wall, already turned from the light, gets a deeper one
+    const band = (pts, a) => { g.beginPath(); pts.forEach((v, i) => { const q = point(...v); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); g.fillStyle = alpha(theme.shadeCol, a); g.fill(); };
+    band([[a, -0.006, h - 0.7], [b, -0.006, h - 0.7], [b, -0.006, h], [a, -0.006, h]], 0.1);
+    band([[a, -0.006, h - 0.34], [b, -0.006, h - 0.34], [b, -0.006, h], [a, -0.006, h]], 0.13);
+    band([[b + 0.004, 0, h - 0.62], [b + 0.004, d, h - 0.62], [b + 0.004, d, h], [b + 0.004, 0, h]], 0.14);
+    // and the ground at the foot of the wall is darker where the house meets it
+    band([[a, -0.006, 0.23], [b, -0.006, 0.23], [b, -0.006, 0.46], [a, -0.006, 0.46]], 0.07);
+  }
   // Gabled right return, long sunlit roof slope, and a quiet strip of the far slope.
   const ridge = d * (forge ? 0.61 : 0.54), e = 0.24, x0 = a - e, x1 = b + e;
   plane([[b, 0, h], [b, d, h], [b, ridge, h + peak]], shade(wall, 0.16));

@@ -8,7 +8,9 @@ import { cam, sceneryScale } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
-import { SB, CRAFT, VALLEY, OVERLOOK, WORKSHOP } from './artdir.js';
+import { SB, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
+import { paintPerspectiveMine, paintPerspectiveArcher, paintPerspectiveMage } from './perspective-landmarks.js';
+import { paintPerspectiveMill, paintPerspectiveBell } from './perspective-works.js';
 import { contourWidth } from './contours.js';
 import { conform } from './craft.js';
 import { cfElderOak, cfBellTower, cfLibrary, cfObservatory, cfSkyHarbor, cfSpire } from './craft-landmarks.js';
@@ -27,7 +29,9 @@ const puffCache = new Map();
 export function clearSprites() { spriteCache.clear(); glowCache.clear(); puffCache.clear(); }
 
 const SPRITE_LODS = [12, 18, 28, 44];
-const MAX_SPRITES = 260;
+// The cache is a least-recently-used list, so a scene that asks for more distinct sprites than it holds misses on every one of
+// them, every frame. The vale's overview asks for about 270 (87 tree shapes in two parts, houses, props, bushes): keep room above that.
+const MAX_SPRITES = 420;
 
 // classic painters that Crafted Ink keeps but conforms (rebuilt ones use their own keys, starting with cf)
 const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornament:|riftframe|province:|whale)/;
@@ -944,6 +948,7 @@ function thatchHouseSprite(o) {
 export function projectSprite(k, lvl = 1) {
   if (cam.perspective && k === 'market') return sprite('perspective:market:' + lvl, 7.2, 3.7,
     (g, _view, px) => paintPerspectiveMarket(g, px, lvl), 0.7);
+  if (LANTERN && cam.perspective && k === 'bell') return sprite('perspective:bell:' + lvl, 3.8, 12.0 + (lvl >= 3 ? 1.9 : lvl >= 2 ? 1.0 : 0), (g, _view, px) => paintPerspectiveBell(g, px, lvl), 0.7);
   if (k === 'spire') return spireSprite(lvl);
   if (CRAFT) { const cf = k === 'bell' ? cfBellTower(lvl) : k === 'library' ? cfLibrary(lvl) : k === 'observatory' ? cfObservatory(lvl) : k === 'skyharbor' ? cfSkyHarbor(lvl) : null; if (cf) return cf; }
   const top = cam.view === 'top', f = top ? 0.65 : 1, t2 = lvl >= 2, t3 = lvl >= 3;
@@ -1482,6 +1487,7 @@ export function castleSprite(lvl) {
 }
 
 export function windmillSprite() {
+  if (LANTERN && cam.perspective) return sprite('perspective:mill', 3.6, 6.9, (g, _view, px) => paintPerspectiveMill(g, px), 1.1);
   if (IW) return iwWindmill();
   const top = cam.view === 'top';
   const h = top ? 3.2 : 4.6;
@@ -1613,6 +1619,8 @@ export function forgeSprite() {
 }
 
 export function mineSprite() {
+  // Lantern Ink: the hill, face and portal drawn as one volume in the town's three-quarter projection
+  if (LANTERN && cam.perspective) return sprite('perspective:mine', 9.2, 5.6, (g, _view, px) => paintPerspectiveMine(g, px), 1.2);
   if (IW) return iwMine();
   const top = cam.view === 'top';
   const h = top ? 2.4 : 3.0, w = 6.2;
@@ -1788,6 +1796,12 @@ export function gateSprite(lvl, shore = false, hp = 1) {
 }
 
 export function towerSprite(type, lvl) {
+  if (LANTERN && cam.perspective) {
+    const L = Math.min(lvl, 5);
+    return type === 'archer'
+      ? sprite(`perspective:archer:${L}`, 4.6, 8.6 + L * 0.9, (g, _view, px) => paintPerspectiveArcher(g, px, L), 1.4)
+      : sprite(`perspective:mage:${L}`, 5.4, 10.6 + L * 0.6, (g, _view, px) => paintPerspectiveMage(g, px, L), 1.6);
+  }
   if (IW) return iwTower(type, lvl);
   const top = cam.view === 'top';
   const f = top ? 0.62 : 1;

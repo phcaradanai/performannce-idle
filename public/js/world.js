@@ -4,7 +4,8 @@
 import { wavePool, MOB_BASE, packDef, recordKill } from './rifts.js';
 import { MOTION } from './mobs.js';
 import { tele } from './telemetry.js';
-import { WORKSHOP } from './artdir.js';
+import { WORKSHOP, LANTERN } from './artdir.js';
+import { LIFT } from './perspective.js';
 import { t as tr, tl } from './i18n.js';
 import { scenic } from './scenic.js';
 import './evolution-text.js';
@@ -1164,7 +1165,8 @@ function updateTower(tw, dt) {
   }
   if (!tgt) return;
   tw.cd = st.cd * B.reload;
-  const y0 = towerHeight(tw) * (tw.type === 'archer' ? 0.82 : 0.9);
+  // Lantern Ink paints the galleries in the fullscreen projection, where a height of 1 shows as cos(pitch) of a unit on screen
+  const y0 = towerHeight(tw) * (tw.type === 'archer' ? 0.82 : 0.9) * (LANTERN && cam.perspective ? 1 / LIFT : 1);
   if (tw.type === 'archer') {
     live.projectiles.push({ kind: 'arrow', x0: tp.x, z0: tp.z, y0, tgt, u: 0, dur: 0.45 + Math.abs(tgt.x - tp.x) * 0.025, dmg: st.dmg, x: tp.x, z: tp.z, y: y0, px: tp.x, py: y0, pz: tp.z });
     sfx('bow');

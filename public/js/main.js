@@ -4,7 +4,7 @@ import { tele, connectLive, updateTelemetry } from './telemetry.js';
 import { cam, configure, updateCam, panByScreenDelta, zoomAtScreen, setOverview, setCameraPose } from './cam.js';
 import * as W from './world.js';
 import { offerLegacySave, transferInProgress } from './save-transfer.js';
-import { renderFrame, hitTest, inspectAt, hover, invalidateStatic } from './render.js';
+import { renderFrame, hits, hitTest, inspectAt, hover, invalidateStatic } from './render.js';
 import { clearSprites } from './art.js';
 import * as UI from './ui.js';
 import { sfx } from './audio.js';
@@ -27,8 +27,9 @@ import { updateCelebrations, celebrationDebug, concertStageNow, concertFocus } f
 import { updatePasture, pastureDebug, animalName } from './pasture.js';
 import { cycleMode, setMode, setScenic, onScenicChange } from './scenic.js';
 import { isArranging, arrangeTool, setArrangeTool, isDraggingLayout, beginDrag, moveDrag, endDrag, cancelDrag, undoLayout, evaluatePlacement, layoutDebug } from './layout.js';
-import { activeCustomFocus, bindFocusWorld, updateFocus, screenToScene, hitTestFocus, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot, setFocusSpot, releaseFocusForManualPan, adjustFollowZoom } from './focus.js';
+import { activeCustomFocus, bindFocusWorld, updateFocus, screenToScene, isFocused, onFocusChange, cycleFocusSpot, focusDebug, suggestFocus, acceptSuggestion, currentSuggestion, getFocusSpot, setFocusSpot, releaseFocusForManualPan, adjustFollowZoom } from './focus.js';
 import './focus-places.js';
+import './town-places.js';
 import { bindFollowWorld, updateTour, holdTour, followDebug, followCart } from './focus-follow.js';
 import { updateSocial } from './social.js';
 import { updateSpectacles, hitTestSpectacle, spectacleDebug } from './spectacles.js';
@@ -180,13 +181,15 @@ let layoutKey = '';
 // The kingdom's share of the strip: all of it, or (while an expedition is followed) the part
 // beside the expedition pane. The camera is fitted to that share, so the two never overlap.
 const STAGE = { w: 0, h: 0, dpr: 1, vertical: false, gt: 0, ct: 0 };
-// Docks reserve room for their compact controls. Fullscreen Scenic floats its
-// controls over the canvas, leaving the framing stable while the HUD appears.
+// Docks reserve room for their compact controls. Fullscreen floats its controls over the canvas
+// (Quiet and Scenic alike), leaving the framing stable while the HUD appears.
 let chromeFocus = false, chromeRelease = 0;
 function measureChrome() {
   const body = document.body, arranging = isArranging();
-  const scenicShowcase = edge === 'showcase' && body.classList.contains('scenic');
-  body.classList.toggle('hud-gutter', arranging || (!scenicShowcase && !chromeFocus && !chromeRelease && !body.classList.contains('ui-full')));
+  // Fullscreen is the kingdom itself: Quiet and Scenic keep no permanent band across it (the controls float over the
+  // corner, fade after a moment and return when the pointer moves); only Arrange reserves its toolbar.
+  const showcase = edge === 'showcase';
+  body.classList.toggle('hud-gutter', arranging || (!showcase && !chromeFocus && !chromeRelease && !body.classList.contains('ui-full')));
   const gt = body.classList.contains('hud-gutter') ? Math.ceil($('hud').offsetHeight) : 0;
   const bar = $('arrangeBar');
   const bt = arranging && bar && !bar.hidden ? Math.ceil(bar.offsetHeight) : 0;
@@ -343,6 +346,8 @@ const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT)
 const sleepSoon = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (!UI.isAlmanacOpen()) document.body.classList.add('idle'); }, 2500); };
 document.addEventListener('pointerover', wake);
 document.documentElement.addEventListener('pointerleave', sleepSoon);
+// fullscreen: the controls rest when the pointer rests, so the kingdom has no permanent overlay
+document.addEventListener('pointermove', () => { if (edge === 'showcase') { wake(); sleepSoon(); } }, { passive: true });
 sleepSoon();
 
 // ------------------------------------------------------------------ input
@@ -350,15 +355,14 @@ let drag = null, arrangeDrag = false;
 function localXY(ev) { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
 function sceneHit(x, y) {
   const [sx, sy] = screenToScene(x, y);
-  if (!isArranging()) {
+  const arranging = isArranging();
+  if (!arranging) {
     const subject = hitTestReveal(sx, sy);
     if (subject) return subject;
-    const fh = hitTestFocus(x, y);
-    if (fh) return fh;
     const event = hitTestWonder(sx, sy) || hitTestSpectacle(sx, sy);
     if (event) return event;
   }
-  return hitTest(sx, sy);
+  return hitTest(sx, sy, !arranging);
 }
 cv.addEventListener('pointermove', (ev) => {
   const [x, y] = localXY(ev);
@@ -411,7 +415,7 @@ cv.addEventListener('pointerdown', (ev) => {
     }
     const [x, y] = localXY(ev);
     const [sx, sy] = screenToScene(x, y);
-    if (beginDrag(hitTest(sx, sy), sx, sy)) {
+    if (beginDrag(hitTest(sx, sy, false), sx, sy)) {
       arrangeDrag = true;
       UI.syncArrangeUI();
       return;
@@ -740,6 +744,8 @@ document.addEventListener('visibilitychange', rescheduleRendering);
 rescheduleRendering();
 addEventListener('beforeunload', () => W.pushToServer(W.save(), true));
 // debugging / testing handle
+focusDebug.hits = () => hits.filter((h) => h.kind === 'critter')
+  .map((h) => ({ ref: h.ref, x: Math.round((h.x0 + h.x1) / 2), y: Math.round((h.y0 + h.y1) / 2) }));
 window.CD = {
   W, tele, cam, setEdge, UI, app, life: lifeDebug,
   rifts: { summonPack, travel, unlockPack, unlockLocation, PACK_KEYS, LOC_KEYS },

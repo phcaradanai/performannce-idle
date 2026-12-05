@@ -1,9 +1,31 @@
 // Art-direction versions: named looks of the same kingdom.
-// Workshop Ink is the default. Earlier drawings stay selectable under Settings → Drawing
-// (stored apart from the kingdom save) and the Visual Lab can pick any version with `dir=`.
+// Hearth Ink is the default and the only drawing players see (PLAYER_DIRS); earlier drawings stay selectable in the Visual Lab with `dir=`
+// (the choice is stored apart from the kingdom save).
 // A version changes how things are painted, never where they are, what they do or how long they last, and it is never
 // written to the kingdom save. Keep every version here once added, so later directions can be compared with earlier ones.
 export const VERSIONS = {
+  hearth: {
+    name: 'Hearth Ink',
+    note: 'Lantern Ink’s volumes in a front-biased, slightly elevated three-quarter view (docs/ART_BIBLE.md, "The Hearth standard"): ' +
+      'façades, doors, windows and characters face the viewer and have room to read, while roofs and a narrow side plane show the form. ' +
+      'The camera is a gentle yaw and a low elevation, not a 30° diagonal; each building takes the roof and side it needs. ' +
+      'Doors meet the lane through steps and a worn apron, the mine has a broad quarried face and a rail grounded on its yard, ' +
+      'towers carry a readable balcony with the guard standing on it, and depth comes from overlap, contact shadows, terrain layers and quieter distance.',
+  },
+  lantern: {
+    name: 'Lantern Ink',
+    note: 'The 30°/54° pass, kept for comparison. Townwright Ink with every building drawn as one volume in a shared diagonal three-quarter view (docs/ART_BIBLE.md, "The Lantern standard"): ' +
+      'the mine, towers, mill and cottages have a front, a shaded side and a roof that agree with the ground; doors meet the lane through steps; ' +
+      'the mine’s rail runs out of its tunnel and carts sit on it; one warm upper-left light, cool palette-tinted shade faces, ' +
+      'contact shadows and softer colour in the distance.',
+  },
+  town: {
+    name: 'Townwright Ink',
+    note: 'Workshop Ink in a rebuilt town: one authored valley (docs/PERSPECTIVE_BIBLE.md, "Lantern Vale") whose lanes, yards, terraces, ' +
+      'fields, water and hedges all connect, and one outline rule for everything that stands in it. Houses, trees, fences, walls, ' +
+      'boats and props share a slim palette-tinted charcoal contour that follows the zoom, lighter seams, a warm upper-left light ' +
+      'and contact shadows. The ground is re-baked sharp as the camera comes closer, so paving and fields are as crisp as roofs.',
+  },
   workshop: {
     name: 'Workshop Ink',
     note: 'Overlook Ink with the working kingdom made readable: the forge keeps its fire in the hearth and sends up smoke that ' +
@@ -46,20 +68,26 @@ export const VERSIONS = {
       'motley half-cape, a bow with paper confetti on arrival, a glint running up the lute).',
   },
 };
-export const DEFAULT_DIR = 'workshop';
+export const DEFAULT_DIR = 'hearth';
 export const DIR_KEY = 'coreDefender.artDir';
 const browser = typeof location !== 'undefined';
 const q = new URLSearchParams(browser ? location.search : '');
 const lab = browser && q.get('lab') === '1' && window.CD_LAB === true;
 // The Lab names a version per frame. A normal page reads the player's choice.
 const want = lab ? q.get('dir') : !browser ? null : (() => { try { return localStorage.getItem(DIR_KEY); } catch (_) { return null; } })();
-// Players see one drawing only: Workshop Ink. The earlier looks stay in the code for the Visual Lab's comparisons.
-export const PLAYER_DIRS = ['workshop'];
+// Players see one drawing only: Hearth Ink. The earlier looks stay in the code for the Visual Lab's comparisons.
+export const PLAYER_DIRS = ['hearth'];
 const allowed = lab ? Object.keys(VERSIONS) : PLAYER_DIRS;
 export const DIR = allowed.includes(want || '') ? want : DEFAULT_DIR;
 export const SB = DIR === 'storybook';
+// Hearth Ink is Lantern Ink in a front-biased camera: HEARTH switches the camera and the façade-first drawing in
+export const HEARTH = DIR === 'hearth';
+// Lantern Ink is Townwright Ink plus the projected volumes (kit painters): LANTERN is on for both Lantern and Hearth
+export const LANTERN = DIR === 'lantern' || HEARTH;
+// Townwright Ink is Workshop Ink plus the rebuilt town and its one outline rule: TOWN switches the new work in
+export const TOWN = LANTERN || DIR === 'town';
 // Workshop Ink is Overlook Ink plus its own fixes: every Overlook path stays on, and WORKSHOP switches the new work in
-export const WORKSHOP = DIR === 'workshop';
+export const WORKSHOP = TOWN || DIR === 'workshop';
 export const OVERLOOK = WORKSHOP || DIR === 'overlook';
 export const VALLEY = OVERLOOK || DIR === 'valley';
 // Crafted Ink is Living Ink held to one standard: CRAFT switches the shared standard and the redrawn holdovers in

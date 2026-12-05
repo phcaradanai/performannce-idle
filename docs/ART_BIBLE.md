@@ -28,6 +28,9 @@ composition, and artwork. [Official Steam page](https://store.steampowered.com/a
   Visual Lab variants. Compare the same scene and event moment with camera, lighting, and timing held constant.
   Check one ordinary scene and one event at playing size, in horizontal and vertical docks, in Normal and Watercolor.
   Let artists choose their tools and techniques based on what those comparisons show.
+- **Let the picture choose the camera.** Use a slightly raised, front-biased three-quarter view and let each place decide how much roof and
+  side it shows. A shared projection is a tool for placement, depth and contact, not a rule that every edge must line up. Judge
+  the result at ordinary zoom: if the door, balcony, entrance or gate is not recognisable at a glance, change the drawing, not the zoom.
 
 ### Art-direction redesigns
 
@@ -163,9 +166,9 @@ The camera looks downhill from a grassy shoulder. The pond and fields open out b
 paler ridges. The vertical docks turn to look along the valley, with the castle nearest the viewer. The showcase
 frames the whole kingdom, and point focus still gives close views of individual places.
 
-Focus view: critters are drawn small and soft in the focus layer only (about 1.7 × the local `ks`), tinted from `PAL`,
-never brighter than the sprites around them. An unfound one carries a faint cream twinkle, never an icon or arrow. Frame a
-place by giving it `half` (world half-extent) and `rise` (height) so the zoom fits the free part of the pane; check it at
+Critters live in their town habitats at every zoom. Their world size starts at about 1.7 × the local `ks` and their
+colors come from `PAL`. Use posing, motion and the pointer cue to invite discovery. Keep lights and glints native
+to the creature. Frame a place by giving it `half` (world half-extent) and `rise` (height) so the zoom fits the free part of the pane; check it at
 800×260, 360×800 and about 285 px wide.
 In a close-up, anything that belongs to the air in front of the lens (rain, snow, drifting petals, wind streaks) is drawn
 through `screenSpace()` so it keeps its normal size; small fixed-pixel dots in the scene divide by `zoomK()`. A flake must
@@ -295,15 +298,18 @@ the light, shadow and palette pull before touching the design.
 ## Art-direction versions
 
 A new direction is tried as a **named version** beside the earlier art, never in place of it. Versions live in
-`public/js/artdir.js`. **Workshop Ink** is the default (`DEFAULT_DIR`). A player can choose Workshop Ink, Overlook Ink, Valley Ink, Crafted Ink, Living Ink,
-Inkwell or Original under **Settings > Drawing** (`PLAYER_DIRS`); the Lab can paint any version per frame (*Version* select, or
+`public/js/artdir.js`. **Hearth Ink** is the default (`DEFAULT_DIR`) and the only drawing players see (`PLAYER_DIRS`); the Lab can paint
+any earlier version per frame (*Version* select, or
 `dir=` on a Lab frame). A version changes how things are painted, never where they
 are, what they do or how long they last, so the same scene and the same event can be compared frame for frame (the
 Lab's *Versions · docks · modes* preset, held and stepped together). Keep every version in the list once added.
 
 | Version | What distinguishes it |
 | --- | --- |
-| **Workshop Ink** (default) | Overlook Ink with the five workshop fixes (see *Workshop Ink* below): a forge whose only flame is in the hearth and whose chimney smokes with GPU load, a compact mine yard with a loop of track, the castle end reachable in Showcase, events staged where their subject reads, and one ink contour on every foe. |
+| **Hearth Ink** (default) | Lantern Ink's volumes in a front-biased, slightly elevated three-quarter view (12° yaw, 38° elevation): façades, doors, windows and characters have room to read, each silhouette takes the roof and side it needs, and depth comes from overlap, contact shadows, terrain layers and a quieter distance. See *Hearth Ink* below. |
+| **Lantern Ink** | The 30°/54° pass, kept for comparison: every building as one volume in a shared diagonal view, doors meeting the lane, a rail out of the mine's tunnel. See *Lantern Ink* below. |
+| **Townwright Ink** | Workshop Ink in a rebuilt town: Lantern Vale, one authored valley whose lanes, yards, terraces, fields, water and hedges connect (see the [Perspective Bible](PERSPECTIVE_BIBLE.md)), and one outline rule for everything that stands in it. See *Townwright Ink* below. |
+| **Workshop Ink** | Overlook Ink with the five workshop fixes (see *Workshop Ink* below): a forge whose only flame is in the hearth and whose chimney smokes with GPU load, a compact mine yard with a loop of track, the castle end reachable in Showcase, events staged where their subject reads, and one ink contour on every foe. |
 | **Overlook Ink** | Slim charcoal silhouettes shared across asset painters, soft distant edges and a narrow trail cut into a planted hillside. |
 | **Valley Ink** | Lighter structure lines, material-led architecture, village courts and paths that meet the overlook. The Barn, Igloo and small province props are redrawn to share the surrounding buildings' line and volume. |
 | **Crafted Ink** | Living Ink with a shared standard for light, faces, edges and contact. Props, clouds, ridges and landmarks rebuilt on a shared kit. |
@@ -348,7 +354,9 @@ the browser at about 85 % and as JPEG.
 | Expedition look and camera | `adventure.js`, `adv-art.js`, `adv-cine.js` |
 | Text (English and Thai together) | `addText(en, th, lines)` in a `*-text.js` file |
 | How a single model is built (anatomy, volume, materials, views) | [MODEL_BIBLE.md](MODEL_BIBLE.md) |
-| Art-direction versions, Storybook contour | `VERSIONS`, `SB` — `artdir.js`; `inked()`, `inkWidth()` — `ink.js` |
+| Art-direction versions, Storybook contour | `VERSIONS`, `SB`, `TOWN` — `artdir.js`; `inked()`, `inkWidth()` — `ink.js` |
+| The camera, the kit and the projected buildings | `VIEW_DEG`, `VIEWER`, `GROUND_RIGHT` — `perspective.js`; `kit()` — `perspective-kit.js`; houses, gate — `perspective-buildings.js`; mine — `perspective-mine.js`; towers — `perspective-landmarks.js`; mill and clock tower — `perspective-works.js` |
+| The town (blueprint, baked land, live dressing, district life, places) | `town.js`, `town-land.js`, `town-dress.js`, `town-life.js`, `town-places.js`, `town-text.js`; `town-mode.js` for `town=legacy` and `bp=1` |
 | Living fire (forge, chimney, braziers) | `drawFire()`, `drawCoals()`, `fireCols()` — `fire.js`; the forge hearth is `forgeHearth()` in `render.js` |
 | Rigged 2.5D models (cameos, event characters) | `drawRig()`, `pose()` — `rig.js`; model data in `js/models/*.js`, shared assemblies in `js/models/kit.js` ([MODEL_BIBLE.md](MODEL_BIBLE.md), *Rigged models*) |
 | Seeing any asset or event on demand | the Visual Lab — `public/lab.html`, `js/lab.js`, `js/lab-guard.js` ([VISUAL_LAB.md](VISUAL_LAB.md)) |
@@ -358,6 +366,135 @@ the browser at about 85 % and as JPEG.
 
 When you add something distinctive that works, add its screenshot to `docs/art/` and one line to the table above. When a
 rule here is outgrown, change the rule and say why in the commit. Prefer examples from the game to more words.
+
+## Hearth Ink (the front-biased town)
+
+Hearth Ink answers one correction: the earlier pass pushed every building into one diagonal three-quarter view (30° yaw, 54°
+elevation), and the town began to read as a grid of tilted boxes instead of an illustration. Hearth keeps that pass's
+volumes, contact and lighting and changes the camera and the rules about it. It is the default (`DEFAULT_DIR`, `dir=hearth`).
+The 30° pass stays selectable as **Lantern Ink** (`dir=lantern`) so the two can be compared frame for frame.
+
+*Lost and Found Co.* is the reference for the read, not the geometry: a slightly raised, front-biased view where façades,
+doors, windows and characters get room to read, roofs and one narrow side plane say what the building is, and every
+silhouette decides for itself how much of each plane it shows. Every drawing here is the kingdom's own.
+
+### The Hearth standard
+
+- **The camera serves the picture.** Fullscreen looks from a low yaw and a gentle elevation: `VIEW_DEG = [12, 38]` in
+  `perspective.js` (the Lab can try others with `?angle=yaw,elevation`). A building's **front** faces the viewer; its roof and
+  one narrow side show. Nothing requires 30° axes, equal-width faces, a diamond ground grid or edges that line up across buildings.
+  If a thing reads better with a wider side or a taller front, draw it that way. The gate does: it takes its own side plane
+  through `brush(g, px, view)` while the town's ground stays put.
+- **What is shared is the ground, not the angle.** Every sprite stands on one world coordinate (`pt(x, z, y)`, the same
+  `Pc()` the renderer sorts and hit-tests with), so bases share a believable ground line, scale (a villager is 1.25 units) and
+  depth order. Paths, rails, steps and attachments are laid in those coordinates, so a mine that moves in Arrange takes its yard,
+  rails and cart with it. Only painters that need a direction ask for it: `VIEWER` (toward the viewer) and `GROUND_RIGHT`
+  (pure screen-right) are derived from the camera, so no painter hard-codes an angle.
+- **Depth is made, not assumed.** Overlap and draw order, a cast shadow plus a soft contact shadow under every base,
+  terrain layers (terraces, banks, hedges) and a quieter, cooler distance. No fog wash across the foreground and no shading to fake height.
+- **One light.** Warm key from the upper left. The left face and left half of a volume is lighter, the right shaded
+  toward the palette's shadow hue; `tools/stage-audit.mjs` checks this on the tower and the hill.
+- **Each silhouette is judged on its own read.** The four that anchor the town:
+
+| Place | What must read at ordinary zoom | How Hearth draws it |
+| --- | --- | --- |
+| **Mine** | A broad tunnel face in a rounded hill, a rail that visibly leaves the tunnel and stays on its yard, a cart on that rail | Quarried face and timber portal toward the viewer, rounded hill volume behind, rails in the yard's own coordinates (`drawYardRails`), carts turn with the track and sit with all four wheels on it |
+| **Tower** | The balcony, with the guard standing on its floor; a side plane and roof thickness | Square shaft with a lit front and shaded side, a wide timber balcony floor the guard stands on, a hipped roof with an eave |
+| **Cottage** | A door that meets the lane: steps, an apron, a path to it | Door and window on the front, a stoop of two steps, a worn apron ellipse and flat stones where the lane arrives, eave shadow under a roof with real thickness |
+| **Gate** | An entrance: a portcullis you can see through, walls with thickness, a path to it | Two pylons and a wooden portcullis on a wider side plane, a pennant and an arrow slit on the face, the lane running to the arch |
+
+The same standard carries across the rest of the town: the windmill and the clock tower (`perspective-works.js`: a tapering
+shaft with a front door and window, a belfry whose bell hangs in a dark opening), the silo, the castle, the barn, the forge and the
+cottage family are built from the one kit (`perspective-kit.js`), so they follow the camera without per-painter angles.
+
+### What is not rebuilt (and why)
+
+Honest scope. These still use their earlier drawings and are listed in [INVENTORY.md](INVENTORY.md): the **docks** (the 1600×230
+bottom strip is a side elevation and the 330×800 strip a top view; they do not use the fullscreen camera), and the front-elevation
+props that read acceptably but are not volumes yet: fences, plank bridges and stair runs, fountains, wards, greenhouse, conservatory
+and the mine's tipple. Do not "fix" them by skewing a flat sprite; rebuild them from the kit.
+
+### Judging Hearth
+
+1. Open the Lab's **Stage** preset (`lab.html#preset=stage`): Cottage, Mine, Tower and Gate with a moving cart, in one live
+   Classic frame, Townwright / Lantern / Hearth side by side.
+2. Run `node tools/stage-audit.mjs --dirs=town,lantern,hearth`: it measures ground anchors, contact shadows, light polarity, the cart's pivots
+   on its rails, focus occlusion and frame cost on that same scene (see [VISUAL_LAB.md](VISUAL_LAB.md)).
+3. Look at the frame, not the numbers: **are the mine entrance, the tower balcony, the cottage door and the gate recognisable at a glance?** Do the four
+   bases sit on one ground? Does it read as an illustration with places to explore, or as a grid of boxes?
+4. Then Normal and Watercolor, day and night, a second palette, and a narrow dock.
+
+Captures are in `docs/art/hearth/`: `lantern-*.jpg` is the earlier 30° pass, `hearth-*.jpg` the revision, same viewport, hour, seed and held state
+(`stage`, `triad`, `mine`, `towers`, `forge`, `castle`, `overview`, `stage-night`, `stage-water`, `stage-plum`, `dock-left`, `dock-bottom`,
+`event-concert`). `docs/art/lantern/` holds the Townwright → Lantern captures.
+
+## Lantern Ink (the 30°/54° pass, kept)
+
+Lantern Ink rebuilt the town's buildings as projected volumes in one diagonal view and is kept as a comparison baseline
+(`dir=lantern`).
+
+### The Lantern standard
+
+- Every building is one volume: a front, a shaded side and a roof that agree with the ground, drawn through the shared kit.
+- Doors meet the lane through steps; the mine's rail runs out of its tunnel and carts sit on it; towers are one shaft with a balcony and a guard.
+- One warm upper-left light, cool palette-tinted shade faces, contact shadows and softer colour in the distance.
+- It assumed a 30° yaw and 54° elevation; that assumption is what Hearth replaced. Its code paths remain behind `LANTERN`
+  (every Hearth path is a refinement of them, gated by `HEARTH`).
+
+## Townwright Ink (the rebuilt town)
+
+Townwright Ink is Workshop Ink with the town rebuilt as one place. The brief it answers: the castle-to-Rift road dominated, paving and
+building pads sat apart from each other, large lawns did little, and buildings, trees and props used different outline weights,
+materials and detail. *Lost and Found Co.* is a reference for elevated framing, layered composition, neighborhood density, readable
+silhouettes and small discoveries; every drawing, character and layout here is the kingdom's own. It is judged in **Classic** against
+the earlier layout (`town=legacy`), then checked in Watercolor, at night, in a second palette and in the docks.
+
+### The standard (one rule for everything that stands in the vale)
+
+- **Outline.** One soft **palette-tinted charcoal contour**, `contourWidth()` in `contours.js`, so it follows the zoom: thin at the
+  overview, a little wider up close, never a hard black line. Houses (`perspective-buildings.js`), trees, hedges, fences, walls,
+  boats, piers and props all use it (`ink()` and `edge()` in `town-dress.js`). A fence post and a keep read as drawn by one hand.
+- **Seams are lighter than outlines.** Joints inside a form (planks, stone courses, tile edges, bank strata) are a quiet tint of the
+  material, not the contour. Outline the silhouette; hint the seams.
+- **Light and contact.** One warm upper-left key light. Every object stands on a palette-tinted contact shadow; cast shadows fall down and
+  right. Terrace tops take the surrounding ground's tone, with a lit turf lip on the bank and a contact shadow where the bank meets the lane.
+- **Scale.** A villager is the yardstick (1.25 units). Doors, benches, fences and hedges are sized against that figure, and the same prop is
+  the same size everywhere.
+- **Land is baked, crisp.** Paving, fields, water and banks are drawn once to a cached canvas and re-baked in sharp tiles as the camera comes
+  closer, so they carry the same finish as roofs. Colours come from `PAL`/`theme`; anything fixed goes through `H()`.
+
+### Districts read without labels
+
+| District | What tells you where you are |
+| --- | --- |
+| Castle court and pond | the keep, a cobbled court, the duck pond and a flower arch |
+| Market and forge (High Street) | striped awnings and stalls, a stopped caravan, the forge's lit hearth and its yard, a well square |
+| Farm yards | wheat rows, vegetable beds, paddocks with fences and haystacks, a farmer hoeing and walking on |
+| Cottage Row and the terraces | cottages with their doors on lanes, stone banks and stairs, kitchen gardens |
+| Orchard slopes | blossom rows on an earth-banked terrace, a lane to the cider press, bees and a fox at the edges of the day |
+| Gate, mine and towers | the gate plaza and its guards, the mine mouth and its yard, the tower country in a row |
+| Rift and the wilds | the Rift plaza, a ring of standing stones with a rune ring, a wild pond, deer by day and fireflies by night |
+| Lakes, jetty and shore | the front lake with a fisher on a jetty, a harbour with piers and boats, an isle with pines |
+
+### Small things happen (district life and discoveries)
+
+- **Folk with routines** (`town-life.js`): a farmer hoes a row and walks to the next, a porter carries sacks from the mill yard to the market
+  stalls, a recruit drills at the practice dummy, a fisher dangles a line from the jetty (a float that bobs, a ripple when something bites).
+  They run on the real-time clock, rest at night and never touch the roster, the economy or a save.
+- **Critters in their habitats** (`town-places.js`): ducks and a heron at the front lake, bees and a fox in the orchard, a deer, fireflies
+  and a frog in the wilds, each found only at its own time and season and tapped like any other critter. Existing places keep theirs.
+- **Building Focus stays a camera action.** It eases to the place and hands the view back; it does not hide the scene around it.
+
+### Judging the town
+
+1. Open the Lab's **Rebuilt town · before and after** (`#preset=townBefore`) and the *blueprint* (`#preset=townBlueprint`, `bp=1`).
+2. Check **every district** (`#preset=townViews`), then **Classic, Watercolor, night and a second palette** (`#preset=townModes`).
+3. Check the **docks** (`#preset=townDocks`) and the **four provinces** (`#preset=townProvinces`): the vale is fullscreen-only scenery; the
+   other provinces keep the earlier lowland.
+4. Ask: does the eye travel along a lane to a door? Does any patch of grass do nothing? Does any object look drawn by someone else (line,
+   material, scale, light)? Fix the thing, then add what works to this page.
+
+Captures are in `docs/art/town/` (`before-*.png` is the earlier layout, `after-*.png` the vale, same save state, hour and viewport).
 
 ## Workshop Ink (the five fixes)
 
@@ -410,7 +547,7 @@ Workshop vs Overlook*, *Starlight Concert · Workshop vs Overlook*).
   guests standing in front of it are what is happening there (a market crowd, a dance), so the focus reveal no longer
   fades them or blurs their edges. Trees, roofs, walls and props still clear as before, and people still clear for
   another person when a person is the one being followed (`keepFigures` in `focus-occlusion.js`).
-- **Close-up critters are small models, not ovals.** The things that live only in a focused place (the plaza's sleeping
+- **Town critters are small models.** The things that live in each habitat (the plaza's sleeping
   cat, doves and dropped coin, the market macaw, chest and mouse, the keep's gargoyle, raven and wisp, the pond's moon
   lotus, frog, koi, lilies and dragonflies, the meadow's hare, owl and butterflies, the gate's sparrow, pup and firefly,
   the mine's mole, geode and bat, the Rift's moth, wisp and shard) were a few plain ovals each and read as coloured blobs.

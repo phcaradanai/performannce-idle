@@ -1,8 +1,8 @@
 // More places to look at closely, and the small things that live in each of them.
 //
 // Built on the point-focus system (focus.js): this file only registers data - the mine, the Rift, every wonder you have built
-// (they appear in the list once they stand), and a few critters per place. Each critter is drawn only while its place is
-// in focus, can be tapped once to be noted (a tiny gift, never required), and many keep their own hours (dawn, night,
+// (they appear in the list once they stand), and critters that live around town. Each critter can be tapped to earn
+// a first discovery (a tiny gift, never required), and many keep their own hours (dawn, night,
 // season), so a place rewards a second look at another time of day.
 import { registerFocusSpot, registerCritters } from './focus.js';
 import { cam } from './cam.js';
@@ -59,11 +59,11 @@ const hopOf = (st, u, h = 0.5) => (st.react > 0 ? Math.abs(Math.sin(st.react * 7
 
 // ------------------------------------------------------------------ critters
 registerCritters('pond', [
-  // the pond frog and the pond's dragonflies are drawn by the pond itself; these are the things you only see if you look
-  { id: 'pond.koi', size: 1.1, hit: 0.7,
+  // The pond paints the fish and dragonflies. These entries retain their discovery and reaction art.
+  { id: 'pond.koi', size: 1.1, hit: 0.7, layered: true,
     pos: (t) => { const a = 0.2 + t * 0.14 * TAU; return [POND.x + Math.cos(a) * 1.55, POND.z + Math.sin(a * 1.15) * 0.55, 0]; },
     draw: (g, u, t, st) => { if (st.react > 0) { g.strokeStyle = alpha(PAL.cream, 0.7 * st.react); g.lineWidth = 1.2; g.beginPath(); g.ellipse(0, 0, u * 0.9 * (1.2 - st.react), u * 0.32 * (1.2 - st.react), 0, 0, TAU); g.stroke(); } } },
-  { id: 'pond.dragonfly', size: 0.9, hit: 0.7, when: (e) => dayish(e) && !e.winter,
+  { id: 'pond.dragonfly', size: 0.9, hit: 0.7, layered: true,
     pos: (t) => { const da = t * 1.2; return [POND.x + Math.sin(da) * 1.9, POND.z + Math.cos(da * 1.4) * 0.75, 0.75 + Math.sin(t * 3) * 0.18]; },
     draw: (g, u, t, st) => { if (st.react > 0) glow(g, 0, 0, u * 0.6, PAL.cream, 0.5 * st.react); } },
   { id: 'pond.moonlotus', size: 1.0, when: nightish,
@@ -77,7 +77,7 @@ registerCritters('pond', [
 ]);
 
 registerCritters('pasture', [
-  { id: 'meadow.hare', size: 1.1, when: (e) => dawn(e.day) && !e.top,
+  { id: 'meadow.hare', size: 1.1, when: (e) => dawn(e.day),
     pos: (t, e, st) => { const b = barnAt(); return [b.x + 5.2 - (st.react > 0 ? (1 - st.react) * 1.2 : 0), clamp(b.z + 2.1, -5.0, 4.8), 0]; },
     draw: (g, u, t, st) => {
       const h = hopOf(st, u, 0.7), twitch = Math.sin(t * 5) > 0.92 ? 0.25 : 0;
@@ -103,7 +103,7 @@ registerCritters('pasture', [
 ]);
 
 registerCritters('plaza', [
-  { id: 'plaza.dove', size: 0.9, hit: 0.8, when: dayish,
+  { id: 'plaza.dove', size: 0.9, hit: 0.8, layered: true,
     pos: (t) => { const w = wellAt(); return [w.x + 1.8 + Math.sin(t * 0.45) * 0.5, w.z + 0.65 + Math.cos(t * 0.35) * 0.35, 0.15]; },
     draw: (g, u, t, st) => { if (st.react > 0) { g.strokeStyle = alpha(PAL.cream, st.react); g.lineWidth = 1.5; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(-u * 0.2 + i * u * 0.2, -u * 0.3); g.lineTo(-u * 0.2 + i * u * 0.2, -u * (0.5 + (1 - st.react) * 0.6)); g.stroke(); } } } },
   { id: 'plaza.coin', size: 0.8,
