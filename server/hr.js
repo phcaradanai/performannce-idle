@@ -145,6 +145,33 @@ module.exports = function createHR({ PORT, PS, dir, log, WIN, rootPid }) {
       });
       return true;
     }
+    // "switch to this app": candidates are tried in order until one window really comes forward. Nothing is closed or ended.
+    if (p === '/api/hr/focus' && req.method === 'POST') {
+      if (!guard(req, res, { token: true, json: true })) return true;
+      body(req, async (raw) => {
+        let q; try { q = JSON.parse(raw); } catch (_) { return reply(res, 400, { error: 'bad json' }); }
+        const list = Array.isArray(q.targets) ? q.targets : null;
+        if (!list || !list.length || list.length > 12) return reply(res, 400, { error: 'bad request' });
+        const targets = [];
+        for (const t of list) {
+          const pid = Number(t && t.pid);
+          if (!Number.isInteger(pid) || pid <= 4 || typeof t.start !== 'string' || !/^\d{10,19}$/.test(t.start) || typeof t.name !== 'string' || !t.name || t.name.length > 260) return reply(res, 400, { error: 'bad target' });
+          targets.push({ pid, start: t.start, name: t.name });
+        }
+        lastUse = Date.now();
+        let best = 'nowindow', pid = 0;
+        for (const t of targets) {
+          let status = 'error';
+          try { status = (await ask({ op: 'focus', pid: t.pid, start: t.start, name: t.name }, 8000)).status || 'error'; } catch (_) {}
+          if (status === 'focused') { best = status; pid = t.pid; break; }
+          if (status === 'flashed' && best !== 'focused') { best = status; pid = t.pid; }
+          else if (best === 'nowindow' && status !== 'nowindow') best = status;   // the first real reason (gone, mismatch, denied, error) beats "no window"
+        }
+        log('hr focus', best, pid ? 'pid ' + pid : '');
+        reply(res, 200, { status: best, pid });
+      });
+      return true;
+    }
     reply(res, 404, { error: 'not found' });
     return true;
   }

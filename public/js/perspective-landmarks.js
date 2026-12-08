@@ -81,6 +81,14 @@ export function paintPerspectiveArcher(g, px, lvl) {
   // gallery floor with timber corbels, then a woven parapet low enough for the archer to show above it
   for (const cx of [-gal + 0.18, 0, gal - 0.18]) k.box(cx - 0.1, -gal - 0.0, gy - 0.34, 0.2, 0.16, 0.34, PAL.woodDark);
   k.box(-gal, -gal, gy, gal * 2, gal * 2, 0.3, PAL.wood, tint(PAL.wood, 0.22));
+  const postH = 2.35, topY = gt + postH;
+  // the lookout's back wall: dark planking behind the archer. Without it the open gallery shows whatever lies behind the tower,
+  // so the tower's top reads like the lawn around it; with it the archer and the lit parapet stand against one solid dark mass.
+  const backCol = mixHex(PAL.woodDark, PAL.ink, 0.28);
+  k.plane([[-gal + 0.05, gal - 0.05, gt], [gal - 0.05, gal - 0.05, gt], [gal - 0.05, gal - 0.05, topY], [-gal + 0.05, gal - 0.05, topY]], backCol, 0.1);
+  g.beginPath();
+  for (let x = -gal + 0.3; x < gal - 0.1; x += 0.3) { g.moveTo(...pt(x, gal - 0.06, gt + 0.04)); g.lineTo(...pt(x, gal - 0.06, topY - 0.04)); }
+  g.strokeStyle = alpha(shade(backCol, 0.4), 0.55); g.lineWidth = k.lw(0.5); g.stroke();
   const ph = 0.8, pwall = (x0, z0, x1, z1, col) => k.plane([[x0, z0, gt], [x1, z1, gt], [x1, z1, gt + ph], [x0, z0, gt + ph]], col, 0.1);
   pwall(gal, gal - 0.06, gal, -gal + 0.06, shade(PAL.wheat, 0.28));
   pwall(-gal + 0.06, -gal, gal - 0.06, -gal, PAL.wheat);
@@ -88,7 +96,6 @@ export function paintPerspectiveArcher(g, px, lvl) {
   for (let x = -gal + 0.2; x < gal - 0.1; x += 0.22) { g.moveTo(...pt(x, -gal - 0.004, gt + 0.05)); g.lineTo(...pt(x + 0.1, -gal - 0.004, gt + ph - 0.05)); }
   g.strokeStyle = alpha(shade(PAL.wheat, 0.45), 0.5); g.lineWidth = k.lw(0.5); g.stroke();
   // roof posts at the four corners, then a hipped roof
-  const postH = 2.35, topY = gt + postH;
   const posts = [[-gal + 0.05, -gal + 0.05], [gal - 0.05, -gal + 0.05], [gal - 0.05, gal - 0.05], [-gal + 0.05, gal - 0.05]];
   for (const [x, z] of posts) k.box(x - 0.055, z - 0.055, gt, 0.11, 0.11, postH, PAL.woodDark);
   const roof = k.hipRoof({ x0: -gal, x1: gal, z0: -gal, z1: gal, y: topY, h: 2.1, ov: 0.3, col: roofCol, rows: 4, seed: 31 + L });

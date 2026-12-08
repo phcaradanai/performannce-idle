@@ -84,20 +84,29 @@ const AUDIT = `(async () => {
   // pivot: the cart's wheels and rail line, from the same loop the ground pass draws
   const y = Wd.mineYard(), cart = Wd.live.carts[0];
   if (cart) {
-    const a = y.atS(cart.s || 0), b = y.atS((cart.s || 0) + 0.05), th = Math.atan2(b[1] - a[1], b[0] - a[0]), hd = Math.atan2(a[3], a[2]), hl = Math.hypot(a[2], a[3]) || 1;
+    const a = y.atS(cart.s || 0), b = y.atS((cart.s || 0) + 0.05), th = Math.atan2(b[1] - a[1], b[0] - a[0]), hd = Math.atan2(a[3], a[2]);
     let dh = Math.abs(th - hd) % (2 * Math.PI); if (dh > Math.PI) dh = 2 * Math.PI - dh;
     out.pivot = { cartOnLoop: true, headingVsRailDeg: r2(dh * 180 / Math.PI), s: r2(cart.s || 0), carts: Wd.live.carts.length };
-    const G = (await import('/js/perspective-mine.js').catch(() => ({}))).MINE_GAUGE || 0.52, N = 144, rail = [[], []];
-    for (let i = 0; i <= N; i++) { const u = i / N, p = y.at(u), q = y.at(Math.min(1, u + 1 / N)), tx = q[0] - p[0], tz = q[1] - p[1], tl = Math.hypot(tx, tz) || 1; for (const [j, sg] of [[0, 1], [1, -1]]) rail[j].push([p[0] - sg * tz / tl * G / 2, p[1] + sg * tx / tl * G / 2]); }
+    const mineArt = await import('/js/perspective-mine.js').catch(() => ({})), { LANTERN } = await import('/js/artdir.js');
+    const G = mineArt.MINE_GAUGE || 0.52, N = 72, rail = [[], []];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, p = y.at(u), a = y.at(u - 1 / N), b = y.at(u + 1 / N);
+      const tx = b[0] - a[0], tz = b[1] - a[1], tl = Math.hypot(tx, tz) || 1;
+      for (const [j, side] of [[0, 1], [1, -1]]) rail[j].push([p[0] - side * tz / tl * G / 2, p[1] + side * tx / tl * G / 2]);
+    }
     const segDist = (p, A, B) => { const dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dz) / l2)); return Math.hypot(p[0] - (A[0] + t * dx), p[1] - (A[1] + t * dz)); };
-    // every position round the loop: the four wheels (two axles 0.6 apart) against the two offset rail curves, on straights and in the bends
+    // Sample the exact painted axles. Older builds used a straight wheelbase along the centre tangent.
     const L = y.perim || 8, off = { straight: 0, bend: 0 };
     for (let k = 0; k < 48; k++) {
-      const q = y.atS(k / 48 * L), ql = Math.hypot(q[2], q[3]) || 1, qx = q[2] / ql, qz = q[3] / ql, q2 = y.atS(k / 48 * L + 0.1), turn = Math.abs(Math.atan2(q2[3], q2[2]) - Math.atan2(q[3], q[2]));
-      for (const along of [-0.3, 0.3]) for (const [j, sg] of [[0, 1], [1, -1]]) {
-        const wheel = [q[0] + qx * along - sg * qz * G / 2, q[1] + qz * along + sg * qx * G / 2];
+      const s = k / 48 * L, q = y.atS(s), q2 = y.atS(s + 0.1), ql = Math.hypot(q[2], q[3]) || 1, ux = q[2] / ql, uz = q[3] / ql;
+      let turn = Math.abs(Math.atan2(q2[3], q2[2]) - Math.atan2(q[3], q[2]));
+      turn = Math.min(turn, 2 * Math.PI - turn);
+      const axles = LANTERN && mineArt.oreCartAxles ? mineArt.oreCartAxles(y, s)
+        : [-0.34, 0.34].map(a => ({ x: q[0] + ux * a, z: q[1] + uz * a, ux, uz }));
+      for (const axle of axles) for (const [j, side] of [[0, 1], [1, -1]]) {
+        const wheel = [axle.x - side * axle.uz * G / 2, axle.z + side * axle.ux * G / 2];
         let m = 1e9; for (let i = 0; i < N; i++) m = Math.min(m, segDist(wheel, rail[j][i], rail[j][i + 1]));
-        const key = (turn % (2 * Math.PI)) < 0.04 ? 'straight' : 'bend'; off[key] = Math.max(off[key], m);
+        const key = turn < 0.04 ? 'straight' : 'bend'; off[key] = Math.max(off[key], m);
       }
     }
     out.pivot.gauge = G; out.pivot.loopLength = r2(L); out.pivot.wheelOffRailStraightUnits = r2(off.straight); out.pivot.wheelOffRailBendUnits = r2(off.bend);

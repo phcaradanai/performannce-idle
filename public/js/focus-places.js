@@ -23,7 +23,7 @@ const nightish = (e) => e.night > 0.45;
 const dayish = (e) => e.night < 0.35;
 
 // ------------------------------------------------------------------ places
-const mineAt = () => siteAt('mine') || { x: 44, z: 5.6 };
+const mineAt = () => siteAt('mine') || { x: 43.5, z: 5.4 };
 registerFocusSpot({
   id: 'mine', labelKey: 'focus.mine', descKey: 'focus.mine.d',
   anchor: () => { const m = mineAt(); return [m.x, m.z, 1.5]; },

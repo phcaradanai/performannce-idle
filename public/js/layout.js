@@ -33,7 +33,7 @@ const SITE_DEFAULTS = {
   granary: { x: 25.5, z: 4.6 },
   mill: { x: 34.8, z: 5.3 },
   forge: { x: 25.0, z: -3.3 },
-  mine: { x: 44.0, z: 5.6 },
+  mine: { x: 43.5, z: 5.4 },
   barn: { x: 19.4, z: -4.8 },
   well: { x: 19.2, z: -1.75 },
 };
@@ -570,8 +570,7 @@ function drawPropVisual(ctx, kind, px, py, s, seed, t, night, light, loc = 'vale
   if (kind === 'oakTree' || kind === 'blossomTree') {
     const tt = kind === 'blossomTree' ? 'blossom' : 'oak';
     const tk = A.trunkSprite(tt, 0.85, seed), cn = A.canopySprite(tt, 0.85, seed);
-    A.blit(ctx, tk, px, py);
-    A.blit(ctx, cn, px, py - tk.meta.h * s + 2);
+    A.blitTree(ctx, tk, cn, px, py);
   } else if (kind === 'flowerBed') {
     A.blit(ctx, A.flowerSprite(seed), px, py);
     A.blit(ctx, A.flowerSprite(seed + 7), px + s * 0.4, py + 2);

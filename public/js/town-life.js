@@ -29,6 +29,8 @@ function routine(stops) {
   };
 }
 const make = (seed, o) => ({ seed, skin: SKIN[seed % SKIN.length], hair: HAIR[(seed * 3) % HAIR.length], h: 0.98 + (seed % 5) * 0.03, facing: 1, moving: false, phase: 0, action: null, actT: 0, carry: null, station: null, sit: false, hit: 0, ...o });
+const fisherJetty = T.PIERS.find(p => p.id === 'fisher-jetty');
+const fisherSeat = T.pierPoint(fisherJetty, 0.84), fisherDeckEnd = T.pierPoint(fisherJetty, 1);
 
 const ACTORS = [
   { id: 'farmer-wheat', body: make(3, { job: 'gardener', hat: 'straw', cloth: 'sage', cloth2: 'cream', tool: 'hoe' }), day: 1,
@@ -39,7 +41,8 @@ const ACTORS = [
   { id: 'porter', body: make(11, { job: 'merchant', hat: 'cap', capc: 'mustard', cloth: 'roofPlum', cloth2: 'cream' }), day: 1,
     go: routine([{ x: 33.6, z: 1.2, dwell: 6, act: 'hoe', carry: 'sack' }, { x: 29.2, z: -0.9, dwell: 5, act: 'hoe' }]) },
   { id: 'recruit', body: make(14, { job: 'champion', hat: 'helm', plume: 'coral', cloth: 'roofRed', cloth2: 'cream', tool: 'sword', station: 'dummy', facing: 1 }), day: 1, fixed: { x: 65.6, z: -12.8 } },
-  { id: 'fisher', body: make(17, { job: 'wayfarer', hat: 'straw', cloth: 'sky', cloth2: 'cream', tool: 'staff', sit: true, facing: 1 }), day: 1, fixed: { x: 54.2, z: -18.5, y: 0.34 }, line: { x: 56.4, z: -20.6 } },
+  { id: 'fisher', body: make(17, { job: 'wayfarer', hat: 'straw', cloth: 'sky', cloth2: 'cream', sit: true, facing: 1 }), day: 1,
+    fixed: fisherSeat, sortAt: fisherDeckEnd, line: { x: 56.45, z: -21.04 } },
 ];
 
 const lit = (ctx, sx, sy) => { ctx.fillStyle = alpha(PAL.ink, 0.12); ctx.beginPath(); ctx.ellipse(sx + cam.ks * 0.18, sy + cam.ks * 0.05, cam.ks * 0.5, cam.ks * 0.17, 0, 0, TAU); ctx.fill(); };
@@ -55,7 +58,15 @@ function draw(ctx, a, st, y) {
   A.drawPerson(ctx, sx, sy, k, p, t);
   if (a.line) {   // the fisher's line: from the rod tip to a float that bobs, with a ripple when something bites
     const [fx, fy] = Pc(a.line.x, a.line.z, 0.02), bob = Math.sin(t * 1.7) * 0.03 * k, bite = (t % 23) / 23;
-    const tipX = sx + p.facing * k * 0.95, tipY = sy - k * 1.35, sag = k * 0.18;
+    const gripX = sx + k * 0.16, gripY = sy - k * 0.48;
+    const tipX = sx + k * 0.99, tipY = sy - k * (0.92 + Math.sin(t * 1.7) * 0.035), sag = k * 0.14;
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(gripX - 0.12 * k, gripY + 0.07 * k);
+    ctx.quadraticCurveTo(sx + k * 0.52, sy - k * 0.88, tipX, tipY);
+    ctx.strokeStyle = PAL.woodDark; ctx.lineWidth = Math.max(1.1, k * 0.050); ctx.stroke();
+    ctx.strokeStyle = PAL.wood; ctx.lineWidth = Math.max(0.7, k * 0.026); ctx.stroke();
+    ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(gripX, gripY, k * 0.056, 0, TAU); ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = alpha(PAL.cream, 0.75); ctx.lineWidth = Math.max(0.8, k * 0.02);
     ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.quadraticCurveTo((tipX + fx) / 2, (tipY + fy) / 2 + sag, fx, fy + bob); ctx.stroke();
     ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(fx, fy + bob - k * 0.03, k * 0.06, 0, TAU); ctx.fill();
@@ -74,6 +85,7 @@ export function collectLife({ add, light }, night) {
     if (rest) continue;
     const st = a.fixed ? { x: a.fixed.x, z: a.fixed.z, moving: false, act: null, dx: a.body.facing, carry: null } : a.go(atm.t + a.body.seed * 7);
     if (!inView(st.x, st.z, 3, 4)) continue;
-    add(st.x, st.z, (ctx) => draw(ctx, a, st, a.fixed?.y), a.fixed?.y ? 0.7 : 0.05);
+    const sortAt = a.sortAt || st;
+    add(sortAt.x, sortAt.z, (ctx) => draw(ctx, a, st, a.fixed?.y), a.sortAt ? 0.7 : 0.05);
   }
 }

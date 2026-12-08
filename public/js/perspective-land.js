@@ -3,7 +3,7 @@ import { AX, AZ, BX, BZ, concertCourt } from './perspective.js';
 import { PAL, alpha, mixHex, mulberry, shade, tint, TAU } from './util.js';
 import { siteAt, projDef, projSpot, roadZ } from './world.js';
 import { equipped } from './cosmetics.js';
-import { blit, canopySprite, trunkSprite, bushSprite, propSprite, flowerSprite, houseSprite } from './art.js';
+import { blit, blitTree, canopySprite, trunkSprite, bushSprite, propSprite, flowerSprite, houseSprite, paintHouseWindows } from './art.js';
 
 const left = -42, right = 145, near = -58, far = 73, unit = 17;
 let canvas, key;
@@ -284,8 +284,7 @@ export function collectPerspectiveLand({ add, solid, light }, province, night) {
       const trunk = trunkSprite(kind, size, seed);
       ctx.fillStyle = alpha(PAL.ink, 0.14); ctx.beginPath();
       ctx.ellipse(sx + cam.ks * 0.24, sy + cam.ks * 0.08, cam.ks * size, cam.ks * size * 0.62, 0.25, 0, TAU); ctx.fill();
-      blit(ctx, trunk, sx, sy);
-      blit(ctx, canopySprite(kind, size, seed), sx, sy - trunk.meta.h * cam.ks);
+      blitTree(ctx, trunk, canopySprite(kind, size, seed), sx, sy);
     }, 0, tree ? solid(item, x, z, 2.3, 5.6) : null);
   }
   for (const [i, house] of cottages.entries()) {
@@ -294,7 +293,8 @@ export function collectPerspectiveLand({ add, solid, light }, province, night) {
     add(x, z, ctx => {
       const [sx, sy] = Pc(x, z), s = houseSprite({ ...house, seed: i + 200, lvl: 1 });
       blit(ctx, s, sx, sy);
-      if (night > 0.2) for (const [lx, ly] of s.meta.lights) light(sx + lx * cam.ks, sy + ly * cam.ks, cam.ks, PAL.emberHot, night * 0.49);
+      const paintedWindows = paintHouseWindows(ctx, s, sx, sy, 1, night, i + 200, light);
+      if (night > 0.2 && !paintedWindows) for (const [lx, ly] of s.meta.lights) light(sx + lx * cam.ks, sy + ly * cam.ks, cam.ks, PAL.emberHot, night * 0.49);
     }, 0, solid(house, x, z, 4.1, 5.6));
   }
   for (const [i, [x, z, w, d]] of terraces.entries()) {

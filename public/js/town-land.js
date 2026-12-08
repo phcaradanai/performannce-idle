@@ -38,24 +38,19 @@ function path(g, pts, close = true) {
   if (close) g.closePath();
 }
 // smooth closed blob outline in ground space
-function blob(cx, cz, rx, rz, seed, rot = 0, n = 22, wob = 0.1) {
-  const r = mulberry(seed), ph = r() * TAU, pts = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, k = 1 + wob * Math.sin(a * 2 + ph) + wob * 0.6 * Math.cos(a * 3 + ph * 1.7) + (r() - 0.5) * wob * 0.5;
-    const lx = Math.cos(a) * rx * k, lz = Math.sin(a) * rz * k, c = Math.cos(rot), s = Math.sin(rot);
-    pts.push([cx + lx * c - lz * s, cz + lx * s + lz * c]);
-  }
-  return pts;
-}
+const blob = T.blobOutline;
 function smoothClosed(g, pts) {
-  const n = pts.length;
   g.beginPath();
-  g.moveTo((pts[0][0] + pts[n - 1][0]) / 2, (pts[0][1] + pts[n - 1][1]) / 2);
+  traceCurve(g, pts);
+}
+function traceCurve(target, pts) {
+  const n = pts.length;
+  target.moveTo((pts[0][0] + pts[n - 1][0]) / 2, (pts[0][1] + pts[n - 1][1]) / 2);
   for (let i = 0; i < n; i++) {
     const [bx, bz] = pts[i], [dx, dz] = pts[(i + 1) % n];
-    g.quadraticCurveTo(bx, bz, (bx + dx) / 2, (bz + dz) / 2);
+    target.quadraticCurveTo(bx, bz, (bx + dx) / 2, (bz + dz) / 2);
   }
-  g.closePath();
+  target.closePath();
 }
 // the two edges of a ribbon of half-width hw around a polyline (ground space)
 function ribbon(pts, hw, taper = 0) {
@@ -98,23 +93,17 @@ function colours() {
 }
 
 // ---------------------------------------------------------------------------------------------- far land
-// the ground's own tone at a given projected v (the same stops paintBase lays down), so a raised lawn can match its surroundings
-function groundAt(C, v) {
+// Shared in projected coordinates so a raised lawn and the ground around it receive the same broad light.
+function landGradient(g, C) {
+  const gradient = g.createLinearGradient(0, -48, 0, 70);
   const stops = [[0, mixHex(C.meadow, PAL.cream, 0.1)], [0.2, C.meadow], [0.42, C.valley], [0.58, mixHex(C.valley, C.meadow, 0.5)], [0.74, mixHex(C.meadow, C.woods, 0.55)], [1, C.hills]];
-  const f = Math.max(0, Math.min(1, (v + 48) / 118));
-  for (let i = 1; i < stops.length; i++) if (f <= stops[i][0]) return mixHex(stops[i - 1][1], stops[i][1], (f - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]));
-  return stops.at(-1)[1];
+  for (const [at, colour] of stops) gradient.addColorStop(at, colour);
+  return gradient;
 }
 function paintBase(g, C, province) {
   view(g);
-  g.fillStyle = C.meadow; g.fillRect(VR.u0, VR.v0, VR.u1 - VR.u0, VR.v1 - VR.v0);
+  g.fillStyle = landGradient(g, C); g.fillRect(VR.u0, VR.v0, VR.u1 - VR.u0, VR.v1 - VR.v0);
   ground(g);
-  // the valley is lightest along the road and deepens toward the hills and the shore
-  const land = g.createLinearGradient(0, -48, 0, 70);
-  land.addColorStop(0, mixHex(C.meadow, PAL.cream, 0.1)); land.addColorStop(0.2, C.meadow);
-  land.addColorStop(0.42, C.valley); land.addColorStop(0.58, mixHex(C.valley, C.meadow, 0.5));
-  land.addColorStop(0.74, mixHex(C.meadow, C.woods, 0.55)); land.addColorStop(1, C.hills);
-  g.fillStyle = land; g.fillRect(-110, -70, 300, 190);
   const r = mulberry(381);
   // broad tonal fields: they break the lawn into meadows and woods without adding detail
   for (let i = 0; i < 220; i++) {
@@ -235,7 +224,7 @@ function paintShoreAndLake(g, C) {
   // the front shore: the meadow gives way to reeds, a sand lip and open water
   const z0 = T.SHORE.z, r = mulberry(777);
   const edge = [];
-  for (let x = -100; x <= 210; x += 3) edge.push([x, z0 + 3.2 * Math.sin(x * 0.045) + 1.6 * Math.sin(x * 0.13 + 1) + 1.1 * Math.cos(x * 0.31)]);
+  for (let x = -100; x <= 210; x += 3) edge.push([x, T.shoreAt(x)]);
   ground(g);
   const far = [[-110, -130], [220, -130]];
   for (const [off, col] of [[1.1, mixHex(PAL.grass3, PAL.dirt, 0.5)], [0.35, mixHex(PAL.cream, PAL.wheat, 0.45)], [-0.25, C.waterLight], [-2.2, C.water]]) {
@@ -254,8 +243,8 @@ function paintShoreAndLake(g, C) {
   // reeds along the lip
   view(g);
   for (let i = 0; i < 260; i++) {
-    const x = -70 + r() * 260, [ex, ez] = edge[Math.max(0, Math.min(edge.length - 1, Math.round((x + 100) / 3)))], dz = 0.4 + r() * 0.8, h = 0.5 + r() * 0.5, mc = r();
-    const [u, v] = vp(x, ez + dz, 0);
+    const x = -70 + r() * 260, dz = 0.4 + r() * 0.8, h = 0.5 + r() * 0.5, mc = r();
+    const [u, v] = vp(x, T.shoreAt(x) + dz, 0);
     if (!seen(u - 1, v - 2, u + 1, v + 1)) continue;
     g.strokeStyle = alpha(mixHex(PAL.moss, PAL.wheat, mc * 0.5), 0.8); g.lineWidth = 0.05;
     for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(u + k * 0.1, v); g.quadraticCurveTo(u + k * 0.14, v - h * 0.6, u + k * 0.26, v - h); g.stroke(); }
@@ -286,7 +275,7 @@ function paintLake(g, C, lake) {
   if (!seenG(lake.x, lake.z, Math.max(lake.rx, lake.rz) * 1.3)) return;
   ground(g);
   const r = mulberry(lake.seed), rx = lake.rx, rz = lake.rz;
-  const out = blob(lake.x, lake.z, rx, rz, lake.seed, 0.12, 30, 0.12);
+  const out = T.lakeOutline(lake);
   const scale = (k) => out.map(([x, z]) => [lake.x + (x - lake.x) * k, lake.z + (z - lake.z) * k]);
   for (const [k, col] of [[1.16, mixHex(C.meadow, PAL.grass3, 0.55)], [1.07, mixHex(PAL.cream, PAL.wheat, 0.5)], [1.02, C.waterLight], [1, C.water]]) {
     smoothClosed(g, scale(k)); g.fillStyle = col; g.fill();
@@ -307,7 +296,8 @@ function paintLake(g, C, lake) {
     if (i % 3 === 0) { g.fillStyle = PAL.rose; g.beginPath(); g.arc(u + 0.05, v - 0.07, 0.07, 0, TAU); g.fill(); }
   }
   for (let i = 0; i < 18; i++) {   // reeds on the bank
-    const a = r() * TAU, [u, v] = vp(lake.x + Math.cos(a) * rx * 1.06, lake.z + Math.sin(a) * rz * 1.06), h = 0.45 + r() * 0.4;
+    const j = r() * out.length, [x, z] = out[Math.floor(j)], [nx, nz] = out[(Math.floor(j) + 1) % out.length];
+    const t = j % 1, [u, v] = vp(lake.x + (x + (nx - x) * t - lake.x) * 1.08, lake.z + (z + (nz - z) * t - lake.z) * 1.08), h = 0.45 + r() * 0.4;
     g.strokeStyle = alpha(PAL.moss, 0.85); g.lineWidth = 0.05;
     for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(u + k * 0.09, v); g.quadraticCurveTo(u + k * 0.12, v - h * 0.6, u + k * 0.24, v - h); g.stroke(); }
     g.fillStyle = PAL.wood2; g.fillRect(u + 0.2, v - h - 0.08, 0.05, 0.16);
@@ -317,6 +307,15 @@ function paintLake(g, C, lake) {
 function paintStream(g, C, stream, roadZ) {
   const pts = T.sampleRoute(stream, roadZ, 8);
   if (!seenPts(pts, 0, 2)) return;
+  view(g);
+  // Once the brook enters a lake, the lake owns the water surface. Its rim still opens at the mouth.
+  const outsideLakes = new Path2D();
+  outsideLakes.rect(B.x0 - 2, B.y0 - 2, B.x1 - B.x0 + 4, B.y1 - B.y0 + 4);
+  for (const lake of T.LAKES) {
+    if (!seenG(lake.x, lake.z, Math.max(lake.rx, lake.rz) * 1.3)) continue;
+    traceCurve(outsideLakes, lift(T.lakeOutline(lake), 0));
+  }
+  g.save(); g.clip(outsideLakes, 'evenodd');
   for (const c of chunks(pts)) {
     if (c.t) continue;
     const h = 0;
@@ -327,13 +326,15 @@ function paintStream(g, C, stream, roadZ) {
     const wp = lift(poly, h);
     path(g, wp); g.fillStyle = C.water; g.fill();
     g.save(); path(g, wp); g.clip();
-    g.strokeStyle = alpha(PAL.cream, 0.5); g.lineWidth = 0.07;
+    g.strokeStyle = alpha(PAL.cream, 0.31); g.lineWidth = 0.052;
     for (let i = 0; i < c.pts.length - 1; i += 2) {
       const [u, v] = vp(c.pts[i][0], c.pts[i][1], h), [u2, v2] = vp(c.pts[i + 1][0], c.pts[i + 1][1], h);
-      g.beginPath(); g.moveTo(u, v); g.lineTo(u2, v2); g.stroke();
+      g.beginPath(); g.moveTo(u, v);
+      g.quadraticCurveTo((u + u2) / 2 + 0.035, (v + v2) / 2 - 0.035, u2, v2); g.stroke();
     }
     g.restore();
   }
+  g.restore();
 }
 function paintFalls(g, C, stream, roadZ) {
   const pts = T.sampleRoute(stream, roadZ, 8);
@@ -409,20 +410,17 @@ function paintTerrace(g, C, ter, rng) {
     g.strokeStyle = alpha(mixHex(PAL.ink, PAL.grass3, 0.5), 0.2); g.lineWidth = 0.22;
     g.beginPath(); g.moveTo(A[0], A[1] + 0.12); g.lineTo(B[0], B[1] + 0.12); g.stroke();
   }
-  // top surface
-  const cy = top.reduce((n, q) => n + q[1], 0) / top.length;   // the top takes the surrounding ground's tone, a touch lighter, so it reads as raised lawn and not as a pad
-  const topCol = mixHex(groundAt(C, cy), ter.top === 'orchard' ? C.woods : PAL.grassLight, ter.top === 'orchard' ? 0.1 : 0.14);
-  path(g, top); g.fillStyle = topCol; g.fill();
+  // The bank faces and stairs show height. Keep the turf continuous with the surrounding palette.
+  path(g, top); g.fillStyle = landGradient(g, C); g.fill();
+  g.fillStyle = alpha(ter.top === 'orchard' ? C.woods : PAL.grassLight, 0.055); g.fill();
   g.save(); path(g, top); g.clip();
   for (let i = 0; i < 80; i++) {
     const c = ter.pts[Math.floor(rng() * ter.pts.length)], d = ter.pts[Math.floor(rng() * ter.pts.length)], t = rng();
-    const [u, v] = vp(c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t, h), a = 0.1 + rng() * 0.1, ew = 1 + rng() * 3, eh = 0.5 + rng() * 1.2;
+    const [u, v] = vp(c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t, h), a = 0.035 + rng() * 0.045, ew = 1 + rng() * 3, eh = 0.5 + rng() * 1.2;
     if (!seen(u - ew, v - eh, u + ew, v + eh)) continue;
     g.fillStyle = alpha(i % 3 ? C.woods : PAL.grassLight, a); g.beginPath(); g.ellipse(u, v, ew, eh, 0, 0, TAU); g.fill();
   }
   g.restore();
-  // the top meets the meadow on its back and sides with no bank to show: a faint soft seam, not a drawn contour
-  g.strokeStyle = alpha(shade(topCol, 0.22), 0.2); g.lineWidth = 0.06; path(g, top); g.stroke();
 }
 function paintStairs(g, C, st, h) {
   if (!seenG(st.x, st.z, 3, h)) return;
@@ -590,16 +588,31 @@ function paintField(g, C, f) {
 
 function paintBridge(g, C, b) {
   if (!seenG(b.x, b.z, 4)) return;
-  // plank deck + stone abutments painted on the water; the parapets are real items (town-dress.js)
+  // The deck, abutments and live parapets share the same span.
   view(g);
   const hl = b.len / 2, hw = b.wid / 2, c = Math.cos(b.ang), s = Math.sin(b.ang), y0 = T.heightAt(b.x, b.z);
   const at = (a, w, y = y0) => vp(b.x + a * c - w * s, b.z + a * s + w * c, y);
+  const deckY = y0 + 0.15;
+  const near = -s * VIEWER[0] + c * VIEWER[1] >= 0 ? hw : -hw;
   path(g, [at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw)]);
   g.fillStyle = alpha(mixHex(PAL.ink, PAL.water, 0.5), 0.3); g.fill();
   for (const e of [-1, 1]) {
     path(g, [at(e * hl, -hw - 0.1), at(e * hl + e * 0.5, -hw - 0.1), at(e * hl + e * 0.5, hw + 0.1), at(e * hl, hw + 0.1)]);
     g.fillStyle = C.paved; g.fill();
   }
+  const decking = b.road ? mixHex(PAL.road, C.slab, 0.42) : mixHex(PAL.wood, PAL.road, 0.48);
+  path(g, [at(-hl, near), at(hl, near), at(hl, near, deckY), at(-hl, near, deckY)]);
+  g.fillStyle = shade(decking, 0.29); g.fill();
+  path(g, [at(-hl, -hw, deckY), at(hl, -hw, deckY), at(hl, hw, deckY), at(-hl, hw, deckY)]);
+  g.fillStyle = decking; g.fill();
+  g.strokeStyle = alpha(shade(decking, 0.35), 0.54); g.lineWidth = 0.036; g.stroke();
+  const count = Math.ceil(b.len / (b.road ? 0.57 : 0.31));
+  g.beginPath();
+  for (let i = 1; i < count; i++) {
+    const across = -hl + i * b.len / count;
+    g.moveTo(...at(across, -hw, deckY)); g.lineTo(...at(across, hw, deckY));
+  }
+  g.strokeStyle = alpha(shade(decking, 0.32), 0.40); g.stroke();
 }
 
 // ---------------------------------------------------------------------------------------------- the bake
@@ -632,8 +645,8 @@ function paintAll(g, opts) {
   lap('water');
   const groundPass = (chunk) => {
     for (const f of T.FIELDS) if ((T.terraceAt(f.x, f.z)?.id || null) === chunk && (vale || f.z < 7)) paintField(g, C, f);
-    for (const y of T.YARDS) if (vale || y.z < 7) paintYard(g, C, y, chunk);
     for (const rt of T.ROUTES) if (vale || rt.pts.every((p) => resolveZ(p, roadZ) < 7)) paintRoute(g, C, rt, roadZ, chunk);
+    for (const y of T.YARDS) if (vale || y.z < 7) paintYard(g, C, y, chunk);
   };
   groundPass(null); lap('ground');
   if (vale) {
@@ -651,7 +664,7 @@ function paintAll(g, opts) {
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
   road(g, B.unit);
   g.restore(); lap('road');
-  if (vale) for (const b of T.BRIDGES) paintBridge(g, C, b);
+  if (vale) for (const b of T.bridgeSpans(roadZ)) paintBridge(g, C, b);
   // doors meet the lanes: paths from each building's door to the nearest street
   for (const [dx, dz, tx, tz, h = 0] of opts.connectorList) {
     if (!vale && (dz >= 7 || tz >= 7)) continue;     // the other provinces keep only the lowland: no doors beyond the road
@@ -697,7 +710,7 @@ export function buildTownLand(stamp, opts) {
 // fields are as crisp as the buildings standing on them. The coarse land shows through until a tile is ready.
 const LEVELS = [24, 32, 48, 64];
 const TS = 8, MARGIN = 0.4, MAX_TILES = 64;
-let tick = 0;
+let tick = 0, visibleTilePending = false;
 function bakeTile(tile) {
   const c = tile.canvas || (tile.canvas = document.createElement('canvas'));
   const span = TS + MARGIN * 2;
@@ -714,6 +727,7 @@ function bakeTile(tile) {
 
 // paints the cached land with pure scale and offset: its pixels are already in the view plane
 export function paintTownLand(ctx, zoom = 1) {
+  visibleTilePending = false;
   if (!canvas) return;
   const [ox, oy] = Pc(0, 0, 0), ks = cam.ks, s = ks / UNIT;
   ctx.fillStyle = PAL.grass3; ctx.fillRect(0, 0, cam.W, cam.H);
@@ -739,6 +753,7 @@ export function paintTownLand(ctx, zoom = 1) {
     if (tile.ready) ctx.drawImage(tile.canvas, ox + (tile.u0 - MARGIN) * ks, oy + (tile.v0 - MARGIN) * ks, tile.canvas.width / unit * ks, tile.canvas.height / unit * ks);
     else want.push(tile);
   }
+  visibleTilePending = want.length > 0;
   // bake the nearest missing tiles within a small time budget; the rest wait for the next frame
   want.sort((a, b) => Math.hypot(a.u0 + TS / 2 - cx, a.v0 + TS / 2 - cy) - Math.hypot(b.u0 + TS / 2 - cx, b.v0 + TS / 2 - cy));
   const t0ms = performance.now();
@@ -747,6 +762,6 @@ export function paintTownLand(ctx, zoom = 1) {
     for (const t of [...tiles.values()].sort((a, b) => a.used - b.used)) { if (tiles.size <= MAX_TILES) break; if (t.used !== tick) tiles.delete(t.id); }
   }
 }
-export const townTilesPending = () => [...tiles.values()].some((t) => !t.ready);
+export const townTilesPending = () => visibleTilePending;
 // what the baked land holds right now, in canvas pixels (4 bytes each): the whole-land canvas and the sharp tiles
 export const townMemory = () => { let tilePx = 0; for (const t of tiles.values()) if (t.canvas) tilePx += t.canvas.width * t.canvas.height; return { landPx: canvas ? canvas.width * canvas.height : 0, tiles: tiles.size, tilePx }; };

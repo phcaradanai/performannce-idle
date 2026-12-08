@@ -42,7 +42,7 @@ export const SITES = {
   granary: { x: 25.5, z: 4.6 },
   mill: { x: 34.8, z: 5.3 },
   forge: { x: 25.0, z: -3.3 },
-  mine: { x: 44.0, z: 5.6 },
+  mine: { x: 43.5, z: 5.4 },   // half a unit off the gatehouse's shoulder, so the gate's parapet no longer lies across the rail loop; set further back the hill would sit on the back lane and its stairs (Art Bible, Mine–Gate)
   well: { x: 19.2, z: -1.75 },
   logpile: { x: 18.0, z: 2.0 },
   stonepile: { x: 41.0, z: 3.0 },
@@ -260,6 +260,7 @@ const SITE_CLEAR = [
   [23.0, -1.55, 2.2, 1.0], [4.6, -2.4, 4.8, 0.8], [27.4, 1.9, 3.0, 0.8], [48.9, 1.9, 0.9, 0.6], [48.9, -1.9, 0.9, 0.6],
   [38.4, 5.5, 1.9, 1.1], [22.4, 6.1, 2.6, 1.1], [37.8, -4.9, 2.4, 1.2], [58.8, 6.1, 2.7, 1.1], [68.4, 6.3, 1.9, 1.1],
   [21.0, -4.2, 6.2, 1.7], [21.5, -1.6, 4.0, 1.2], [46.5, 0, 3.4, 2.2],
+  [49.4, 5.9, 2.9, 3.0],   // the lawn between the mine's hill and the first archer tower: the Mine–Gate district's resting place, kept free of scatter
 ];
 function clearSites() {
   for (let i = decor.length - 1; i >= 0; i--) {

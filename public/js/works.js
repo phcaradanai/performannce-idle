@@ -12,7 +12,7 @@ import * as A from './art.js';
 import { PAL, alpha, mixHex, tint, shade, clamp, lerp, TAU } from './util.js';
 import { t as tr } from './i18n.js';
 import { metCount } from './guests.js';
-import { CRAFT } from './artdir.js';
+import { CRAFT, HEARTH } from './artdir.js';
 import { cfLanternRun, cfGardenFront, cfKite, cfLotus, cfArch, cfMoonRing, cfCobbles } from './craft-works.js';
 
 const MIN = 60000;
@@ -122,16 +122,22 @@ export function collectWorks({ add, light, hit }, t, night) {
   if (FX.k) fireworks(add, light, FX.k, FX.t);
 }
 
-// lanterns swagged between posts the whole length of the road
+// Put runs at the courts and streets they serve, with an open sight line at the Mine and Gate.
+const LANTERN_STREETS = [[7, 19], [22, 34], [55, 67], [79, 91]];
 function lanterns(add, light, t, night) {
   const cs = styleOf('lanterns').map(col);
-  for (let x = 7; x < 92; x += 6) {
+  const streets = HEARTH && cam.perspective ? LANTERN_STREETS : [[7, 97]];
+  for (const [start, end] of streets) for (let x = start; x < end; x += 6) {
     const xb = x + 6, xm = x + 3;
     if (!onScreenX(xm, 6)) continue;
     const za = roadZ(x) + 1.4, zb = roadZ(xb) + 1.4;
     add(xm, (za + zb) / 2, (ctx) => {
       const k = cam.ks, a = Pc(x, za, 2.6), b = Pc(xb, zb, 2.6), a0 = Pc(x, za, 0), sag = mx(5, k * 0.8);
-      if (CRAFT) { cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light); return; }
+      if (CRAFT) {
+        const endPost = xb === end ? Pc(xb, zb, 0) : null;
+        cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light, endPost);
+        return;
+      }
       ctx.strokeStyle = PAL.wood2; ctx.lineWidth = mx(1.5, k * 0.12);
       ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a[0], a[1]); ctx.stroke();
       ctx.fillStyle = cs[0]; ell(ctx, a[0], a[1] - 1, mx(1.6, k * 0.16), mx(1.6, k * 0.16));
@@ -209,7 +215,10 @@ export function cobbleRoad(ctx, poly, opts = null) {
   if (!shown('road')) return;
   const Pfn = opts?.P || P;
   const k = opts?.k ?? cam.k, kz = opts?.kz ?? cam.kz, ks = opts?.ks ?? cam.ks, depthF = opts?.depthF ?? cam.depthF;
-  const [base, mortar] = styleOf('road'), side = cam.view === 'side';
+  const [stone, joint] = styleOf('road'), side = cam.view === 'side';
+  // Keep the large fullscreen street below the landmark faces in contrast, including in bright palettes.
+  const base = cam.perspective ? mixHex(stone, mixHex(PAL.stone, PAL.road, 0.6), 0.62) : stone;
+  const mortar = cam.perspective ? mixHex(joint, base, 0.45) : joint;
   poly(); ctx.fillStyle = mortar; ctx.fill();
   if (CRAFT) { ctx.save(); poly(); ctx.clip(); cfCobbles(ctx, Pfn, roadZ, base, mortar, side, k, kz, depthF); ctx.restore(); return; }
   // the stones: rows of rounded setts with mortar between, a lit edge on each

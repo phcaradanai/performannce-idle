@@ -41,12 +41,15 @@ export function pLantern(ctx, x, y, rx, ry, c, k, night) {
 }
 
 // lanterns swagged between posts the whole length of the road
-export function cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light) {
+export function cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light, endPost) {
   const k = cam.ks, w = mx(1.6, k * 0.13);
-  pPost(ctx, a0[0], a0[1], a[1], w, PAL.wood2, k);
-  // a little finial ball in the string's colour
-  ctx.fillStyle = cs[0]; ctx.beginPath(); ctx.arc(a[0], a[1] - w * 0.6, w * 0.75, 0, TAU); ctx.fill();
-  if (k >= 14) { ctx.strokeStyle = ink(); ctx.lineWidth = lw(k); ctx.stroke(); }
+  const post = (foot, top) => {
+    pPost(ctx, foot[0], foot[1], top[1], w, PAL.wood2, k);
+    ctx.fillStyle = cs[0]; ctx.beginPath(); ctx.arc(top[0], top[1] - w * 0.6, w * 0.75, 0, TAU); ctx.fill();
+    if (k >= 14) { ctx.strokeStyle = ink(); ctx.lineWidth = lw(k); ctx.stroke(); }
+  };
+  post(a0, a);
+  if (endPost) post(endPost, b);
   ctx.strokeStyle = alpha(ink(), k < 14 ? 0.4 : 0.7); ctx.lineWidth = k < 14 ? 0.7 : 1;
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag * 2, b[0], b[1]); ctx.stroke();
   const rx = mx(2.4, k * 0.24), ry = mx(3, k * 0.3);
@@ -54,7 +57,7 @@ export function cfLanternRun(ctx, a0, a, b, sag, cs, x, t, night, light) {
     const u = i / 5, lx = lerp(a[0], b[0], u), ly = lerp(a[1], b[1], u) + sag * 4 * u * (1 - u) + ry * 0.9 + Math.sin(t * 1.5 + x + i) * 0.6;
     const c = cs[(i + Math.round(x)) % cs.length];
     pLantern(ctx, lx, ly, rx, ry, c, k, night);
-    if (night > 0.2 && i === 2) light(lx + (b[0] - a[0]) * 0.1, ly, k * 2.0, c, night * 0.52);
+    if (night > 0.2 && i === 2) light(lx, ly, k * 2.0, c, night * 0.52);
   }
 }
 
@@ -162,7 +165,24 @@ export function cfMoonRing(ctx, cx, cy, R, k) {
 
 // the cobbled road: setts of varied size and tone, each sitting in its own mortar shadow (lower right) with a lit
 // upper-left edge, nearer rows larger; kerbstones with a lit top and a shaded face
+// Paving seen at an oblique angle lies on the ground: setts in tone-on-tone with thin joints, a hairline kerb and no outline or drop
+// shadow, so the street is a quiet plane under the buildings and never reads as a masonry wall (Art Bible, "Mine–Gate at playing zoom").
+function cfFlatCobbles(ctx, P, roadZ, base, mortar, k) {
+  const rows = 4, step = 0.6, rx0 = mx(1.5, k * 0.27), ry0 = mx(1.1, k * 0.13);
+  for (let r = 0; r < rows; r++) {
+    const off = -0.95 + (r + 0.5) * (1.9 / rows), shift = r % 2 ? step / 2 : 0;
+    for (let x = 3.2 + shift; x <= 94.8; x += step) {
+      const h = Math.sin(x * 12.9898 + r * 78.233) * 43758.5453, v = h - Math.floor(h);
+      const p = P(x + (v - 0.5) * 0.08, roadZ(x) + off, 0), rx = rx0 * (0.9 + v * 0.18), ry = ry0 * (0.92 + (1 - v) * 0.16);
+      ctx.fillStyle = mixHex(base, v < 0.3 ? mortar : v > 0.72 ? tint(base, 0.1) : base, 0.3 + v * 0.1);
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], rx, ry, 0, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.lineWidth = mx(1.1, k * 0.06); ctx.strokeStyle = alpha(shade(mortar, 0.12), 0.55);
+  for (const e of [-0.95, 0.95]) { ctx.beginPath(); for (let x = 3; x <= 95; x += 1.5) { const p = P(x, roadZ(x) + e, 0); x === 3 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
+}
 export function cfCobbles(ctx, P, roadZ, base, mortar, side, k, kz, depthF) {
+  if (cam.perspective) { cfFlatCobbles(ctx, P, roadZ, base, mortar, k); return; }
   const rows = side ? 3 : 4, step = side ? 0.62 : 0.6;
   const band = side ? 1.9 * k * depthF : 1.9 * kz;
   for (let r = 0; r < rows; r++) {

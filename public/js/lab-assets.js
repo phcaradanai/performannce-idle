@@ -9,6 +9,7 @@ import { cam, P, setCameraPose } from './cam.js';
 import { PAL, THEMES } from './util.js';
 import { t as tr } from './i18n.js';
 import * as A from './art.js';
+import { drawMillSails, drawBelfryMotion } from './perspective-works.js';
 import * as Pa from './pasture.js';
 import * as Gu from './guests.js';
 import * as Lv from './living.js';
@@ -42,9 +43,12 @@ const nm = (keys, fb) => { for (const k of [].concat(keys)) { const s = tr(k); i
 const lv = (n, word = 'Lv') => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: word + ' ' + (i + 1) }));
 const withKs = (ks, fn) => { const k0 = cam.ks; cam.ks = ks; try { return fn(); } finally { cam.ks = k0; } };
 // a cached sprite drawn at the preview's own scale (the cache is keyed by scale, so close-ups are painted, not blown up)
-const spr = (mk) => (g, ks, t, o) => withKs(ks, () => {
+const spr = (mk, paintParts) => (g, ks, t, o) => withKs(ks, () => {
   const s = mk(o.variant, o);
-  if (s) A.blit(g, s, 0, 0, 1);
+  if (s) {
+    A.blit(g, s, 0, 0, 1);
+    paintParts?.(g, ks, s.meta, o);
+  }
 });
 const S = () => W.S;
 const repaint = () => { A.clearSprites(); invalidateStatic(); };
@@ -98,8 +102,9 @@ function build() {
     ['mine', () => A.mineSprite(), 'lbl.mine', ['mine', 'quarry', 'cave'], 'mineSprite'],
     ['elderOak', () => A.elderOakSprite(), 'lbl.elder', ['elder oak', 'big tree', 'great oak', 'tree house', 'swing'], 'elderOakSprite']]) {
     const site = { windmill: 'mill', elderOak: 'elder' }[id] || id;
-    add('Buildings', id, { name: nm(lbl, id), aliases: id === 'mine' ? [...al, 'mine yard', 'ore rail', 'cart loop', 'tipple'] : al, w: 6, paint: spr(mk),
-      uses: ['art.' + use, ...(id === 'mine' ? ['vitals.drawMineYard'] : [])],
+    const paintParts = id === 'windmill' ? (g, ks, m, o) => drawMillSails(g, m.hub[0] * ks, m.hub[1] * ks, ks, 0.58, o.top, m.hearthRotor) : null;
+    add('Buildings', id, { name: nm(lbl, id), aliases: id === 'mine' ? [...al, 'mine yard', 'ore rail', 'cart loop', 'tipple'] : al, w: 6, paint: spr(mk, paintParts),
+      uses: ['art.' + use, ...(id === 'mine' ? ['vitals.drawMineYard'] : id === 'windmill' ? ['perspective-works.drawMillSails'] : [])],
       probe: [{ windmill: 'hit:farm:mill', granary: 'hit:farm:granary', forge: 'hit:info:forge', mine: 'hit:quarry:mine', elderOak: 'hit:info:elder' }[id]],
       hit: (h) => (h.ref === site || (id === 'mine' && h.ref === 'mine')), anchor: () => { const p = W.siteAt(site); return p ? [p.x, p.z, 2] : null; } });
   }
@@ -110,11 +115,13 @@ function build() {
   for (const p of W.PROJECTS) {
     if (p.k === 'keep') continue;
     const spire = p.k === 'spire';
+    const paintParts = p.k === 'bell' ? (g, ks, m) => drawBelfryMotion(g, 0, 0, ks, m, S().day, 0) : null;
     add('Buildings', p.k, { name: nm('proj.' + p.k, p.k), aliases: [p.k, 'project', 'wonder', ...({ bell: ['clock tower', 'bell tower', 'clock'], skyharbor: ['sky harbour', 'airship dock', 'harbor'],
       observatory: ['telescope', 'stargazing'], amphitheater: ['theatre', 'stage'], gardens: ['garden', 'hedge'], wards: ['ward stones', 'runes'], market: ['stalls', 'bazaar'],
       conservatory: ['glasshouse', 'greenhouse'], library: ['books'], fountain: ['plaza'], spire: ['tower of floors', 'sky spire'] }[p.k] || [])],
       w: spire ? 4 : 6, variants: spire ? lv(W.SPIRE_FLOORS, 'Floors') : lv(3), def: spire ? String(W.SPIRE_FLOORS) : '3',
-      paint: spr((v) => (spire ? A.spireSprite(+v) : A.projectSprite(p.k, +v))), uses: [spire ? 'art.spireSprite' : 'art.projectSprite'], probe: ['hit:project:' + p.k, 'item:project:' + p.k],
+      paint: spr((v) => (spire ? A.spireSprite(+v) : A.projectSprite(p.k, +v)), paintParts),
+      uses: [spire ? 'art.spireSprite' : 'art.projectSprite', ...(p.k === 'bell' ? ['perspective-works.drawBelfryMotion'] : [])], probe: ['hit:project:' + p.k, 'item:project:' + p.k],
       hit: (h) => h.kind === 'project' && (h.ref === p.k || h.ref?.k === p.k), anchor: () => { const q = W.projSpot(p); return [q.x, q.z, 2]; },
       need: (v) => ({ setup: () => { S().proj[p.k] = +v; } }) });
   }
@@ -170,7 +177,7 @@ function build() {
   // ---------------- Vegetation
   for (const k of A.TREE_TYPES) {
     add('Vegetation', 'tree:' + k, { name: label(k) + ' tree', aliases: [k, 'tree'], w: 3, variants: [{ id: '1', name: 'Grown' }, { id: '0.6', name: 'Young' }], def: '1',
-      paint: (g, ks, t, o) => { withKs(ks, () => { A.blit(g, A.trunkSprite(k, +o.variant, 3), 0, 0, 1); A.blit(g, A.canopySprite(k, +o.variant, 3), 0, 0, 1); }); },
+      paint: (g, ks, t, o) => { withKs(ks, () => A.blitTree(g, A.trunkSprite(k, +o.variant, 3), A.canopySprite(k, +o.variant, 3), 0, 0)); },
       uses: ['art.trunkSprite', 'art.canopySprite'], probe: ['sprite:trunk', 'sprite:canopy', 'item:tree', 'item:grove'] });
   }
   add('Vegetation', 'bush', { name: 'Bush', aliases: ['shrub', 'hedge', 'bush'], variants: ['moss', 'sage', 'grass2'].map((c) => ({ id: c, name: label(c) })), def: 'moss',

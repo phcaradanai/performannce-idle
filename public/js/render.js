@@ -2,6 +2,7 @@
 // for day/night, additive lights, weather, then readable overlays on top.
 import { buildPerspectiveLand, paintPerspectiveLand, collectPerspectiveLand, invalidatePerspectiveLand } from './perspective-land.js';
 import { AX, AZ, BX, BZ, groundToView } from './perspective.js';
+import { drawMillSails, drawBelfryMotion } from './perspective-works.js';
 import { TOWN_LEGACY, TOWN_BLUEPRINT } from './town-mode.js';
 import { buildTownLand, paintTownLand, bakePoint, invalidateTownLand } from './town-land.js';
 import { collectTown, townDoors, drawBlueprint } from './town-dress.js';
@@ -14,7 +15,9 @@ import * as A from './art.js';
 import { t as tr, nameOf } from './i18n.js';
 import * as Life from './moments.js';
 import * as Gs from './guests.js';
-import { collectVitals, drawMineYard } from './vitals.js';
+import { collectVitals, drawMineYard, houseTag } from './vitals.js';
+import { syncPinnedHomes, homeOf } from './pin-homes.js';
+import { placeFor } from './places.js';
 import { collectWorks, cobbleRoad, castleDress } from './works.js';
 import { drawShafts, drawMotes, atm } from './atmos.js';
 import { drawFire, drawCoals, fireCols } from './fire.js';
@@ -26,7 +29,7 @@ import * as Rf from './rifts.js';
 import { collectAdventure, drawAdventure } from './adventure.js';
 import { skyArtWanted, auroraIntensity, drawSkyEventNight, drawSkyEventHorizon, drawSkyEventTopSea, drawSkyEventAir, drawSkyEventWeather } from './sky-events.js';
 import { lensWanted, recent, culprit } from './insight.js';
-import { collectCommissions, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass, hasGroundCameo } from './wonders.js';
+import { collectCommissions, collectGroundCameo, drawCameo, drawWonders, drawWonderLabels, wonderOnGlass, hasGroundCameo } from './wonders.js';
 import { fmtBytes } from './telemetry.js';
 import { PAL, theme, clamp, lerp, mix, mixHex, alpha, shade, tint, mulberry, TAU, noise1, smooth, invLerp, hexToRgb } from './util.js';
 import { isWatercolor, drawPaperOverlay, wcSkyWashes, wcGroundWashes, keyGrade, paintScene, beginOverlayPaint, endOverlayPaint } from './watercolor.js';
@@ -42,7 +45,7 @@ import { collectLayoutProps, drawArrangeOverlay, layoutVersion, isDraggingLayout
 import { drawSpectacles, hasGroundSpectacle } from './spectacles.js';
 import { beginOcclusion, endOcclusion, hasOcclusionWork, paintOcclusionItem, worldBox, boundsOf } from './focus-occlusion.js';
 import { focusedPaintId, fitFocusBounds, isFocused, applyFocusTransform, collectWorldCritters, drawLocalEcosystem, drawFocusOverlay, sceneToScreen, screenSpace, zoomK } from './focus.js';
-import { SB, IW, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
+import { SB, IW, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN, HEARTH } from './artdir.js';
 import { drawOreCart } from './perspective-mine.js';
 import { craftFramingWorld, framingLights, framingGlow, craftFence } from './craft-props.js';
 import { iwHills, iwGroundSide, iwGroundTopMarks, iwFramingWorld } from './iw-land.js';
@@ -616,7 +619,7 @@ function drawDecorStatic(ctx, o) {
     ctx.translate(p[0], p[1]); ctx.scale(sc, sc * (cam.view === 'top' ? 0.56 : 0.31));
     A.drawGlowPlain(ctx, cam.ks * o.size * 0.45, 0, cam.ks * o.size * 1.55, PAL.ink, 0.26);
     ctx.restore();
-    A.blit(ctx, tr, p[0], p[1], sc); A.blit(ctx, cn, p[0], p[1] - tr.meta.h * cam.ks * sc + 2, sc);
+    A.blitTree(ctx, tr, cn, p[0], p[1], sc);
   } else if (o.kind === 'bush') A.blit(ctx, A.bushSprite(o.seed, o.col), p[0], p[1], sc);
   else if (o.kind === 'rock') A.blit(ctx, A.rockSprite(o.seed, o.s), p[0], p[1], sc);
   else if (o.kind === 'flowers') A.blit(ctx, A.flowerSprite(o.seed), p[0], p[1], sc);
@@ -1266,7 +1269,7 @@ function treeItem(o, t) {
         const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
         ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((o.fallDir || 1) * smooth(o.fall) * 1.45); ctx.scale(sc, sc);
         ctx.globalAlpha = 1 - smooth(Math.max(0, o.fall - 0.6) / 0.4);
-        A.blit(ctx, tk, 0, 0); A.blit(ctx, cn, 0, -tk.meta.h * cam.ks + 2);
+        A.blitTree(ctx, tk, cn, 0, 0);
         ctx.restore(); ctx.globalAlpha = 1;
         return;
       }
@@ -1278,7 +1281,7 @@ function treeItem(o, t) {
           const g = o.growth;
           const tk = A.trunkSprite(tt, o.size, o.seed), cn = A.canopySprite(tt, o.size, o.seed);
           const growth = (0.25 + g * 0.75) * sc;
-          A.blit(ctx, tk, p[0] + cam.ks * 0.6, p[1], growth); A.blit(ctx, cn, p[0] + cam.ks * 0.6, p[1] - tk.meta.h * cam.ks * growth + 2, growth);
+          A.blitTree(ctx, tk, cn, p[0] + cam.ks * 0.6, p[1], growth);
         }
         return;
       }
@@ -1287,13 +1290,8 @@ function treeItem(o, t) {
     const tk = A.trunkSprite(tt, o.size, o.seed);
     const cn = A.canopySprite(tt, o.size, o.seed);
     castShadow(ctx, p[0], p[1], 1.7 * o.size, 3.2 * o.size, sc, 1 - daylight());
-    A.blit(ctx, tk, p[0], p[1], sc);
     const sway = Math.sin(atm.t * (0.55 + (o.seed % 7) * 0.04) + o.seed) * (0.5 + S.weather.wind * 1.5) * cam.ks * 0.055;
-    ctx.save();
-    ctx.translate(p[0], p[1] - tk.meta.h * cam.ks * sc + 2);
-    ctx.transform(1, 0, sway * 0.02, 1, 0, 0);
-    A.blit(ctx, cn, sway, 0, sc);
-    ctx.restore();
+    A.blitTree(ctx, tk, cn, p[0], p[1], sc, sway);
     if (o.grove) spriteHit(cn, p[0], p[1], 'lumber', 'lumber', tr('lbl.grove'), sc);
   }, 0, solid(o, gp.x, gp.z, ...treeLimits(o)));
 }
@@ -1473,7 +1471,7 @@ function projectItems(t, night) {
       const s = A.projectSprite(pj.k, lvl), m = s.meta;
       const topScale = cam.view === 'top' && pj.k === 'gardens' ? 0.55 : 1;
       const pSc = sceneryScale(x, z);
-      const scale = topScale * pSc, k = cam.ks * scale;
+      const scale = topScale * pSc * (HEARTH && pj.k === 'wards' ? 0.75 : 1), k = cam.ks * scale;   // Hearth: the ward stones stand a quarter smaller, so the lawn behind the gate can be a place to rest
       if (pj.k !== 'gardens' && pj.k !== 'fountain') castShadow(ctx, p[0], p[1], s.w / cam.ks * 0.55, s.h / cam.ks * 0.65, scale, night);
       A.blit(ctx, s, p[0], p[1], scale);
       spriteHit(s, p[0], p[1], 'project', pj.k, label, scale);
@@ -1495,10 +1493,7 @@ function projectItems(t, night) {
       } else if (pj.k === 'bell') {
         // the bell swings for a while when a wave is sighted
         const sw = live.bellT > 0 ? Math.sin(t * 9) * 0.5 * Math.min(1, live.bellT) : 0;
-        const [bx, by] = m.bell;
-        ctx.save(); ctx.translate(p[0] + bx * k, p[1] + (by - 0.25) * k); ctx.rotate(sw);
-        ctx.fillStyle = PAL.goldDark; ctx.beginPath(); ctx.moveTo(-k * 0.28, k * 0.55); ctx.quadraticCurveTo(-k * 0.24, 0, 0, 0); ctx.quadraticCurveTo(k * 0.24, 0, k * 0.28, k * 0.55); ctx.closePath(); ctx.fill();
-        ctx.restore();
+        drawBelfryMotion(ctx, p[0], p[1], k, m, S.day, sw);
         light(p[0] + m.clock[0] * k, p[1] + m.clock[1] * k, k * 1.2, PAL.emberHot, night * 0.6);
       } else if (pj.k === 'spire' && m.crown) {
         light(p[0] + m.crown[0] * k, p[1] + m.crown[1] * k, k * (3 + Math.sin(t * 1.5)), PAL.core, 0.5 + night * 0.5);
@@ -1537,6 +1532,7 @@ function collect(t) {
   Rf.collectProvince({ add, light, hit }, P, t, night);
   collectAdventure({ add, hit }, t);
   collectCommissions({ add }, t, night);
+  collectGroundCameo(add);
   collectCelebrations({ add, light, hit, isHover, hoverRing }, t, night);
   collectPasture({ add, light, hit, spriteHit, isHover, hoverRing }, t, night);
   collectLayoutProps({ add, light, hit }, t, night);
@@ -1642,38 +1638,37 @@ function collect(t) {
     castleDress(ctx, p[0], p[1], k, m, t, night, light);
     if (live.dimFlash > 0) lightSignal(cx, cy, k * 9 * live.dimFlash, PAL.coreHot, 0.55 * live.dimFlash);
   }, -0.5, solid('keep', CORE_X, cz, 7, 13, 'local', 'keep', cam.perspective ? 2.4 : 1));
-  // houses
+  // houses: one per pinned app (pin-homes.js). A plot with no home draws nothing, not even a sign; an improved home nobody lives in
+  // stays as an empty house. A home shows its app: a nameplate, a lit window while the app runs (dark when it does not), a chimney
+  // that smokes as the app works.
+  syncPinnedHomes();
   for (const h of S.houses) {
+    if (h.lvl <= 0) continue;
     const hs = houseSpot(h);
     if (!onScreenX(hs.x)) continue;
     add(hs.x, hs.z, (ctx) => {
       const p = Pc(hs.x, hs.z, 0);
       const sc = sceneryScale(hs.x, hs.z), k = cam.ks * sc;
-      if (h.lvl <= 0) {
-        const s = A.plotSprite();
-        A.blit(ctx, s, p[0], p[1], sc);
-        const sg = A.propSprite('sign');
-        A.blit(ctx, sg, p[0] - k * 0.6, p[1] + 1, 0.7 * sc);
-        const aff = canAfford(COSTS.house[0]);
-        if (aff || isHover(h)) hoverRing(ctx, p[0], p[1], k * 1.3, aff ? PAL.gold : PAL.cream, t);
-        hit(p[0] - k * 1.4, p[1] - k * 1.4, p[0] + k * 1.4, p[1] + k * 0.4, 'house', h, tr('lbl.plot'));
-        return;
-      }
+      const home = homeOf(h);
       const s = A.houseSprite(h);
       const pop = h.flash > 0 ? 1 + Math.sin(h.flash * Math.PI) * 0.08 : 1;
       castShadow(ctx, p[0], p[1], h.style === 'thatch' ? 3.8 : 3.0, h.style === 'tall' ? 4.4 : 3.2, sc * pop, night);
       A.blit(ctx, s, p[0], p[1], sc * pop);
       if (s.meta.wash != null) iwLaundry(ctx, p[0], p[1], k * pop, s.meta.wash, h.seed || 0, atm.t, atm.wind);   // Inkwell: washing that flaps
-      spriteHit(s, p[0], p[1], 'house', h, tr('lbl.cottage'), sc * pop);
+      spriteHit(s, p[0], p[1], 'house', h, home ? home.pin.app : tr('tm.house.vacant'), sc * pop);
       if (isHover(h)) hoverRing(ctx, p[0], p[1], k * 2, PAL.cream, t);
-      const winOn = night > 0.25 || S.weather.rain > 0.5;
-      if (winOn) for (const [lx, ly] of s.meta.lights) {
+      // light in the windows: on while the app runs, dark when nobody is home, the usual dusk light when it cannot be told
+      const rainy = S.weather.rain > 0.5 ? 0.42 : 0;
+      const glow = home ? (home.state === 'on' ? Math.max(night, 0.55 + home.level * 0.12) : home.state === 'off' ? 0 : Math.max(night, rainy)) : Math.max(night, rainy);
+      const paintedWindows = A.paintHouseWindows(ctx, s, p[0], p[1], sc * pop, glow, h.seed || 0, light);
+      if (glow > 0.25 && !paintedWindows) for (const [lx, ly] of s.meta.lights) {
         const x = p[0] + lx * k, y = p[1] + ly * k;
-        ctx.fillStyle = alpha(PAL.emberHot, 0.85 * Math.max(night, 0.4));
+        ctx.fillStyle = alpha(PAL.emberHot, 0.85 * Math.max(glow, 0.4));
         ctx.beginPath(); ctx.ellipse(x, y, k * 0.17, k * 0.2, 0, 0, TAU); ctx.fill();
-        light(x, y, k * 1.1, PAL.emberHot, Math.max(night, 0.25) * 0.58, 0.85);
+        light(x, y, k * 1.1, PAL.emberHot, Math.max(glow, 0.25) * 0.58, 0.85);
       }
-    }, 0, h.lvl > 0 ? solid(h, hs.x, hs.z, 4, 6.8) : null);
+      if (home) { const b = houseTag(ctx, p[0], p[1], cam.ks * sc, home); if (b) hit(b[0], b[1], b[2], b[3], 'house', h, home.pin.app); }
+    }, 0, solid(h, hs.x, hs.z, 4, 6.8));
   }
   // granary (RAM sacks)
   {
@@ -1701,20 +1696,7 @@ function collect(t) {
       if (isHover('mill')) hoverRing(ctx, p[0], p[1], k * 1.6, PAL.cream, t);
       const hx = p[0] + s.meta.hub[0] * k, hy = p[1] + s.meta.hub[1] * k;
       hit(hx - k * 1.18, hy - k * 0.7, hx + k * 1.18, p[1], 'farm', 'mill', tr('lbl.mill'));
-      ctx.save(); ctx.translate(hx, hy);
-      if (top) ctx.scale(1, 0.75);
-      ctx.rotate(live.millAngle);
-      for (let i = 0; i < 4; i++) {
-        ctx.rotate(Math.PI / 2);
-        ctx.fillStyle = PAL.wood2; ctx.fillRect(-k * 0.05, 0, k * 0.1, k * 2.3);
-        ctx.fillStyle = alpha(PAL.cream, 0.92); ctx.fillRect(k * 0.07, k * 0.4, k * 0.42, k * 1.8);
-        ctx.strokeStyle = alpha(PAL.wood2, 0.55); ctx.lineWidth = 1; ctx.strokeRect(k * 0.07, k * 0.4, k * 0.42, k * 1.8);
-        ctx.beginPath();
-        for (let r = 1; r <= 3; r++) { const ry = k * (0.4 + r * 0.45); ctx.moveTo(k * 0.07, ry); ctx.lineTo(k * 0.49, ry); }
-        ctx.stroke();
-      }
-      ctx.fillStyle = PAL.woodDark; ctx.beginPath(); ctx.arc(0, 0, k * 0.16, 0, TAU); ctx.fill();
-      ctx.restore();
+      drawMillSails(ctx, hx, hy, k, live.millAngle, top, s.meta.hearthRotor);
       for (const [lx, ly] of s.meta.lights) light(p[0] + lx * k, p[1] + ly * k, k * 1.05, PAL.emberHot, night * 0.5, 0.85);
     }, 0, solid('mill', m.x, m.z, 3.1, 7.7));
   }
@@ -1775,8 +1757,7 @@ function collect(t) {
       const dir = c.dir >= 0 ? 1 : -1;
       if (LANTERN && cam.perspective) {
         // Lantern Ink: the cart turns with the track under it, and its wheels stand on the two rails
-        const yq = mineYard().atS(c.s || 0), hl = Math.hypot(yq[2], yq[3]) || 1;
-        const o = drawOreCart(ctx, p, k, c, yq[2] / hl, yq[3] / hl, night);
+        const o = drawOreCart(ctx, p, k, c, mineYard());
         light(o.lantern[0], o.lantern[1], k * (0.9 + night * 0.9), PAL.emberHot, 0.28 + night * 0.52);
         if (isHover(c)) hoverRing(ctx, p[0], p[1], k * 1.1, PAL.cream, t);
         hit(p[0] - k * 0.85, p[1] - k * 1.18, p[0] + k * 0.85, p[1] + k * 0.22, 'cart', c, tr('lbl.cart'));
@@ -2782,7 +2763,8 @@ export function hitTest(x, y, includeCritters = true) {
     const h = hits[i];
     if (!includeCritters && h.kind === 'critter') continue;
     if (outside && h.kind !== 'adventure') continue;
-    const prio = h.ref === 'mill' ? HIT_PRIO.house
+    const prio = placeFor(h.kind, h.ref) ? 4   // a place of the machine (building or readout plaque) is never shadowed by a villager standing in front of it
+      : h.ref === 'mill' ? HIT_PRIO.house
       : h.kind === 'spot' && h.ref === 'pond' ? 2
       : HIT_PRIO[h.kind] || 1;
     const minBox = prio >= 3 ? 24 : 18;

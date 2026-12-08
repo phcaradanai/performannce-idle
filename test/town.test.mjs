@@ -116,9 +116,33 @@ test('bridges carry a lane or the road over a stream', () => {
   }
 });
 
+test('the main bridge follows the painted road through its deck for every road style', () => {
+  const styles = [
+    () => 0,
+    (x) => 0.55 * Math.sin(x * 0.085),
+    (x) => 0.85 * Math.sin(x * 0.065) + 0.25 * Math.cos(x * 0.14),
+  ];
+  for (const route of styles) {
+    const b = T.bridgeSpans(route).find(span => span.road);
+    assert.ok(Math.abs(b.z - route(b.x)) < 1e-6);
+    for (const dx of [-1.2, 1.2]) {
+      const sideways = (route(b.x + dx) - b.z) * Math.cos(b.ang) - dx * Math.sin(b.ang);
+      assert.ok(Math.abs(sideways) < 0.04, 'road centre drifts at bridge approach');
+    }
+  }
+});
+
 test('terraces and homes agree about height; the stairs stand on a terrace front', () => {
   for (const st of T.STAIRS) assert.ok(T.TERRACES.some((t) => T.inPoly(st.x, st.z + 1.2, t.pts)), `stairs at (${st.x}, ${st.z}) lead nowhere`);
   for (const h of T.HOMES) assert.equal(T.heightAt(h.x, h.z) > 0, Boolean(h.t), `${h.id} height and terrace disagree`);
+});
+
+test('the west ring reaches the raised castle walk through stairs on its route', () => {
+  const ring = lines.find(l => l.r.id === 'west-ring').pts;
+  const entry = T.STAIRS.find(stair =>
+    T.terraceAt(stair.x, stair.z + 1.2)?.id === 'castle-gardens' &&
+    T.distToLine(stair.x, stair.z, ring) <= 0.4);
+  assert.ok(entry, 'the west ring meets the terrace wall without an entrance');
 });
 
 test('the concert court stays open: nothing is stood in the stage footprint', () => {
@@ -134,11 +158,20 @@ test('the concert court stays open: nothing is stood in the stage footprint', ()
 });
 
 test('the harbour: piers start on the shore and run into water; boats float', () => {
-  for (const p of T.PIERS) {
-    const sea = (x, z) => z < T.SHORE.z + 3.5 || T.inLake(x, z, 0.4);
-    assert.ok(sea(...p.b), `${p.id} ends on land`);
+  for (const pier of T.PIERS) {
+    const landing = T.pierPoint(pier, 0);
+    assert.ok(!T.overWater(landing.x, landing.z) && landing.y === 0, `${pier.id} does not start flush with the bank`);
+    assert.ok(lines.some(({ pts }) => T.distToLine(landing.x, landing.z, pts) < 0.05), `${pier.id} has no path to the landing`);
+    for (const side of [-1, 1]) {
+      const pile = T.pierPoint(pier, 1, side * pier.w / 2);
+      assert.ok(T.overWater(pile.x, pile.z) && pile.y === pier.h, `${pier.id} does not have a level end over water`);
+    }
   }
-  for (const b of T.BOATS) assert.ok(b.z < T.SHORE.z + 1 || T.inLake(b.x, b.z, 0), `${b.id} is aground`);
+  for (const b of T.BOATS) for (const t of [-1, 0, 1]) {
+    assert.ok(T.overWater(b.x + (b.dx || 0) * t, b.z + (b.dz || 0) * t), `${b.id} is aground`);
+  }
+  // On the southwestern bend the painted lake reaches beyond its nominal ellipse.
+  assert.ok(T.inLake(47.0068, -24.4829), 'the painted inlet must reserve the submerged tree site');
 });
 
 test('the plan\'s trees are deterministic, clear of lanes, water and plazas', () => {

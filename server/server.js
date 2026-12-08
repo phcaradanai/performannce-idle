@@ -72,7 +72,7 @@ function log(...a) {
 }
 
 // ------------------------------------------------------------------ prefs
-const DEFAULT_PREFS = { edge: 'bottom', size: 230, mode: 'reserve', taskbar: false, hideFullscreen: true, fps: 24, performanceMode: 'adaptive', quietHud: true, startup: false };
+const DEFAULT_PREFS = { edge: 'bottom', size: 230, mode: 'reserve', taskbar: false, hideFullscreen: true, fps: 24, performanceMode: 'adaptive', quietHud: true, startup: false, pins: [] };
 let prefs = { ...DEFAULT_PREFS };
 try { prefs = { ...DEFAULT_PREFS, ...JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) }; } catch (_) {}
 function savePrefs() { atomicWrite(PREFS_FILE, JSON.stringify(prefs, null, 2), false); }
@@ -84,6 +84,23 @@ function sanitize(p) {
   for (const k of ['taskbar', 'hideFullscreen', 'quietHud', 'startup']) if (typeof p[k] === 'boolean') o[k] = p[k];
   if ([15, 24, 30].includes(+p.fps)) o.fps = +p.fps;
   if (['consistent', 'adaptive', 'power'].includes(p.performanceMode)) o.performanceMode = p.performanceMode;
+  // Pinned apps (the Task Manager's houses). The one place an app name is ever stored, and only because the player pinned it:
+  // a lower-case image name (the roster's group key) and its display label, six at most (one per house), plain characters only.
+  // `slot` is the house the app lives in (0-5), so unpinning one app never makes the others hop to different houses.
+  if (Array.isArray(p.pins)) {
+    const seen = new Set(), taken = new Set(), list = [];
+    for (const v of p.pins.slice(0, 24)) {
+      const key = String((v && v.key) || '').toLowerCase().trim();
+      const app = String((v && v.app) || '').replace(/[\u0000-\u001f<>"'`\\]/g, '').trim().slice(0, 40);
+      if (!/^\*?[a-z0-9][a-z0-9 ._+()-]{0,63}$/.test(key) || seen.has(key) || list.length >= 6) continue;
+      seen.add(key);
+      let slot = Number.isInteger(v.slot) && v.slot >= 0 && v.slot < 6 && !taken.has(v.slot) ? v.slot : -1;
+      if (slot >= 0) taken.add(slot);
+      list.push({ key, app: app || key, slot, metric: v.metric === 'ram' ? 'ram' : 'cpu' });   // what the house's chimney and lamps follow
+    }
+    for (const e of list) if (e.slot < 0) { let s = 0; while (taken.has(s)) s++; e.slot = s; taken.add(s); }
+    o.pins = list;
+  }
   return o;
 }
 

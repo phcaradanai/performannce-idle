@@ -70,7 +70,7 @@ export const TERRACES = [
 ];
 export const STAIRS = [
   { x: 17.2, z: 12.5, dir: 1, w: 1.6 }, { x: 29.5, z: 12.5, dir: 1, w: 1.6 }, { x: 41.4, z: 12.5, dir: 1, w: 1.6 },
-  { x: -0.5, z: 8.4, dir: 1, w: 1.8 }, { x: 27, z: 22, dir: 1, w: 1.5 }, { x: 56.5, z: 13.2, dir: 1, w: 1.6 }, { x: 88.2, z: 12.5, dir: 1, w: 1.6 },
+  { x: -6.6, z: 8.2, dir: 1, w: 1.8 }, { x: 27, z: 22, dir: 1, w: 1.5 }, { x: 56.5, z: 13.2, dir: 1, w: 1.6 }, { x: 88.2, z: 12.5, dir: 1, w: 1.6 },
 ];
 
 // ---------------------------------------------------------------------------------------------- water
@@ -81,16 +81,56 @@ export const LAKES = [
   { id: 'ridge-tarn', x: 84, z: 27, rx: 9, rz: 4, seed: 406 },
   { id: 'wild-pond', x: 121, z: 9.5, rx: 4.8, rz: 2.7, seed: 511 },
 ];
+// The painter and placement checks share the same shoreline.
+export function blobOutline(cx, cz, rx, rz, seed, rot = 0, n = 22, wob = 0.1) {
+  const r = mulberry(seed), ph = r() * Math.PI * 2, pts = [], c = Math.cos(rot), s = Math.sin(rot);
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2;
+    const k = 1 + wob * Math.sin(a * 2 + ph) + wob * 0.6 * Math.cos(a * 3 + ph * 1.7) + (r() - 0.5) * wob * 0.5;
+    const lx = Math.cos(a) * rx * k, lz = Math.sin(a) * rz * k;
+    pts.push([cx + lx * c - lz * s, cz + lx * s + lz * c]);
+  }
+  return pts;
+}
+const lakeCurves = new Map(LAKES.map(lake => [lake, blobOutline(lake.x, lake.z, lake.rx, lake.rz, lake.seed, 0.12, 30, 0.12)]));
+export const lakeOutline = lake => lakeCurves.get(lake);
+
+// A pier starts at ground level, then its boards settle at deck height. The life painter uses this anchor too.
+const farmLanding = [24, -29.2], fisherLanding = [50.7, -15.6];
+export const PIERS = [
+  { id: 'farm-pier', a: farmLanding, b: [24.7, -39.6], w: 1.5, h: 0.52, lamp: true },
+  { id: 'fisher-jetty', a: fisherLanding, b: [55.6, -20.45], w: 1.24, h: 0.52, lamp: false },
+];
+export function pierPoint(pier, along, across = 0) {
+  const [ax, az] = pier.a, dx = pier.b[0] - ax, dz = pier.b[1] - az;
+  const len = Math.hypot(dx, dz);
+  return {
+    x: ax + along * dx - dz / len * across,
+    z: az + along * dz + dx / len * across,
+    y: pier.h * Math.min(1, along * len / 1.15),
+  };
+}
 // brooks: from a spring down to a lake or the shore; the road and lanes cross them on bridges
 export const STREAMS = [
     { id: 'ruin-brook', w: 1.1, pts: [[74, 40], [75, 30], [76.5, 20], [77.4, 11], [77.2, 3], [78, -4.5], [79.4, -11], [86, -15.5], [93.2, -15.6]] },
 ];
 export const BRIDGES = [
   { id: 'ruin-bridge', x: 77.3, z: 0, ang: 0.06, len: 3.6, wid: 2.6, road: true },
-  { id: 'back-lane-bridge', x: 76.6, z: 12.1, ang: -0.1, len: 3.0, wid: 1.7 },
-  { id: 'farm-lane-bridge', x: 78.6, z: -9.2, ang: -0.05, len: 3.0, wid: 1.7 },
+  { id: 'back-lane-bridge', x: 77.37, z: 11.61, ang: -0.17, len: 3.0, wid: 1.7 },
+  { id: 'farm-lane-bridge', x: 78.64, z: -9.40, ang: 0, len: 3.0, wid: 1.7 },
   { id: 'watch-bridge', x: 77.1, z: 14.1, ang: -0.03, len: 2.8, wid: 1.6 },          // on the ridge terrace, just above the waterfall
 ];
+
+const roadBridge = BRIDGES.find(b => b.road);
+let bridgeCache;
+export function bridgeSpans(roadZ) {
+  const { x } = roadBridge;
+  const z = roadZ(x), ang = Math.atan(roadZ(x + 0.5) - roadZ(x - 0.5));
+  if (bridgeCache?.z !== z || bridgeCache?.ang !== ang) {
+    bridgeCache = { z, ang, spans: BRIDGES.map(b => b.road ? { ...b, z, ang } : b) };
+  }
+  return bridgeCache.spans;
+}
 
 // ---------------------------------------------------------------------------------------------- routes
 // Every lane ends on another lane, a yard or the road. cls sets width and surface; `cobble` streets are paved.
@@ -120,10 +160,12 @@ export const ROUTES = [
   { id: 'farm-back-lane', cls: 'lane', w: 1.0, surface: 'dirt', pts: [[-3.2, -6.9], [-1, -12.8], [6.4, -17.6], [14.6, -20.4], [24, -21.6], [34, -20], [42.6, -18.6], [45.8, -14.8], [44.6, -7.4]] },
   { id: 'farm-cross-1', cls: 'path', w: 0.7, surface: 'dirt', pts: [[13, -7.7], [12.2, -14], [13.4, -20.2]] },
   { id: 'farm-cross-3', cls: 'path', w: 0.7, surface: 'dirt', pts: [[37, -7.7], [36.6, -14], [34, -20]] },
+  { id: 'harbour-path', cls: 'path', w: 0.84, surface: 'dirt', pts: [[24, -21.6], [24.9, -24], [24.6, -26.7], farmLanding] },
   // the tower country, the shore and the Rift approach
-  { id: 'jetty-lane', cls: 'lane', w: 0.9, surface: 'dirt', pts: [[52, -7.9], [51.4, -11.6], [49.8, -15.8]] },
+  { id: 'jetty-lane', cls: 'lane', w: 0.9, surface: 'dirt', pts: [[52, -7.9], [51.4, -11.6], [49.8, -15.8], fisherLanding] },
   { id: 'practice-lane', cls: 'lane', w: 0.9, surface: 'dirt', pts: [[61, -8.7], [63.6, -11.2], [67.4, -12.4]] },
   { id: 'rift-lane', cls: 'lane', w: 1.0, surface: 'dirt', pts: [[87, -8.8], [90.4, -10.2], [94.6, -9.4], [97.5, -5.6], R(97.2, -1.4)] },
+  { id: 'mine-spur', cls: 'path', w: 0.85, surface: 'dirt', pts: [[45.3, 2.45], [44.6, 3.3], [44.0, 4.2]] },   // the plaza's back step to the mine's forecourt
   { id: 'ruin-walk', cls: 'path', w: 0.7, surface: 'dirt', pts: [R(82.5, 0.9), [83.2, 4.6], [85, 6.6]] },
   // the trail that leaves the Rift plaza for the wilds: it ends at the standing stones
   { id: 'wild-trail', cls: 'path', w: 0.85, surface: 'dirt', pts: [[98.6, -1.2], [103, -2.4], [107.6, -3.9], [111, -3.7]] },
@@ -140,6 +182,7 @@ export const YARDS = [
   { id: 'barn-yard', x: 19.2, z: -6.1, rx: 2.8, rz: 1.3, rot: 0, surface: 'dirt' },
   { id: 'mill-yard', x: 34.8, z: 3.4, rx: 2.6, rz: 1.2, rot: 0, surface: 'dirt' },
   { id: 'gate-plaza', x: 46.6, z: 0.2, rx: 3.8, rz: 2.5, rot: 0, surface: 'cobble' },
+  { id: 'mine-yard', x: 42.7, z: 4.7, rx: 3.1, rz: 1.2, rot: 0, surface: 'dirt' },            // the mine's forecourt, where the rail loop and the ore pile lie
   { id: 'lantern-green', x: 28.8, z: -11.8, rx: 5.4, rz: 3.0, rot: 0.05, surface: 'cobble', motif: 'lantern' },   // the village green: laid with a lantern medallion; the touring troupe's stage
   { id: 'practice-yard', x: 67.4, z: -12.6, rx: 4.4, rz: 2.5, rot: 0.1, surface: 'dirt' },
   { id: 'jetty-green', x: 49.6, z: -15.4, rx: 2.4, rz: 1.5, rot: 0.2, surface: 'dirt' },
@@ -195,7 +238,7 @@ export const HOMES = [
   // farm quarter and green
   { id: 'h-farm-1', x: 7.4, z: -9.6, style: 'thatch', roof: 'roofSand', wall: 'wall4' },
   { id: 'h-farm-2', x: 15.8, z: -10.6, style: 'cottage', roof: 'roofRed', wall: 'wall1' },
-  { id: 'h-farm-3', x: 21.6, z: -10.2, style: 'tall', roof: 'roofBlue', wall: 'wall3' },
+  { id: 'h-farm-3', x: 21.6, z: -10.2, style: 'cottage', roof: 'roofBlue', wall: 'wall3' },   // one storey: the two-storey cottage stood 5.4 u in front of the barn and its roof hid the barn door
   { id: 'h-green-1', x: 35, z: -10.4, style: 'cottage', roof: 'roofRed', wall: 'wall3' },
   { id: 'h-green-2', x: 23, z: -20.4, style: 'thatch', roof: 'roofMoss', wall: 'wall2' },
   { id: 'h-farm-4', x: 41.8, z: -10.2, style: 'cottage', roof: 'roofPlum', wall: 'wall1' },
@@ -218,7 +261,7 @@ export const LINES = [
   { id: 'farm-fence-a', style: 'fence', pts: [[4, -11.6], [4.2, -15.2], [10.6, -15.2], [10.6, -11.6]] },
   { id: 'farm-fence-b', style: 'fence', pts: [[17, -15], [20.9, -15], [20.9, -19.6], [17, -19.6], [17, -15]] },
   { id: 'farm-hedge-a', style: 'hedge', pts: [[30.2, -15.4], [35, -15.4]] },
-  { id: 'farm-hedge-b', style: 'hedge', pts: [[2.6, -20], [10, -22], [18, -22.8], [26, -23]] },
+  { id: 'farm-hedge-b', style: 'hedge', pts: [[2.6, -20], [10, -22], [18, -22.8], [23.65, -22.94]] },
   { id: 'paddock-fence', style: 'fence', pts: [[57, -13.4], [64, -13.4], [64.6, -17.4], [56.8, -17.4], [57, -13.4]] },
   { id: 'practice-rail', style: 'rail', pts: [[63.4, -10], [71.4, -10.6]] },
   { id: 'rift-wall-a', style: 'wall', pts: [[85, 4.4], [88.6, 3.4], [90.8, 5]] },
@@ -261,7 +304,7 @@ export const GROVES = [
 export const PROPS = [
   { kind: 'lamp', x: 9.6, z: 9.2 }, { kind: 'lamp', x: 26, z: 9.5 }, { kind: 'lamp', x: 42.4, z: 9 }, { kind: 'lamp', x: 65, z: 11.8 },
   { kind: 'lamp', x: 6, z: -6.9 }, { kind: 'lamp', x: 21, z: -7 }, { kind: 'lamp', x: 37, z: -6.9 }, { kind: 'lamp', x: 52.8, z: -7.3 }, { kind: 'lamp', x: 70, z: -8.4 },
-  { kind: 'lamp', x: 31.2, z: -8.2 }, { kind: 'lamp', x: 22.6, z: -13.4 }, { kind: 'lamp', x: 35.2, z: -13.6 }, { kind: 'lamp', x: 96.2, z: 2.6 },
+  { kind: 'lamp', x: 31.2, z: -8.2 }, { kind: 'lamp', x: 22.6, z: -13.4 }, { kind: 'lamp', x: 35.2, z: -13.6 }, { kind: 'lamp', x: 100.2, z: 3.0 },
   { kind: 'barrel', x: 2.4, z: 27.9 }, { kind: 'crates', x: 4.8, z: 27.9 }, { kind: 'hay', x: 56.4, z: 27.7 },
   { kind: 'crates', x: 20.2, z: -6.2 }, { kind: 'barrel', x: 23.8, z: -6.4 }, { kind: 'crates', x: 35.2, z: 2.2 },
   { kind: 'hay', x: 10.8, z: -9.2 }, { kind: 'hay', x: 19.8, z: -17.4 }, { kind: 'hay', x: 37.6, z: -12.8 }, { kind: 'hay', x: 48.4, z: -14.6 },
@@ -287,12 +330,14 @@ export const RANGES = [
 // open ground kept clear of the plan's trees: the critters' meadows and the standing stones
 export const CLEARINGS = [{ x: 118.4, z: 3.2, r: 3.4 }, { x: 55, z: -19.2, r: 2.2 }, { x: 113.5, z: -3.6, r: 4.6 }, { x: 46.4, z: 28.5, r: 2.2 }, { x: 22.2, z: 26, r: 1.8 }];
 export const SHORE = { z: -34, bay: 0.5 };   // the water begins here
+export function shoreAt(x) {
+  const zAt = a => SHORE.z + 3.2 * Math.sin(a * 0.045) + 1.6 * Math.sin(a * 0.13 + 1) + 1.1 * Math.cos(a * 0.31);
+  const start = Math.floor((x + 100) / 3) * 3 - 100, t = (x - start) / 3;
+  return zAt(start) * (1 - t) + zAt(start + 3) * t;
+}
+export const overWater = (x, z) => z < shoreAt(x) - 0.25 || inLake(x, z);
 // the harbour: two small isles, two piers and the boats that belong to them (boats drift gently, drawn live)
 export const ISLES = [{ id: 'reed-isle', x: -8, z: -47, rx: 5.4, rz: 3.0 }, { id: 'pine-isle', x: 60, z: -53, rx: 6.4, rz: 3.4 }];
-export const PIERS = [
-  { id: 'farm-pier', a: [24, -29.2], b: [24.7, -39.6], w: 1.5, lamp: true },
-  { id: 'fisher-jetty', a: [50.7, -15.6], b: [55, -19.2], w: 1.15, lamp: false },
-];
 export const BOATS = [
   { id: 'row-farm', kind: 'row', x: 26.6, z: -37.2, hue: 'roofRed' }, { id: 'row-fisher', kind: 'row', x: 58.4, z: -21.8, hue: 'roofBlue' },
   { id: 'sail-west', kind: 'sail', x: 8, z: -45, dx: 7, dz: 2.2, hue: 'roofRed' }, { id: 'sail-east', kind: 'sail', x: 40, z: -51, dx: -6, dz: 1.6, hue: 'roofBlue' },
@@ -304,7 +349,7 @@ export const BOATS = [
 export const CANON = [
   ['castle', 4, 0.6, 5.4], ['pond', 5.2, -4.6, 3.2], ['elder', 16.2, 6.4, 3], ['house', 12, 3.4, 2.2], ['house', 21, 3, 2.2],
   ['house', 30.5, 3.3, 2.2], ['house', 16.5, -3.6, 2.2], ['house', 40, 3.2, 2.2], ['house', 36.5, -3.8, 2.2],
-  ['granary', 25.5, 4.6, 3], ['mill', 34.8, 5.3, 2.4], ['forge', 25, -3.3, 2.2], ['mine', 44, 5.6, 3.4], ['barn', 19.4, -4.8, 2.6],
+  ['granary', 25.5, 4.6, 3], ['mill', 34.8, 5.3, 2.4], ['forge', 25, -3.3, 2.2], ['mine', 43.5, 5.4, 3.4], ['barn', 19.4, -4.8, 2.6],
   ['well', 19.2, -1.75, 1.2], ['market', 27.4, 1.9, 3], ['bell', 38.4, 5.5, 2], ['conservatory', 13.8, 5.7, 2.6],
   ['library', 22.4, 6.1, 2.4], ['amphitheater', 37.8, -4.9, 3], ['observatory', 58.8, 6.1, 2.4], ['skyharbor', 51, 6.2, 2.6],
   ['spire', 68.4, 6.3, 2.4], ['gate', 46.5, 0, 3], ['tower', 51.5, 2.9, 1.8], ['tower', 56.5, -2.9, 1.8], ['tower', 61.5, 3.1, 1.8],
@@ -357,7 +402,28 @@ export const isVale = () => province === 'vale';
 export const lowland = (z) => isVale() || z < 7;
 export const terraceAt = (x, z) => (isVale() ? TERRACES.find((t) => inPoly(x, z, t.pts)) || null : null);
 export const heightAt = (x, z) => terraceAt(x, z)?.h || 0;
-export const inLake = (x, z, pad = 0) => LAKES.some((l) => ((x - l.x) / (l.rx + pad)) ** 2 + ((z - l.z) / (l.rz + pad)) ** 2 < 1);
+const lakeBanks = new Map(LAKES.map(lake => {
+  const points = lakeOutline(lake);
+  const shore = points.flatMap(([x, z], i) => {
+    const [px, pz] = points[(i + points.length - 1) % points.length];
+    const [nx, nz] = points[(i + 1) % points.length];
+    return [0, 0.25, 0.5, 0.75].map(t => {
+      const u = 1 - t;
+      return [x + (u * u * (px - x) + t * t * (nx - x)) / 2, z + (u * u * (pz - z) + t * t * (nz - z)) / 2];
+    });
+  });
+  return [lake, [...shore, shore[0]]];
+}));
+export function inLake(x, z, pad = 0) {
+  return LAKES.some(lake => {
+    const span = Math.max(lake.rx, lake.rz) * 1.25 + Math.abs(pad);
+    if (Math.abs(x - lake.x) > span || Math.abs(z - lake.z) > span) return false;
+    const bank = lakeBanks.get(lake), inside = inPoly(x, z, bank);
+    if (pad === 0 || (pad > 0 && inside)) return inside;
+    const d = distToLine(x, z, bank);
+    return pad > 0 ? d < pad : inside && d > -pad;
+  });
+}
 export function inYard(x, z, pad = 0) {
   return YARDS.some((y) => {
     const c = Math.cos(-y.rot), s = Math.sin(-y.rot), dx = x - y.x, dz = z - y.z;

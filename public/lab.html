@@ -258,6 +258,8 @@ const PRESETS = {
   mineDisk: ['Mine yard · storage low, medium, high', ['low', 'medium', 'high'].map((l) =>
     ['storage ' + l, 'showcase', 760, 428, { dir: 'town', art: 'classic', vital: 'disk:' + l, shot: 'mine', day: '0.5' }])],
   stage: ['Stage · Cottage, Mine, Tower, Gate and a moving cart', [['Townwright (before)', 'showcase', 760, 475, { dir: 'town', art: 'classic', ui: 'scenic', hold: '1', shot: 'stage', day: '0.45' }], ['Lantern (30° diagonal)', 'showcase', 760, 475, { dir: 'lantern', art: 'classic', ui: 'scenic', hold: '1', shot: 'stage', day: '0.45' }], ['Hearth (front-biased)', 'showcase', 760, 475, { dir: 'hearth', art: 'classic', ui: 'scenic', hold: '1', shot: 'stage', day: '0.45' }]]],
+  minegate: ['Mine–Gate at playing zoom · palettes, day and night', [['meadow', '0.45'], ['meadow', '0.85'], ['plum', '0.45'], ['plum', '0.85']].map(([pal, day]) =>
+    [pal + (day === '0.45' ? ' · day' : ' · night'), 'showcase', 760, 475, { dir: 'hearth', art: 'classic', ui: 'quiet', hold: '1', shot: 'minegate', pal, day }])],
   perspectiveMarket: ['Market at playing size', [
     ['New camera · 1440×900', 'showcase', 1440, 900, { art: 'classic', day: '0.49', shot: 'market' }],
     ['New camera · square', 'showcase', 900, 900, { art: 'classic', day: '0.49', shot: 'market' }],

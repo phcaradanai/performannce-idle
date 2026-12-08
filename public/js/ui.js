@@ -49,6 +49,10 @@ import { WORKS, workState, startWork, setStyle, toggleShow, progress, minutesLef
 import { COSMETIC_GROUPS, COLLECTIONS, bySlot, itemOf, equipped, isOwned, canBuy, reqMet, reqLabel, buyCosmetic, equipCosmetic, equipCollection, previewCollection, completedCollectionCount, setPreview, clearPreview, previewState, collectionProgress, ownedCount, totalUnlockableCount, renderCosmeticThumb } from './cosmetics.js';
 import { vitalLabel } from './vitals.js';
 import { hrPane, wireHR, updateHR, hrOpen, hrSelect } from './hr.js';
+import { tasksPane, wireTasks, updateTasks, tasksOpen, openPlace, switchToApp } from './taskmgr.js';
+import { placeFor } from './places.js';
+import { homeOf } from './pin-homes.js';
+import { unpin as unpinApp, setMetric } from './pins.js';
 import { crewLabel, appLabel } from './crew.js';
 import { roster, ARCH, mood as jobMood } from './roster.js';
 
@@ -184,7 +188,9 @@ export function showTip(x, y, h) {
   const tip = $('tip');
   if (!h) { tip.style.opacity = '0'; return; }
   let hint = '';
-  if (h.kind === 'enemy') hint = S.smiteCd <= 0 ? tr('tip.smite') : tr('tip.smiteIn', { s: Math.ceil(S.smiteCd) });
+  const place = placeFor(h.kind, h.ref);
+  if (place) hint = tr('tm.tip.place', { what: tr('tm.' + place + '.what') });
+  else if (h.kind === 'enemy') hint = S.smiteCd <= 0 ? tr('tip.smite') : tr('tip.smiteIn', { s: Math.ceil(S.smiteCd) });
   else if (h.kind === 'villager') hint = h.ref.role === 'townsfolk' ? tr('tip.hello') : tr('role.short.' + h.ref.role);
   else if (h.kind === 'tower') hint = h.ref.type ? tr('tip.upgrade') : tr('tip.build');
   else if (h.kind === 'house') hint = h.ref.lvl ? tr('tip.improve') : tr('tip.build');
@@ -270,10 +276,24 @@ const NEXT = {
   mage: [null, null, [28, 2.6], [42, 3], [58, 2.5], [78, 2.2]],
 };
 
-export function openFor(x, y, h) {
+// The places of the kingdom that are parts of the machine: clicking one opens the Task Manager on that place.
+// The older cards (hire workers, projects, the cart) stay one click away from the place's panel (openLedgerCard).
+const LEDGER_HIT = { cpu: { kind: 'farm', ref: 'mill', label: 'Windmill' }, gpu: { kind: 'vital', ref: 'gpu', label: 'Forge' }, ram: { kind: 'farm', ref: 'granary', label: 'Granary' },
+  disk: { kind: 'quarry', ref: 'mine', label: 'Mine' }, sys: { kind: 'castle', ref: 'castle', label: 'Castle' } };
+function openLedgerCard(place) { const h = LEDGER_HIT[place]; if (h) openFor(innerWidth / 2, innerHeight * 0.62, h, true); }
+function openInHR(key) { hrSelect(key); showTab('hr'); }
+export function showPlace(place, appKey = null) {
+  closeCard();
+  tab = 'tasks';
+  if (!almanacOpen) toggleAlmanac(true); else { refreshAlmanac(); updateAlmanacLive(); }
+  openPlace(place, appKey);
+}
+
+export function openFor(x, y, h, ledger = false) {
   lastOpen = [x, y, h];
   const k = h.kind, ref = h.ref;
   if (k === 'enemy') { closeCard(); return; }
+  if (!ledger) { const pl = placeFor(k, ref); if (pl) { showPlace(pl); return; } }
   if (k === 'guest') {
     const g = greet(ref), id = KEEPS[ref], era = GUESTS.find((e) => e.k === ref).era;
     openCard(x, y, `<h3>${tr('g.' + ref)}</h3>${sub(`<span class="era">${tr('era.' + era)}</span> ${g.visits > 1 ? tr('gc.visit', { n: g.visits }) : tr('gc.first')}`)}
@@ -340,9 +360,48 @@ export function openFor(x, y, h) {
     const hs = ref;
     const c = COSTS.house[hs.lvl];
     const g = (l) => (0.18 * l).toFixed(2);
-    openCard(x, y, `<h3>${hs.lvl ? tr('card.cottageLv', { n: hs.lvl }) : tr('card.plot')}</h3>${sub(hs.lvl ? tr('card.cottage.sub', { g: g(hs.lvl) }) : tr('card.plot.sub'))}
-      <div class="acts">${c ? actBtn('b', tr(hs.lvl ? 'card.improve' : 'card.build'), hs.lvl ? tr('card.taxTo', { g: g(hs.lvl + 1) }) : tr('card.tax', { g: g(1) }), c) : sub(tr('card.home'))}</div>`,
-      (el) => wire(el, { b: () => act('house', hs) }));
+    const upgrade = c ? actBtn('b', tr(hs.lvl ? 'card.improve' : 'card.build'), hs.lvl ? tr('card.taxTo', { g: g(hs.lvl + 1) }) : tr('card.tax', { g: g(1) }), c) : sub(tr('card.home'));
+    const home = homeOf(hs);
+    if (!home) {
+      // a home improved before the Task Manager: nobody lives there yet, but it still pays its tax
+      openCard(x, y, `<h3>${tr('tm.house.vacant')}</h3>${sub(tr('tm.house.vacant.d'))}${sub(tr('card.cottage.sub', { g: g(hs.lvl) }))}
+        <div class="acts"><button class="act" data-a="tm"><div><b>${tr('tm.house.open')}</b></div></button>${upgrade}</div>`,
+        (el) => wire(el, { tm: () => { showPlace('cpu'); return false; }, b: () => act('house', hs) }));
+      return;
+    }
+    // a pinned app's house: its live status and the next useful actions
+    const key = home.pin.key, name = home.pin.app, other = home.pin.metric === 'ram' ? 'cpu' : 'ram';
+    const live_ = (hm) => hm.state === 'on'
+      ? stat('hr.col.cpu', `${hm.cpu >= 10 ? Math.round(hm.cpu) : hm.cpu.toFixed(1)}%`) + stat('hr.col.ram', hm.mem >= 1024 ? (hm.mem / 1024).toFixed(1) + ' GB' : Math.round(hm.mem) + ' MB') + stat('tm.app.procs', hm.g.n)
+      : sub(esc(hm.state === 'off' ? tr('tm.house.off.d') : tr('tm.house.unknown', { app: name })));
+    const stateTxt = (hm) => tr('tm.house.state.' + (hm.state === 'on' ? 'on' : hm.state === 'off' ? 'off' : 'sim'));
+    openCard(x, y, `<h3>${esc(name)}</h3>${sub(`<span id="hcState">${esc(tr('tm.house.sub', { state: stateTxt(home) }))}</span>`)}
+      <div id="hcLive">${live_(home)}</div>
+      <div class="acts">
+        <button class="act" data-a="switch" ${home.state === 'on' ? '' : 'disabled'}><div><b>${tr('tm.act.switch')}</b><span class="d">${tr('tm.act.switch.d')}</span></div></button>
+        <button class="act" data-a="track"><div><b>${tr('tm.track', { m: tr('tm.house.' + home.pin.metric) })}</b><span class="d">${tr('tm.track.d', { m: tr('tm.house.' + other).toLowerCase() })}</span></div></button>
+        <button class="act" data-a="tm"><div><b>${tr('tm.house.open')}</b></div></button>
+        <button class="act" data-a="unpin"><div><b>${tr('tm.act.unpin')}</b><span class="d">${tr('tm.act.unpin.d')}</span></div></button>
+        ${upgrade}</div><div class="sub" id="hcMsg" role="status" aria-live="polite"></div>`,
+      (el) => {
+        wire(el, {
+          switch: () => { el.querySelector('#hcMsg').textContent = tr('tm.sw.busy'); switchToApp(key).then((r) => { const m = el.querySelector('#hcMsg'); if (m) m.textContent = r.text; }); return false; },
+          track: () => { setMetric(key, other); return true; },
+          tm: () => { showPlace(home.pin.metric === 'ram' ? 'ram' : 'cpu', key); return false; },
+          unpin: () => { unpinApp(key); closeCard(); return false; },
+          b: () => act('house', hs),
+        });
+        // the card is live: the app's numbers follow while it stays open
+        const timer = setInterval(() => {
+          if (!el.isConnected) { clearInterval(timer); return; }
+          const hm = homeOf(hs);
+          if (!hm || hm.pin.key !== key) { clearInterval(timer); closeCard(); return; }
+          const L = el.querySelector('#hcLive'), S_ = el.querySelector('#hcState'), sw = el.querySelector('[data-a="switch"]');
+          if (L) L.innerHTML = live_(hm);
+          if (S_) S_.textContent = tr('tm.house.sub', { state: stateTxt(hm) });
+          if (sw) sw.disabled = hm.state !== 'on';
+        }, 1000);
+      });
     return;
   }
   if (k === 'farm' || k === 'lumber' || k === 'quarry') {
@@ -476,9 +535,9 @@ export function clickWorld(x, y, h) {
 }
 
 // ------------------------------------------------------------------ almanac
-let almanacOpen = false, tab = 'kingdom';
+let almanacOpen = false, tab = 'tasks';
 let pendingRevealKeep = null;
-const TABS = ['kingdom', 'farm', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
+const TABS = ['tasks', 'kingdom', 'farm', 'hr', 'projects', 'atelier', 'realms', 'guests', 'journal', 'chronicle', 'signals', 'settings'];
 let atelierGrp = 'arch', atelierSlot = 'buildingStyle';
 let carvePick = null, album = null, albumAt = 0;
 const mobURL = new Map();
@@ -548,6 +607,7 @@ function buildAlmanac() {
     <div class="tabs">${TABS.map((k) => `<button data-tab="${k}" aria-controls="pane-${k}">${tr('tab.' + k)}</button>`).join('')}</div>
     <button class="x" id="almX" aria-label="${tr('alm.closeTip')}" title="${tr('alm.closeTip')}">×</button>
   </nav>
+  <section class="pane" data-pane="tasks">${tasksPane()}</section>
   <section class="pane" data-pane="kingdom">
     <div><div class="sec">${tr('alm.chronicle')}</div><div class="stats" id="stats"></div></div>
     <div><div class="sec" id="seasonHead"></div><div class="scen" id="seasonNote"></div>
@@ -650,6 +710,7 @@ function buildAlmanac() {
   $('driftTog').onclick = () => { setDrift(!driftOn()); $('driftTog').classList.toggle('on', driftOn()); };
   el.querySelectorAll('[data-pane]').forEach((pane) => { pane.id = 'pane-' + pane.dataset.pane; });
   wireHR($('pane-hr'));
+  wireTasks($('pane-tasks'), { openHR: openInHR, legacy: openLedgerCard });
   $('realmIn').value = S.realm || '';
   $('realmIn').oninput = (e) => { S.realm = e.target.value.slice(0, 28); };
   $('realmIn').addEventListener('keydown', (e) => e.stopPropagation());
@@ -836,6 +897,7 @@ const costLine = (c) => costHTML(c);
 function updateAlmanacLive() {
   hrOpen(tab === 'hr');
   if (tab === 'hr') updateHR();
+  if (tab === 'tasks') { tasksOpen(true); updateTasks(); }   // the roster pace has one owner: fast on the HR and Task Manager tabs
   $('almSub').textContent = (S.realm ? S.realm + ' · ' : '') + tr('alm.day', { rank: rankName(), n: Math.floor(S.t / S.dayLen) + 1 });
   const row = (k, v) => `<div><span>${tr(k)}</span><b>${v}</b></div>`;
   if (tab === 'signals') for (const s of SIGS) {

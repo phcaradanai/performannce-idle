@@ -21,6 +21,8 @@ import { drawFire } from './fire.js';
 import { RIG, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
 import { drawYardRails } from './perspective-mine.js';
 import { t as tr } from './i18n.js';
+import { roster } from './roster.js';
+import { homeOf } from './pin-homes.js';
 
 const V = { gpu: 0, cpu: 0, ram: 0.5, disk: 0, net: 0, procs: 0.3, last: 0, sparks: [], bolt: 0, boltX: 0, flash: 0,
   tier: { gpu: 0, cpu: 0, ram: 1, disk: 0, net: 0, procs: 0 } };
@@ -72,8 +74,94 @@ export function collectVitals({ add, light, hit }, t, night) {
   mine(add, light, hit, t, dt);
   doves(add, light, hit, t, night);
   hearths(add, light, hit, t, night);
+  plaques(add, hit);
 }
 const tag = (hit, k, x0, y0, x1, y1) => hit && hit(x0, y0, x1, y1, 'vital', k, vitalLabel(k));
+
+// ------------------------------------------------------------------ the places' readout plaques
+// Every place that stands for a part of the machine wears a small signboard with its live number, tinted by the same three
+// states as the world's own motion (quiet teal, busy gold, straining coral). It reads from across the room and says WHICH
+// part of the machine this is; clicking it (like clicking the building) opens the Task Manager on that place. When a place
+// changes state a ring ripples out from its board, so a change is seen even when the number is not being read. While the
+// state is quiet the board is small and faded, so the scene stays clear.
+const PLAQUES = [
+  { k: 'cpu', abbr: 'CPU', at: () => siteAt('mill'), dx: 0, dz: 1.6 },
+  { k: 'gpu', abbr: 'GPU', at: () => siteAt('forge'), dx: 0.2, dz: 1.7 },
+  { k: 'ram', abbr: 'RAM', at: () => siteAt('granary'), dx: 0.5, dz: 1.6 },
+  { k: 'disk', abbr: 'DISK', at: () => siteAt('mine'), dx: 0, dz: 1.7 },
+  { k: 'net', abbr: 'NET', at: () => ({ x: CORE_X + 4.6, z: coreZ() + 2.4 }), dx: 0, dz: 0 },
+];
+const PL = {};   // per plaque: { tier, pulse }
+const rate = (b) => (b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB/s' : Math.max(0, Math.round(b / 1024)) + ' KB/s');
+function plaqueText(k) {
+  const r = tele.raw;
+  if (k === 'cpu') return Math.round(clamp(r.cpu) * 100) + '%';
+  if (k === 'ram') return Math.round(clamp(r.ram) * 100) + '%';
+  if (k === 'gpu') return tele.avail.gpu ? Math.round(clamp(r.gpu) * 100) + '%' : null;
+  if (k === 'disk') return tele.avail.disk ? Math.round(clamp(r.disk) * 100) + '%' : null;
+  return tele.avail.net ? rate(tele.netBps) : null;
+}
+// the busiest app for a place, from the probe's last few-second sample (nothing when the PC does not say)
+function plaqueWho(k) {
+  if (tele.mode !== 'live') return '';
+  const nice = (n) => String(n).replace(/^./, (c) => c.toUpperCase()).slice(0, 14);
+  // the process helper's apps (grouped, refreshed every few seconds) answer best; the probe's own short list covers the rest
+  if (roster.live && (k === 'cpu' || k === 'ram')) {
+    let best = null;
+    for (const g of roster.groups) if (!best || (k === 'cpu' ? g.cpu > best.cpu : g.mem > best.mem)) best = g;
+    return best && (k === 'ram' || best.cpu >= 1) ? nice(best.app) : '';
+  }
+  const tp = tele.top;
+  if (!tp) return '';
+  const e = k === 'cpu' ? tp.cpu?.[0] : k === 'ram' ? tp.ram?.[0] : k === 'gpu' ? (tp.gpuList?.[0] || tp.gpu) : k === 'disk' ? tp.ioList?.[0] : null;
+  if (!e) return '';
+  const row = e[2] && roster.live ? roster.rows.find((r) => r.pid === e[2]) : null;
+  const g = row && roster.byKey.get(row.gkey);
+  return nice(g ? g.app : e[0]);
+}
+function plaques(add, hit) {
+  for (const pl of PLAQUES) {
+    const site = pl.at(), x = site.x + pl.dx, z = site.z - pl.dz;   // in front of the building = nearer the viewer = smaller z
+    const tier = V.tier[pl.k === 'net' ? 'net' : pl.k], st = PL[pl.k] || (PL[pl.k] = { tier, pulse: 0 });
+    if (st.tier !== tier) { st.tier = tier; st.pulse = 1; }
+    st.pulse = Math.max(0, st.pulse - atm.dt / 1.7);
+    if (!onScreenX(x, 4)) continue;
+    add(x, z, (ctx) => {
+      const k = cam.ks, text = plaqueText(pl.k), ok = text != null;
+      const col = !ok ? PAL.stone2 : tier === 2 ? PAL.coral : tier === 1 ? PAL.gold : PAL.teal;
+      const fs = Math.round(clamp(k * 0.42, 10, 17)), q = Pc(x, z, 0), quiet = tier === 0 && !st.pulse;
+      const who = ok && tier > 0 && k >= 22 ? plaqueWho(pl.k) : '';
+      ctx.save();
+      ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
+      const wa = ctx.measureText(pl.abbr).width, wv = ctx.measureText(ok ? text : 'n/a').width;
+      ctx.font = `600 ${Math.round(fs * 0.82)}px system-ui, "Segoe UI", sans-serif`;
+      const ww = who ? ctx.measureText(who).width : 0;
+      const pad = fs * 0.5, gap = fs * 0.45;
+      const w = Math.max(pad * 2 + wa + gap + wv, who ? pad * 2 + ww : 0), h = fs * 1.55 + (who ? fs * 1.0 : 0);
+      const post = Math.max(3, k * 0.28), bx = q[0] - w / 2, by = q[1] - post - h;
+      ctx.globalAlpha = quiet ? 0.78 : 1;
+      // a ripple from the board when the state changes
+      if (st.pulse > 0) { ctx.strokeStyle = alpha(col, st.pulse * 0.7); ctx.lineWidth = Math.max(1.5, fs * 0.22); ctx.beginPath(); const rr = (1 - st.pulse) * k * 3.2 + w * 0.5; ctx.ellipse(q[0], by + h / 2, rr, rr * 0.55, 0, 0, TAU); ctx.stroke(); }
+      // the stake and a soft ground shadow
+      ctx.fillStyle = alpha(PAL.ink, 0.16); ctx.beginPath(); ctx.ellipse(q[0], q[1], w * 0.32, Math.max(1.5, fs * 0.22), 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = alpha(mixHex(PAL.woodDark, PAL.ink, 0.25), 0.9); ctx.lineWidth = Math.max(1.5, fs * 0.2); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0], by + h); ctx.stroke();
+      // the board
+      const pulse = 1 + st.pulse * 0.06 * Math.sin(st.pulse * 12);
+      ctx.translate(q[0], by + h / 2); ctx.scale(pulse, pulse); ctx.translate(-q[0], -(by + h / 2));
+      ctx.fillStyle = alpha(mixHex(PAL.cream, col, tier === 0 ? 0.12 : 0.26), 0.96);
+      ctx.strokeStyle = alpha(mixHex(col, PAL.ink, 0.25), 0.95); ctx.lineWidth = Math.max(1.2, fs * 0.13);
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, w, h, fs * 0.5); else ctx.rect(bx, by, w, h); ctx.fill(); ctx.stroke();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      const ly = by + (who ? fs * 0.95 : h / 2);
+      ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
+      ctx.fillStyle = alpha(mixHex(col, PAL.ink, 0.55), 0.95); ctx.fillText(pl.abbr, bx + pad, ly);
+      ctx.fillStyle = PAL.ink; ctx.fillText(ok ? text : 'n/a', bx + pad + wa + gap, ly);
+      if (who) { ctx.font = `600 ${Math.round(fs * 0.82)}px system-ui, "Segoe UI", sans-serif`; ctx.fillStyle = alpha(PAL.ink, 0.78); ctx.fillText(who, bx + pad, by + h - fs * 0.78); }
+      ctx.restore();
+      hit && hit(bx, by, bx + w, q[1], 'vital', pl.k, `${pl.abbr} ${ok ? text : 'n/a'}`);
+    }, 0.9);
+  }
+}
 
 // ------------------------------------------------------------------ GPU: the forge
 function forge(add, light, hit, t, dt) {
@@ -491,31 +579,57 @@ function doves(add, light, hit, t, night) {
 
 // ------------------------------------------------------------------ Processes: the village hearths
 function hearths(add, light, hit, _t, night) {
+  // one chimney per pinned app: cold while the app is not running, a thin wisp when it idles, steady smoke while it works,
+  // thick smoke when it works hard (by the pin's own measure: processor or memory). Empty homes keep a cold chimney.
   const t = atm.t;
-  V.hu = (V.hu || 0) + atm.dt * (0.026 + clamp(V.procs) * 0.02);
-  const tier = V.tier.procs, p = clamp(V.procs);
-  const homes = S.houses.filter((h) => h.lvl > 0);
-  if (!homes.length) return;
-  // one chimney per share of running programs: a handful when quiet, every one when straining
-  const on = tier === 2 ? homes.length : Math.max(1, Math.round(homes.length * (tier === 0 ? Math.min(0.3, p) : 0.35 + p * 0.5)));
-  const order = homes.slice().sort((a, b) => (a.seed || 0) - (b.seed || 0));
-  order.forEach((h, idx) => {
+  V.hu = (V.hu || 0) + atm.dt * 0.04;
+  for (const h of S.houses) {
+    if (h.lvl <= 0) continue;
+    const home = homeOf(h);
+    if (!home || home.state !== 'on') continue;
     const hs = houseSpot(h);
-    if (idx >= on || !onScreenX(hs.x)) return;
+    if (!onScreenX(hs.x)) continue;
     add(hs.x, hs.z - 0.01, (ctx) => {
-      const k = cam.ks, puffs = tier === 0 ? 2 : tier === 1 ? 4 : 6, thick = tier === 2;
+      const k = cam.ks, lvl = home.level, puffs = lvl === 0 ? 2 : lvl === 1 ? 4 : 6, thick = lvl === 2;
       const sc = A.houseSprite(h).meta.chimney, base = Pc(hs.x, hs.z, 0);
       const cx = sc ? base[0] + sc[0] * k : Pc(hs.x + 0.6, hs.z, 0)[0], cy = sc ? base[1] + sc[1] * k : Pc(hs.x, hs.z, 3.4 + h.lvl * 0.4)[1];
       const scC = thick ? mixHex(PAL.stone2, PAL.stoneDark, 0.2) : mixHex(PAL.stone2, PAL.cream, 0.38);
       for (let i = 0; i < puffs; i++) {
         const u = (V.hu + i / puffs + (h.seed || 0) * 0.13) % 1;
         const r = mx(thick ? 4.5 : 3.2, k * ((thick ? 0.38 : 0.26) + u * (thick ? 0.82 : 0.55)));
-        const a = (thick ? 0.52 : 0.38) * Math.sin(u * Math.PI);
-        A.drawPuff(ctx, cx + u * u * k * 1.1 + Math.sin(t * 0.22 + i + u * 2.4) * k * 0.14, cy - u * k * (thick ? 2.8 : 1.9), r, r * 0.82, scC, a);
+        const a = (thick ? 0.52 : lvl === 0 ? 0.26 : 0.38) * Math.sin(u * Math.PI);
+        A.drawPuff(ctx, cx + u * u * k * 1.1 + Math.sin(t * 0.22 + i + u * 2.4) * k * 0.14, cy - u * k * (thick ? 2.8 : lvl === 0 ? 1.3 : 1.9), r, r * 0.82, scC, a);
       }
-      // a busy household keeps a lamp in the window, day or night
-      if (tier > 0 && night < 0.25) { const q = Pc(hs.x, hs.z, 1); light(q[0], q[1], k * 1.4, PAL.emberHot, 0.6); }
-      tag(hit, 'procs', cx - k * 0.6, cy - k * 2.4, cx + k * 1.6, cy + 2);
+      // a house whose app works keeps a lamp in the window by day too
+      if (lvl > 0 && night < 0.25) { const q = Pc(hs.x, hs.z, 1); light(q[0], q[1], k * 1.4, PAL.emberHot, 0.5 + lvl * 0.1); }
     }, 0.2);
-  });
+  }
+}
+
+// the nameplate of a pinned house: a status dot, the app's name and, while it works, its reading. Returns its box (for the click).
+export function houseTag(ctx, x, y, k, home) {
+  if (k < 11) return null;   // too small to read on the slimmest strips: the house still opens on a click and says its name on hover
+  const on = home.state === 'on', fs = Math.round(clamp(k * 0.36, 9, 14));
+  const name = String(home.pin.app).slice(0, 15);
+  const reading = on && home.level > 0 && k >= 20 ? (home.pin.metric === 'ram' ? 'RAM ' + (home.mem >= 1024 ? (home.mem / 1024).toFixed(1) + ' GB' : Math.round(home.mem) + ' MB') : 'CPU ' + (home.cpu >= 10 ? Math.round(home.cpu) : home.cpu.toFixed(1)) + '%') : '';
+  ctx.save();
+  ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
+  const wn = ctx.measureText(name).width;
+  ctx.font = `600 ${Math.round(fs * 0.8)}px system-ui, "Segoe UI", sans-serif`;
+  const wr = reading ? ctx.measureText(reading).width : 0;
+  const dot = fs * 0.5, pad = fs * 0.5, w = pad * 2 + dot + fs * 0.35 + Math.max(wn, wr), h = fs * 1.5 + (reading ? fs * 0.95 : 0);
+  const x0 = x - w / 2, y0 = y + Math.max(2, k * 0.1);
+  const col = on ? (home.level === 2 ? PAL.coral : home.level === 1 ? PAL.gold : PAL.teal) : PAL.stone2;
+  ctx.globalAlpha = on ? 1 : 0.82;
+  ctx.fillStyle = alpha(mixHex(PAL.cream, col, on ? 0.16 : 0.04), 0.95); ctx.strokeStyle = alpha(mixHex(col, PAL.ink, 0.3), 0.9); ctx.lineWidth = Math.max(1.1, fs * 0.12);
+  ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, fs * 0.45); else ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = on ? mixHex(col, PAL.ink, 0.1) : alpha(PAL.stone2, 0.9);
+  const ty = y0 + (reading ? fs * 0.8 : h / 2);
+  ctx.beginPath(); ctx.arc(x0 + pad + dot / 2, ty, dot / 2, 0, TAU); ctx.fill();
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`; ctx.fillStyle = on ? PAL.ink : alpha(PAL.ink, 0.62);
+  ctx.fillText(name, x0 + pad + dot + fs * 0.35, ty);
+  if (reading) { ctx.font = `600 ${Math.round(fs * 0.8)}px system-ui, "Segoe UI", sans-serif`; ctx.fillStyle = alpha(PAL.ink, 0.78); ctx.fillText(reading, x0 + pad + dot + fs * 0.35, y0 + h - fs * 0.7); }
+  ctx.restore();
+  return [x0, y0, x0 + w, y0 + h];
 }

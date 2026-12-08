@@ -91,7 +91,7 @@ export function iwCanopy(type, size, seed) {
         stroke(g, p, lw * (OVERLOOK ? 0.86 : 1.1), canopyEdge);
       }
       if (rng() < 0.35) { g.fillStyle = PAL.coral; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc((rng() - 0.5) * w * 0.5, -h * (0.15 + rng() * 0.5), 0.06 * size, 0, TAU); g.fill(); } }
-      return {};
+      return { joinY: -0.14 * size };
     }
     if (type === 'cypress') {
       const p = new Path2D();
@@ -100,7 +100,7 @@ export function iwCanopy(type, size, seed) {
       g.save(); g.clip(p); g.fillStyle = D(base, 0.38); g.fillRect(w * 0.04, -h, w, h); g.restore();
       leafTicks(g, rng, 0, -h * 0.5, w * 0.38, h * 0.42, 14, inkCol(), lw * 0.7, 0.45);
       stroke(g, p, lw * (OVERLOOK ? 0.95 : 1.15), canopyEdge);
-      return {};
+      return { joinY: -0.14 * size };
     }
     if (wil) {
       if (VALLEY) {
@@ -136,7 +136,7 @@ export function iwCanopy(type, size, seed) {
             g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.72, -h * (0.31 + rng() * 0.4), 0.047 * size, 0.083 * size, 0, 0, TAU); g.fill();
           }
         }
-        return {};
+        return { joinY: -h * 0.28 };
       }
       const dome = scallop(0, -h * 0.64, w * 0.46, h * 0.32, 9, 0.12, seed);
       fill(g, dome, base);
@@ -153,7 +153,7 @@ export function iwCanopy(type, size, seed) {
       stroke(g, strands, lw * 0.6, inkCol(), 0.5);
       if (type === 'wisteria') for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#c9b4f0' : '#8f72cf'; g.beginPath(); g.ellipse((rng() - 0.5) * w * 0.85, -h * (0.15 + rng() * 0.35), 0.06 * size, 0.12 * size, 0, 0, TAU); g.fill(); }
       if (type === 'moonwillow') for (let i = 0; i < 9; i++) { g.fillStyle = alpha('#f2fbff', 0.9); g.beginPath(); g.arc((rng() - 0.5) * w * 0.8, -h * (0.2 + rng() * 0.5), 0.05 * size, 0, TAU); g.fill(); }
-      return {};
+      return { joinY: -h * 0.28 };
     }
     // broadleaf: a big scalloped crown with a second, smaller lobe, one hard shadow and a lit cap
     const cy = -h * 0.52, rx = w * 0.46, ry = h * 0.44;
@@ -175,7 +175,7 @@ export function iwCanopy(type, size, seed) {
       const a = rng() * TAU, d = Math.sqrt(rng()) * 0.78;
       g.fillStyle = acc; g.beginPath(); g.arc(Math.cos(a) * rx * d, cy + Math.sin(a) * ry * d, 0.075 * size, 0, TAU); g.fill();
     }
-    return {};
+    return { joinY: cy + ry * 0.42 };
   });
 }
 export function iwBush(seed, key = 'moss') {

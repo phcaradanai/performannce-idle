@@ -28,12 +28,8 @@ function treeKind(type) {
   return eq === 'default' || type === 'pine' ? type : type === 'blossom' ? 'blossom' : eq === 'sakura' ? 'blossom' : eq;
 }
 function tree(ctx, t) {
-  const [sx, sy] = Pc(t.x, t.z, t.y), k = cam.ks, kind = treeKind(t.type);
-  const trunk = A.trunkSprite(kind, t.size, t.seed);
-  ctx.fillStyle = alpha(PAL.ink, 0.15); ctx.beginPath();
-  ctx.ellipse(sx + k * 0.26 * t.size, sy + k * 0.08, k * t.size * 1.0, k * t.size * 0.6, 0.25, 0, TAU); ctx.fill();
-  A.blit(ctx, trunk, sx, sy);
-  A.blit(ctx, A.canopySprite(kind, t.size, t.seed), sx, sy - trunk.meta.h * k);
+  const [sx, sy] = Pc(t.x, t.z, t.y), kind = treeKind(t.type);
+  A.blitTree(ctx, A.trunkSprite(kind, t.size, t.seed), A.canopySprite(kind, t.size, t.seed), sx, sy);
 }
 
 // ---------------------------------------------------------------------------------------------- lines: hedges, fences, walls, rails
@@ -48,14 +44,18 @@ function segmentsOf(line) {
   }
   return out;
 }
-let planned = null;
-const plan = () => planned || (planned = {
-  segs: T.LINES.flatMap(segmentsOf),
-  bridges: T.BRIDGES.flatMap((b) => {
+const plannedSegments = T.LINES.flatMap(segmentsOf);
+let bridgePlan;
+function bridgeSegments(roadZ) {
+  const spans = T.bridgeSpans(roadZ);
+  if (bridgePlan?.spans === spans) return bridgePlan.segments;
+  const segments = spans.flatMap((b) => {
     const c = Math.cos(b.ang), s = Math.sin(b.ang), hl = b.len / 2, hw = b.wid / 2;
     return [-1, 1].map((e) => ({ a: [b.x - hl * c - e * hw * -s, b.z - hl * s - e * hw * c], b: [b.x + hl * c - e * hw * -s, b.z + hl * s - e * hw * c], y: 0.15 + T.heightAt(b.x, b.z), style: 'parapet', cap: 'ab', id: b.id + e }));
-  }),
-});
+  });
+  bridgePlan = { spans, segments };
+  return segments;
+}
 
 function post(ctx, p, y, h, w, col) {
   const [x0, y0] = Pc(p[0], p[1], y), [x1, y1] = Pc(p[0], p[1], y + h), k = cam.ks;
@@ -112,24 +112,51 @@ function hedge(ctx, s) {
 }
 
 // ---------------------------------------------------------------------------------------------- the harbour
-// a pier is drawn in short planked sections (so each sorts with the things around it), with posts under its front edge
-function pierSection(ctx, a, b, w, lamp, night, light, last) {
-  const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1, nx = -dz / len * w / 2, nz = dx / len * w / 2, k = cam.ks, y = 0.34;
-  const q = (p, o, yy = y) => Pc(p[0] + nx * o, p[1] + nz * o, yy);
-  const poly = (pts, fill, stroke) => { ctx.beginPath(); pts.forEach(([x, yv], i) => (i ? ctx.lineTo(x, yv) : ctx.moveTo(x, yv))); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = ink(1); ctx.stroke(); };
-  // shadow on the water, then the side face toward the viewer, then the deck
-  ctx.fillStyle = alpha(PAL.waterDeep, 0.28); ctx.beginPath();
-  [q(a, -1.2, 0), q(b, -1.2, 0), q(b, 1.2, 0), q(a, 1.2, 0)].forEach(([x, yv], i) => (i ? ctx.lineTo(x + 0.2 * k, yv + 0.12 * k) : ctx.moveTo(x + 0.2 * k, yv + 0.12 * k))); ctx.fill();
-  const front = (nx * AZ - nz * AX) > 0 ? 1 : -1;
-  poly([q(a, front, y), q(b, front, y), q(b, front, y - 0.3), q(a, front, y - 0.3)], shade(PAL.wood2, 0.28), edge(PAL.wood2));
-  poly([q(a, 1), q(b, 1), q(b, -1), q(a, -1)], mixHex(PAL.wood, PAL.wheat, 0.25), edge(PAL.wood2));
-  ctx.strokeStyle = alpha(PAL.woodDark, 0.34); ctx.lineWidth = Math.max(0.7, ink(0.6));
-  for (let i = 1; i < 5; i++) { const t = i / 5, p = [a[0] + dx * t, a[1] + dz * t]; const [x0, y0] = q(p, 1), [x1, y1] = q(p, -1); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
-  for (const p of last ? [a, b] : [a]) post(ctx, [p[0] + nx * front, p[1] + nz * front], y - 0.02, 0.62, 0.13, PAL.woodDark);
-  if (lamp && last) {
-    const [lx, ly] = Pc(b[0], b[1], y + 0.95);
-    ctx.fillStyle = PAL.emberHot; ctx.beginPath(); ctx.arc(lx, ly, k * 0.12, 0, TAU); ctx.fill(); ctx.strokeStyle = edge(PAL.goldDark); ctx.lineWidth = ink(1); ctx.stroke();
-    if (night > 0.12) light(lx, ly, k * 2.4, PAL.emberHot, 0.55 * night + 0.1);
+// Each short section is projected through the pier's ground plan. Piles run from the water to the deck.
+function pierSection(ctx, pier, a, b, night, light) {
+  const k = cam.ks, w = pier.w / 2, last = b === 1;
+  const q = (t, s, lift = 0) => {
+    const { x, z, y } = T.pierPoint(pier, t, s * w);
+    return Pc(x, z, y + lift);
+  };
+  const poly = (pts, fill) => {
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge(PAL.wood2); ctx.lineWidth = ink(0.85); ctx.stroke();
+  };
+  const dx = pier.b[0] - pier.a[0], dz = pier.b[1] - pier.a[1];
+  const front = (-dz * AZ - dx * AX) > 0 ? 1 : -1;
+  const pile = (t, side) => {
+    const { x, z, y } = T.pierPoint(pier, t, w * side * 0.86);
+    if (T.overWater(x, z)) {
+      const [sx, sy] = Pc(x, z, 0);
+      ctx.strokeStyle = alpha(PAL.waterLight || PAL.cream, 0.37); ctx.lineWidth = ink(0.62);
+      ctx.beginPath(); ctx.ellipse(sx, sy, k * 0.21, k * 0.08, 0, 0, TAU); ctx.stroke();
+    }
+    post(ctx, [x, z], 0, y + 0.17, 0.14, shade(PAL.wood2, side === front ? 0.25 : 0.36));
+  };
+  const supports = last ? [a, b] : [a];
+  supports.forEach(t => pile(t, -front));
+  poly([q(a, front), q(b, front), q(b, front, -0.20), q(a, front, -0.13)], shade(PAL.wood2, 0.27));
+  if (last) poly([q(b, -1), q(b, 1), q(b, 1, -0.2), q(b, -1, -0.2)], shade(PAL.wood2, 0.34));
+  const [sx, sy] = q(a, -front), [ex, ey] = q(b, front);
+  const boards = ctx.createLinearGradient(sx, sy, ex, ey);
+  const oak = mixHex(PAL.wood, PAL.wheat, 0.29);
+  boards.addColorStop(0, tint(oak, 0.23)); boards.addColorStop(1, shade(oak, 0.1));
+  poly([q(a, 1), q(b, 1), q(b, -1), q(a, -1)], boards);
+  for (let i = 1; i < 5; i++) {
+    const t = a + (b - a) * i / 5, [x0, y0] = q(t, 1), [x1, y1] = q(t, -1);
+    ctx.strokeStyle = alpha(PAL.woodDark, i % 2 ? 0.30 : 0.24); ctx.lineWidth = ink(0.57);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  supports.forEach(t => pile(t, front));
+  if (pier.lamp && last) {
+    const [lx, ly] = q(0.97, -front * 0.72);
+    const s = A.propSprite('lamp'), scale = 0.68;
+    A.blit(ctx, s, lx, ly, scale);
+    if (s.meta.emitter && night > 0.2) {
+      const [ox, oy] = s.meta.emitter;
+      light(lx + ox * k * scale, ly + oy * k * scale, k * 1.7, PAL.emberHot, (night - 0.2) * 0.77, 0.84);
+    }
   }
 }
 // boats: a hull of the town's own wood and trim colours, bobbing on the real-time clock so it never speeds up with the game
@@ -171,9 +198,9 @@ function dummy(ctx, p) {
   post(ctx, [p.x, p.z], y, 1.15, 0.12, PAL.wood2);
   rail(ctx, [p.x - 0.42, p.z], [p.x + 0.42, p.z], y + 0.82, PAL.wood2, 0.09);
   const [bx, by] = Pc(p.x, p.z, y + 0.62), [hx, hy] = Pc(p.x, p.z, y + 1.2);
-  ctx.fillStyle = PAL.wheat; ctx.strokeStyle = edge(PAL.wheat); ctx.lineWidth = ink(1);
+  ctx.fillStyle = mixHex(PAL.wheat, PAL.gold, 0.6); ctx.strokeStyle = edge(PAL.wood2); ctx.lineWidth = ink(1.4);   // straw a shade deeper than the sandy yard, with the same brown ink as the target, so it reads on the sand at night
   ctx.beginPath(); ctx.ellipse(bx, by, 0.3 * k, 0.4 * k, 0, 0, TAU); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = tint(PAL.wheat, 0.3); ctx.beginPath(); ctx.ellipse(hx, hy, 0.2 * k, 0.2 * k, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = mixHex(tint(PAL.wheat, 0.3), PAL.gold, 0.25); ctx.beginPath(); ctx.ellipse(hx, hy, 0.2 * k, 0.2 * k, 0, 0, TAU); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = alpha(PAL.coral, 0.9); ctx.lineWidth = Math.max(1, 0.06 * k); ctx.beginPath(); ctx.moveTo(bx - 0.3 * k, by - 0.06 * k); ctx.lineTo(bx + 0.3 * k, by - 0.1 * k); ctx.stroke();   // a painted belt
 }
 function target(ctx, p) {
@@ -189,15 +216,18 @@ function prop(ctx, p, night, light) {
   if (p.kind === 'dummy') return dummy(ctx, p);
   if (p.kind === 'target') return target(ctx, p);
   const [sx, sy] = Pc(p.x, p.z, p.y || 0), k = cam.ks;
-  const s = A.propSprite(p.kind);
-  A.blit(ctx, s, sx, sy, p.kind === 'lamp' ? 0.9 : 0.85);
-  if (p.kind === 'lamp' && night > 0.12) light(sx + k * 0.3, sy - k * 1.55, k * 2.1, PAL.emberHot, 0.5 * night + 0.1, 0.84);
+  const s = A.propSprite(p.kind), scale = p.kind === 'lamp' ? 0.9 : 0.85;
+  A.blit(ctx, s, sx, sy, scale);
+  if (s.meta.emitter && night > 0.2) {
+    const [ox, oy] = s.meta.emitter, u = k * scale;
+    light(sx + ox * u, sy + oy * u, k * 1.65, PAL.emberHot, (night - 0.2) * 0.72, 0.84);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------- the collector
 const homeKey = new Map();
 export function collectTown({ add, solid, light, mine }, roadZ, night) {
-  const P = plan(), vale = T.isVale();
+  const vale = T.isVale();
   for (const t of T.planTrees(roadZ)) {
     if (!inView(t.x, t.z, 4, 6)) continue;
     add(t.x, t.z, (ctx) => tree(ctx, t), 0, solid(t, t.x, t.z, 2.3, 5.6));
@@ -207,13 +237,15 @@ export function collectTown({ add, solid, light, mine }, roadZ, night) {
     const y = T.heightAt(h.x, h.z);
     let key = homeKey.get(h.id); if (!key) homeKey.set(h.id, key = { id: h.id });
     add(h.x, h.z, (ctx) => {
-      const [sx, sy] = Pc(h.x, h.z, y), s = A.houseSprite({ style: h.style, roof: h.roof, wall: h.wall, seed: 300 + h.x * 3 + h.z | 0, lvl: 1 });
+      const seed = 300 + h.x * 3 + h.z | 0;
+      const [sx, sy] = Pc(h.x, h.z, y), s = A.houseSprite({ style: h.style, roof: h.roof, wall: h.wall, seed, lvl: 1 });
       ctx.fillStyle = alpha(PAL.ink, 0.12); ctx.beginPath(); ctx.ellipse(sx + cam.ks * 0.3, sy + cam.ks * 0.1, cam.ks * 1.9, cam.ks * 0.62, 0.2, 0, TAU); ctx.fill();
       A.blit(ctx, s, sx, sy);
-      if (night > 0.2) for (const [lx, ly] of s.meta.lights || []) light(sx + lx * cam.ks, sy + ly * cam.ks, cam.ks, PAL.emberHot, night * 0.49);
+      const paintedWindows = A.paintHouseWindows(ctx, s, sx, sy, 1, night, seed, light);
+      if (night > 0.2 && !paintedWindows) for (const [lx, ly] of s.meta.lights || []) light(sx + lx * cam.ks, sy + ly * cam.ks, cam.ks, PAL.emberHot, night * 0.49);
     }, 0, solid(key, h.x, h.z, 4.1, 5.6));
   }
-  for (const s of vale ? P.segs.concat(P.bridges) : P.segs) {
+  for (const s of vale ? plannedSegments.concat(bridgeSegments(roadZ)) : plannedSegments) {
     const mx = (s.a[0] + s.b[0]) / 2, mz = (s.a[1] + s.b[1]) / 2;
     if (!T.lowland(mz) || !T.lowland(s.a[1]) || !T.lowland(s.b[1]) || !inView(mx, mz, 4, 5)) continue;
     add(mx, mz, (ctx) => (s.style === 'hedge' ? hedge(ctx, s) : s.style === 'wall' || s.style === 'parapet' ? wall(ctx, s) : fence(ctx, s)), 0);
@@ -221,9 +253,8 @@ export function collectTown({ add, solid, light, mine }, roadZ, night) {
   if (vale) for (const pier of T.PIERS) {
     const n = Math.max(2, Math.round(Math.hypot(pier.b[0] - pier.a[0], pier.b[1] - pier.a[1]) / 2));
     for (let i = 0; i < n; i++) {
-      const a = [pier.a[0] + (pier.b[0] - pier.a[0]) * i / n, pier.a[1] + (pier.b[1] - pier.a[1]) * i / n], b = [pier.a[0] + (pier.b[0] - pier.a[0]) * (i + 1) / n, pier.a[1] + (pier.b[1] - pier.a[1]) * (i + 1) / n];
-      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-      if (inView(mx, mz, 4, 5)) add(mx, mz, (ctx) => pierSection(ctx, a, b, pier.w, pier.lamp, night, light, i === n - 1), 0.2);
+      const a = i / n, b = (i + 1) / n, { x, z } = T.pierPoint(pier, (a + b) / 2);
+      if (inView(x, z, 4, 5)) add(x, z, (ctx) => pierSection(ctx, pier, a, b, night, light), 0.2);
     }
   }
   if (vale) for (const b of T.BOATS) if (inView(b.x, b.z, 8, 6)) add(b.x, b.z, (ctx) => boat(ctx, b), 0.1);

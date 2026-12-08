@@ -1,5 +1,5 @@
 import { cam, Pc, ZMAX, foregroundY } from './cam.js';
-import { S, daylight, season, canAfford, pay } from './world.js';
+import { S, daylight, season, canAfford, pay, roadZ } from './world.js';
 import { PAL, alpha, clamp, lerp, smooth, rand, TAU, mixHex, theme, themeGen } from './util.js';
 import { note } from './insight.js';
 import { sfx } from './audio.js';
@@ -634,6 +634,25 @@ export function cameoPainter(key) {
   return fn ? (g, t, u = 0.5) => { tone('#ffffff', '#ffffff', 0); g.lineJoin = 'round'; g.lineCap = 'round'; fn(g, t, u); } : null;
 }
 export const cameoSizeFor = (key) => cameoSize({ key, lane: cameos[key]?.lane || 'ground', rare: !!cameos[key]?.rare });
+function paintCameoCopy(g, flow, i, f, x, y, scale, slope, vertical) {
+  const { key, age, dir } = flow;
+  const ground = flow.lane === 'ground';
+  const rig = RIG && MODELS[key];
+  tone('#ffffff', '#ffffff', 0);   // refresh the scene-tinted ink for this biome
+  wake(g, flow, x, y, scale, f);
+  g.save();
+  g.translate(x, y); g.scale(scale * dir, scale);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (ground) {
+    oval(g, .14, .62, 1.59, vertical ? .20 : .15, alpha(theme.shadeCol, .19));
+    oval(g, .01, .59, 1.19, vertical ? .108 : .081, alpha(theme.shadeCol, .23));
+    g.rotate(slope + Math.sin(age * 12 + flow.seed) * (key === 'redline' ? .047 : .016));
+  } else g.rotate(Math.sin(f * 7 + flow.seed) * (key === 'skiff' ? .065 : .15));
+  if (rig) drawRig(g, rig, { t: age + i, pitch: vertical ? rigPitchTop(rig) : undefined, edgeDepth: ground ? 0 : 0.65 });
+  else cameoArt[key](g, age + i, f);
+  g.restore();
+}
+
 function drawShow(g, flow, hover) {
   const { key, age: t, time, dir } = flow;
   const u = t / time, vertical = cam.view === 'top';
@@ -655,7 +674,6 @@ function drawShow(g, flow, hover) {
     g.restore();
     return;
   }
-  tone('#ffffff', '#ffffff', 0);   // refreshes the scene-tinted ink for this biome
   const size = cameoSize(flow);
   const ground = flow.lane === 'ground';
   const count = flow.copies || 1;
@@ -667,22 +685,31 @@ function drawShow(g, flow, hover) {
     if (x < -size * 4 || x > cam.W + size * 4) continue;
     const y = anchor + (key === 'fish' ? Math.sin(i * 2 + t * 1.7) * size * .33 : 0);
     const sc = key === 'fish' ? size * (1.1 - i * .09) : size;
-    wake(g, flow, x, y, sc, f);
-    g.save();
-    g.translate(x, y); g.scale(sc * dir, sc);
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    if (ground) {
-      oval(g, .14, .62, 1.59, vertical ? .20 : .15, alpha(theme.shadeCol, .19));
-      oval(g, .01, .59, 1.19, vertical ? .108 : .081, alpha(theme.shadeCol, .23));
-      const slope = Math.atan2(foregroundY((x + dir * 4) / cam.W) - foregroundY((x - dir * 4) / cam.W), 8);
-      g.rotate(clamp(slope, -.13, .13) + Math.sin(t * 12 + flow.seed) * (key === 'redline' ? .047 : .016));
-    } else {
-      g.rotate(Math.sin(f * 7 + flow.seed) * (key === 'skiff' ? .065 : .15));
-    }
-    const rig = RIG && MODELS[key];
-    if (rig) drawRig(g, rig, { t: t + i, pitch: vertical ? rigPitchTop(rig) : undefined, edgeDepth: ground ? 0 : 0.65 });
-    else cameoArt[key](g, t + i, f);
-    g.restore();
+    const slope = ground ? Math.atan2(foregroundY((x + dir * 4) / cam.W) - foregroundY((x - dir * 4) / cam.W), 8) : 0;
+    paintCameoCopy(g, flow, i, f, x, y, sc, clamp(slope, -.13, .13), vertical);
+  }
+}
+
+// The fullscreen road runs through the world. Crossing cameos belong in the same depth pass as its trees and buildings.
+export function collectGroundCameo(add) {
+  const flow = active.show;
+  if (!cam.perspective || flow?.lane !== 'ground' || flow.staged || flow.key === 'glassMoth') return;
+  const count = flow.copies || 1, stagger = 0.042;
+  const scale = cam.ks * (flow.rare ? 1.05 : 0.85);
+  for (let i = count - 1; i >= 0; i--) {
+    const f = (flow.age / flow.time - i * stagger) / (1 - (count - 1) * stagger);
+    if (f <= 0 || f >= 1) continue;
+    const wx = lerp(3, 95, flow.dir === 1 ? f : 1 - f), wz = roadZ(wx);
+    const [x, groundY] = Pc(wx, wz);
+    if (x < -scale * 5 || x > cam.W + scale * 5 || groundY < -scale * 3 || groundY > cam.H + scale * 3) continue;
+    const [nx, ny] = Pc(wx + 0.5, roadZ(wx + 0.5));
+    const slope = Math.atan2(ny - groundY, nx - x) * flow.dir;
+    add(wx, wz, (g) => {
+      g.save();
+      g.globalAlpha *= smooth(clamp(Math.min(f, 1 - f) * 30));
+      paintCameoCopy(g, flow, i, f, x, groundY - scale * .59, scale, slope, false);
+      g.restore();
+    });
   }
 }
 function drawAmbient(g, flow) {
@@ -707,12 +734,12 @@ function drawAmbient(g, flow) {
   g.restore();
 }
 export function hasGroundCameo() {
-  return !!(active.show?.lane === 'ground' && active.show?.key !== 'glassMoth');
+  return !!(active.show?.lane === 'ground' && active.show?.key !== 'glassMoth' && (!cam.perspective || active.show.staged));
 }
 export function drawCameo(ctx, lane, hover) {
   if (active.show?.lane === lane) {
     if (active.show.staged) { if (lane === 'ground') drawStagedRoad(ctx, active.show, hover); }
-    else drawShow(ctx, active.show);
+    else if (lane !== 'ground' || !cam.perspective) drawShow(ctx, active.show);
   }
 }
 export function drawWonders(ctx, hover) {

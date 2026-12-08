@@ -234,7 +234,7 @@ const FAMILIES = {
   ].map(([k, mk]) => ({ k, w: 6, sprite: mk })),
   // province props (coast, dune, tundra): the igloo is the props benchmark (Model Bible, "The igloo lesson")
   props: () => PROP_LIST().map((id) => ({ k: id, w: 3, draw: (g, ks, t) => drawPropAt(g, id.split(':')[1], 0, 0, ks, t, 0) })),
-  trees: () => A.TREE_TYPES.map((k) => ({ k, w: 3, draw: (g, ks) => { const sc = ks / cam.ks; A.blit(g, A.trunkSprite(k, 1, 3), 0, 0, sc); A.blit(g, A.canopySprite(k, 1, 3), 0, 0, sc); } })),
+  trees: () => A.TREE_TYPES.map((k) => ({ k, w: 3, draw: (g, ks) => A.blitTree(g, A.trunkSprite(k, 1, 3), A.canopySprite(k, 1, 3), 0, 0, ks / cam.ks) })),
 };
 function mob(kind) {
   return { kind, size: W.MOB_SIZE(kind) || 1, facing: -1, phase: 1, hit: 0, rank: 0, alt: kind === 'wyrm' ? 1.2 : 0, seed: 3, atk: 0, cd: 1, spawnT: 1, moving: false, auraColor: PAL.gloom, color: kind === 'slime' ? '#9b86b4' : null };
@@ -774,6 +774,10 @@ export function shot(name, arg) {
   if (name === 'triad') { at(46.6, 3.9, near * 1.12); return true; }
   // the stage: the same frame with the mine yard busy, so a cart rides the loop while the cottage, mine, tower and gate stand around it
   if (name === 'stage') { vital('disk', 'medium'); W.live.cartAcc = 99; at(46.6, 3.9, near * 1.12); return true; }
+  // the Mine–Gate district at ordinary play zoom (the Showcase's own, not a step closer): the frame the look is judged on first
+  if (name === 'minegate') { vital('disk', 'medium'); W.live.cartAcc = 99; at(46.6, 2.4, p.zoom); return true; }
+  // every other district of the rebuilt town at the same ordinary play zoom, centred where the blueprint says it is (tools/minegate-audit.mjs --district=…)
+  if (name.startsWith('d-') && TOWN_VIEWS[name.slice(2)]) { const v = TOWN_VIEWS[name.slice(2)]; vital('disk', 'medium'); W.live.cartAcc = 99; at(v.x, v.z, p.zoom); return true; }
   if (name === 'event') { at(arg ?? 26, cam.perspective ? -1.5 : undefined); return true; }
   // the rebuilt town's other districts, framed where its blueprint says they are (town.js VIEWS)
   if (cam.perspective && ['farm', 'gate', 'towers', 'jetty', 'practice', 'orchard', 'wilds'].includes(name)) { const v = TOWN_VIEWS[name]; at(v.x, v.z, near); return true; }
@@ -857,7 +861,7 @@ export function install(ctx) {
   // direct views: &vital=gpu:high · &shot=forge|mine|castle · &play=concert (an event at playing size)
   if (p.get('vital')) { const [k, l] = p.get('vital').split(':'); vital(k, l); }
   // (applied again once the frame has its final size)
-  if (['forge', 'mine', 'castle', 'rift', 'market', 'hidden', 'farm', 'gate', 'towers', 'jetty', 'practice', 'orchard', 'wilds', 'triad', 'stage'].includes(shotId)) {
+  if (['forge', 'mine', 'castle', 'rift', 'market', 'hidden', 'farm', 'gate', 'towers', 'jetty', 'practice', 'orchard', 'wilds', 'triad', 'stage', 'minegate'].includes(shotId) || /^d-(market|forge|castle|farm|gate|towers|rift|jetty|practice|orchard|wilds)$/.test(shotId)) {
     let subject = null;
     setTimeout(() => {
       shot(shotId);

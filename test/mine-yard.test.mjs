@@ -15,6 +15,8 @@ globalThis.document = globalThis.document || {
 
 const W = await import('../public/js/world.js');
 const L = await import('../public/js/layout.js');
+const Rail = await import('../public/js/perspective-mine.js');
+const Town = await import('../public/js/town.js');
 const { S, live, init, mineYard, siteAt, GATE_X, updateCarts, cartCap } = W;
 init();
 S.proj = { ...(S.proj || {}), bell: 1 };   // the Bell Tower stands at its spot near the mine
@@ -39,6 +41,49 @@ test('the default mine yard is a compact loop beside the mine, clear of everythi
   assert.ok(y.box.x1 - y.box.x0 < 7.5 && y.box.z1 - y.box.z0 < 4.5, 'yard stays compact');
   assert.ok(Math.hypot(y.mouth[0] - m.x, y.mouth[1] - m.z) < 0.5, 'the loop starts at the mine mouth');
   assert.deepEqual(siteAt('stonepile'), y.pile, 'the stockpile is the yard\'s');
+});
+
+test('the mine home is a placement Arrange accepts, and its hill stands clear of the back lane and the lamp beside it', () => {
+  // The hill reaches about 3.4 units behind its anchor. Set further back than this home it sits on the back lane, swallows the lamp at
+  // (42.4, 9) and meets the cottage-heights stairs; nearer the gatehouse the gate's parapet lies across the rail loop (Art Bible, Mine–Gate).
+  delete S.layout.pos['site:mine'];
+  const m = siteAt('mine'), y = mineYard();
+  assert.equal(L.evaluatePlacement('site:mine', m.x, m.z, { snap: false }).valid, true, 'the default home is a placement Arrange would accept');
+  assert.ok(m.x < GATE_X - 2, 'the mine stays on the village side of the gate, a gatehouse apart from it');
+  const lane = Town.ROUTES.find((r) => r.id === 'back-lane'), spine = Town.sampleRoute(lane, W.roadZ);
+  const lamp = Town.PROPS.find((p) => p.kind === 'lamp' && Math.abs(p.x - 42.4) < 1.5);
+  assert.ok(lamp, 'the lamp beside the back lane (x 42.4) is where this test expects it; if it moved, point the check at its new place');
+  let gap = Infinity, lampGap = Infinity;
+  for (const h of Rail.MINE_HILL_FOOT) {
+    for (let i = 0; i < 90; i++) { const a = i / 90 * Math.PI * 2; gap = Math.min(gap, Town.distToLine(m.x + h.cx + Math.cos(a) * h.rx, m.z + h.cz + Math.sin(a) * h.rz, spine) - lane.w / 2); }
+    lampGap = Math.min(lampGap, (Math.hypot((lamp.x - m.x - h.cx) / h.rx, (lamp.z - m.z - h.cz) / h.rz) - 1) * Math.min(h.rx, h.rz));
+  }
+  assert.ok(gap >= 0.1, `the hill's rear edge lies ${gap.toFixed(2)} from the back lane's edge; it needs at least 0.1 (the lane runs behind the hill, never into it)`);
+  assert.ok(lampGap >= 0.1, `the lamp stands ${lampGap.toFixed(2)} from the hill's footprint; it needs at least 0.1 so the hill does not hide it`);
+  assert.ok(y.box.z0 >= 3.5, `the loop's near edge lies ${y.box.z0.toFixed(2)} behind the street; it keeps clear of the gate plaza`);
+});
+
+test('both cart axles follow the rail curves at the actual painted wheel gauge', () => {
+  delete S.layout.pos['site:mine'];
+  const yard = mineYard();
+  const side = (direction, i) => {
+    const steps = 360, u = i / steps;
+    const [x, z] = yard.at(u);
+    const a = yard.at(u - 1 / steps), b = yard.at(u + 1 / steps);
+    const dx = b[0] - a[0], dz = b[1] - a[1], norm = Math.hypot(dx, dz);
+    const offset = direction * Rail.MINE_GAUGE / 2;
+    return [x - dz / norm * offset, z + dx / norm * offset];
+  };
+  const rails = [-1, 1].map(direction => Array.from({ length: 360 }, (_, i) => side(direction, i)));
+  for (let i = 0; i < 80; i++) {
+    const axles = Rail.oreCartAxles(yard, yard.perim * i / 80);
+    assert.equal(axles.length, 2);
+    for (const { x, z, ux, uz } of axles) for (const [j, direction] of [-1, 1].entries()) {
+      const wx = x - uz * direction * Rail.MINE_GAUGE / 2, wz = z + ux * direction * Rail.MINE_GAUGE / 2;
+      const error = Math.min(...rails[j].map(([rx, rz]) => Math.hypot(wx - rx, wz - rz)));
+      assert.ok(error < 0.025, `wheel is ${error.toFixed(3)} units from its rail`);
+    }
+  }
 });
 
 test('every mine drop Arrange accepts has a sound yard, next to the Bell Tower included', () => {

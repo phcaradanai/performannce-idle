@@ -60,6 +60,7 @@ function Get-OwnTree {
 }
 $procCat = New-Object System.Diagnostics.PerformanceCounterCategory('Process')
 $prevRaw = @{}
+$prevIo = @{}
 $prevTs = 0
 $pidName = @{}
 $lastTop = $null
@@ -75,13 +76,24 @@ function Top3($h) {
   }
   return ,$res
 }
+function TopPid($h, $n) {
+  # largest $n entries of a pid->value table as @(pid, value), again without the slow pipeline cmdlets
+  $res = New-Object System.Collections.ArrayList; $used = @{}
+  for ($k = 0; $k -lt $n; $k++) {
+    $bk = $null; $bv = 0.0
+    foreach ($e in $h.GetEnumerator()) { if ($e.Value -gt $bv -and -not $used.ContainsKey($e.Key)) { $bv = $e.Value; $bk = $e.Key } }
+    if ($null -eq $bk) { break }
+    $used[$bk] = $true; [void]$res.Add(@($bk, $bv))
+  }
+  return ,$res
+}
 function Get-Top {
   if (((Get-Date) - $script:lastOwnScan).TotalSeconds -gt 60) { Get-OwnTree }
   # one snapshot of every process's counters (far cheaper than opening each process)
   $data = $procCat.ReadCategory()
-  $cpuC = $data['% processor time']; $memC = $data['working set - private']; $idC = $data['id process']
+  $cpuC = $data['% processor time']; $memC = $data['working set - private']; $idC = $data['id process']; $ioC = $data['io data bytes/sec']
   if (-not $cpuC -or -not $idC) { return $null }
-  $cpuBy = @{}; $memBy = @{}; $raw = @{}; $ts = 0
+  $cpuBy = @{}; $memBy = @{}; $raw = @{}; $ts = 0; $ioRaw = @{}; $ioBy = @{}
   foreach ($inst in $idC.Keys) {
     if ($inst -eq '_Total' -or $inst -eq 'Idle' -or $inst -eq 'System' -or $inst -eq 'Memory Compression') { continue }
     $id = [int]$idC[$inst].RawValue
@@ -94,6 +106,8 @@ function Get-Top {
       if ($script:prevRaw.ContainsKey($inst)) { $d = $cs.RawValue - $script:prevRaw[$inst]; if ($d -gt 0) { $cpuBy[$n] = [double]$cpuBy[$n] + $d } }
     }
     if ($memC) { $ms = $memC[$inst]; if ($ms) { $memBy[$n] = [double]$memBy[$n] + $ms.RawValue } }
+    # a program's file and network traffic are counted together by Windows (read + write bytes), so this is "I/O", not disk alone
+    if ($ioC) { $is = $ioC[$inst]; if ($is) { $ioRaw[$inst] = $is.RawValue; if ($script:prevIo.ContainsKey($inst)) { $d = $is.RawValue - $script:prevIo[$inst]; if ($d -gt 0) { $ioBy[$id] = [double]$ioBy[$id] + $d } } } }
   }
   $out = $null
   if ($script:prevTs -gt 0 -and $ts -gt $script:prevTs) {
@@ -102,8 +116,14 @@ function Get-Top {
     $cl = New-Object System.Collections.ArrayList; foreach ($x in $c) { [void]$cl.Add(@($x[0], [Math]::Round(100.0 * $x[1] / $el, 1))) }
     $ml = New-Object System.Collections.ArrayList; foreach ($x in $m) { [void]$ml.Add(@($x[0], [Math]::Round($x[1] / 1MB))) }
     $out = @{ cpu = $cl; ram = $ml }
+    $secs = ($ts - $script:prevTs) / 1e7
+    if ($secs -gt 0 -and $ioC) {
+      $il = New-Object System.Collections.ArrayList
+      foreach ($x in (TopPid $ioBy 5)) { $nm = $script:pidName[[int]$x[0]]; if ($nm) { [void]$il.Add(@($nm, [Math]::Round($x[1] / $secs), [int]$x[0])) } }
+      $out.ioList = $il
+    }
   }
-  $script:prevRaw = $raw; $script:prevTs = $ts
+  $script:prevRaw = $raw; $script:prevIo = $ioRaw; $script:prevTs = $ts
   return $out
 }
 $sysDrive = $env:SystemDrive
@@ -128,18 +148,22 @@ while ($true) {
     foreach ($g in $gpu) { try { $v = $g.c.NextValue(); $by[$g.t] = [double]$by[$g.t] + $v; if ($g.pid -gt 0 -and -not $ownPids.ContainsKey($g.pid)) { $byPid[$g.pid] = [double]$byPid[$g.pid] + $v } } catch {} }
     $mx = 0.0; foreach ($k in $by.Keys) { if ($by[$k] -gt $mx) { $mx = $by[$k] } }
     $script:lastGpu = [Math]::Round([Math]::Min(100, $mx), 1)
-    $script:gpuTop = $null
+    $script:gpuTop = $null; $script:gpuList = $null
     $bp = 0; $bv = 0.0; foreach ($k in $byPid.Keys) { if ($byPid[$k] -gt $bv) { $bv = $byPid[$k]; $bp = $k } }
     if ($bp -gt 0 -and $bv -ge 1) {
       $gn = $pidName[$bp]; if (-not $gn) { try { $gn = (Get-Process -Id $bp).ProcessName } catch {} }
       if ($gn) { $script:gpuTop = @($gn, [Math]::Round([Math]::Min(100, $bv), 1)) }
     }
+    # the few busiest GPU users, by process id (names collide), for the Task Manager's forge
+    $gl = New-Object System.Collections.ArrayList
+    foreach ($x in (TopPid $byPid 5)) { if ($x[1] -lt 1) { break }; $pn = $pidName[[int]$x[0]]; if (-not $pn) { try { $pn = (Get-Process -Id ([int]$x[0])).ProcessName } catch {} }; if ($pn) { [void]$gl.Add(@($pn, [Math]::Round([Math]::Min(100, $x[1]), 1), [int]$x[0])) } }
+    $script:gpuList = $gl
   }
   if ($null -ne $script:lastGpu) { $o.gpu = $script:lastGpu }
   # every ~12 s: who is busy (cheap enough at below-normal priority)
   if ($script:tick % [Math]::Max(1, [int](12000 / $interval)) -eq 2 -or $null -eq $script:lastTop) {
     $tp = Get-Top
-    if ($tp) { if ($script:gpuTop) { $tp.gpu = $script:gpuTop }; $script:lastTop = $tp }
+    if ($tp) { if ($script:gpuTop) { $tp.gpu = $script:gpuTop }; if ($script:gpuList) { $tp.gpuList = $script:gpuList }; $script:lastTop = $tp }
   }
   if ($script:lastTop) { $o.top = $script:lastTop }
   # free space on the system drive, once a minute

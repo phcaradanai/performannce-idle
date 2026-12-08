@@ -7,6 +7,14 @@ import { kit, pt, SCREEN_Y, TOWARD } from './perspective-kit.js';
 const S = SCREEN_Y;
 export const MINE_FACE_Z = -0.32;      // the quarried face is the yard's mouth: world.js yardForm puts the loop's start here
 export const MINE_GAUGE = 0.52;        // distance between the two rails, shared by the sprite, the yard and the cart
+// a hump is a stack of rings; low rings are rock, higher ones turf. Lit from the left, shaded to the right. cx/cz/rx/rz is the hump's
+// footprint on the ground relative to the site, so the hill stands about 3.4 units behind its anchor (the tests keep it clear of the lanes)
+const HUMPS = [
+  { cx: -2.15, cz: 1.5, rx: 1.45, rz: 1.15, H: 2.7 * S * 0.6, rockTo: 0.9, n: 7 },
+  { cx: 1.55, cz: 1.35, rx: 1.15, rz: 1.0, H: 2.2 * S * 0.6, rockTo: 0.8, n: 6 },
+  { cx: -0.2, cz: 1.55, rx: 2.45, rz: 1.9, H: 3.8 * S * 0.78, rockTo: 0.62, n: 11 },
+];
+export const MINE_HILL_FOOT = HUMPS.map(({ cx, cz, rx, rz }) => ({ cx, cz, rx, rz }));
 
 export function paintPerspectiveMine(g, px) {
   const k = kit(g, px), rng = mulberry(901), FZ = MINE_FACE_Z;
@@ -14,12 +22,7 @@ export function paintPerspectiveMine(g, px) {
   const turf = mixHex(PAL.moss, PAL.grass2 || PAL.grass, 0.45), turfLight = tint(turf, 0.2);
   k.castFoot([[-3.1, 0.2], [2.6, 0.2], [2.4, 3.4], [-2.8, 3.2]], 1.6, 0.3);
 
-  // a hump is a stack of rings; low rings are rock, higher ones turf. Lit from the left, shaded to the right.
-  const humps = [
-    { cx: -2.15, cz: 1.5, rx: 1.45, rz: 1.15, H: 2.7 * S * 0.6, rockTo: 0.9, n: 7 },
-    { cx: 1.55, cz: 1.35, rx: 1.15, rz: 1.0, H: 2.2 * S * 0.6, rockTo: 0.8, n: 6 },
-    { cx: -0.2, cz: 1.55, rx: 2.45, rz: 1.9, H: 3.8 * S * 0.78, rockTo: 0.62, n: 11 },
-  ];
+  const humps = HUMPS;
   const all = [];
   for (const h of humps.slice().sort((a, b) => b.cz - a.cz)) {
     const pts = [];
@@ -104,15 +107,19 @@ export function paintPerspectiveMine(g, px) {
   const open = [[-ow, FZ - 0.01, 0], [ow, FZ - 0.01, 0], [ow, FZ - 0.01, oh], [-ow, FZ - 0.01, oh]].map((v) => pt(...v));
   const oy0 = open[3][1], oy1 = open[0][1];
   k.trace(open); g.closePath();
-  const og = g.createLinearGradient(0, oy0, 0, oy1); og.addColorStop(0, mixHex(PAL.ink, PAL.lavender, 0.06)); og.addColorStop(1, mixHex(PAL.ink, theme.shadeCol, 0.25));
+  const og = g.createLinearGradient(0, oy0, 0, oy1); og.addColorStop(0, mixHex(PAL.ink, PAL.lavender, 0.03)); og.addColorStop(1, mixHex(PAL.ink, theme.shadeCol, 0.2));
   g.fillStyle = og; g.fill();
   g.save(); g.clip();
-  k.trace([pt(-ow, FZ, 0), pt(-ow, FZ + 1.8, 0), pt(-ow, FZ + 1.8, oh * 0.9), pt(-ow, FZ, oh)]); g.closePath(); g.fillStyle = alpha(shade(rockMid, 0.55), 0.92); g.fill();
-  k.trace([pt(-ow, FZ, 0), pt(ow, FZ, 0), pt(ow, FZ + 1.8, 0), pt(-ow, FZ + 1.8, 0)]); g.closePath(); g.fillStyle = mixHex(PAL.dirt, PAL.ink, 0.55); g.fill();
+  k.trace([pt(-ow, FZ, 0), pt(-ow, FZ + 1.8, 0), pt(-ow, FZ + 1.8, oh * 0.9), pt(-ow, FZ, oh)]); g.closePath(); g.fillStyle = alpha(shade(rockMid, 0.66), 0.94); g.fill();
+  k.trace([pt(-ow, FZ, 0), pt(ow, FZ, 0), pt(ow, FZ + 1.8, 0), pt(-ow, FZ + 1.8, 0)]); g.closePath(); g.fillStyle = mixHex(PAL.dirt, PAL.ink, 0.74); g.fill();
   for (let i = 0; i < 7; i++) { const zz = FZ + 0.12 + i * 0.26; g.beginPath(); g.moveTo(...pt(-0.45, zz, 0.01)); g.lineTo(...pt(0.45, zz, 0.01)); g.strokeStyle = alpha(PAL.woodDark, 0.9 - i * 0.1); g.lineWidth = k.lw(1.8); g.stroke(); }
   for (const x of [-MINE_GAUGE / 2, MINE_GAUGE / 2]) { g.beginPath(); g.moveTo(...pt(x, FZ, 0.03)); g.lineTo(...pt(x, FZ + 1.8, 0.03)); g.strokeStyle = alpha(PAL.stone2, 0.85); g.lineWidth = k.lw(1.2); g.stroke(); }
-  const gl = pt(0, FZ + 1.5, oh * 0.35), gg = g.createRadialGradient(gl[0], gl[1], 0, gl[0], gl[1], 0.55); gg.addColorStop(0, alpha(PAL.emberHot, 0.4)); gg.addColorStop(1, alpha(PAL.emberHot, 0));
-  g.fillStyle = gg; g.fillRect(gl[0] - 0.6, gl[1] - 0.6, 1.2, 1.2);
+  const gl = pt(0, FZ + 1.5, oh * 0.35), gg = g.createRadialGradient(gl[0], gl[1], 0, gl[0], gl[1], 0.7); gg.addColorStop(0, alpha(PAL.emberHot, 0.34)); gg.addColorStop(1, alpha(PAL.emberHot, 0));
+  g.fillStyle = gg; g.fillRect(gl[0] - 0.8, gl[1] - 0.8, 1.6, 1.6);
+  // a lamp hung from the first beam: one small warm light against the dark mouth is the district's focal point
+  const lamp = pt(0.1, FZ + 0.8, 1.3);   // deeper points rise on screen, so it hangs low enough to stay inside the opening
+  g.beginPath(); g.moveTo(lamp[0], lamp[1] - 0.34); g.lineTo(lamp[0], lamp[1] - 0.08); g.strokeStyle = alpha(PAL.stoneDark, 0.9); g.lineWidth = k.lw(0.7); g.stroke();
+  g.beginPath(); g.ellipse(lamp[0], lamp[1], 0.095, 0.115, 0, 0, TAU); g.fillStyle = tint(PAL.emberHot, 0.55); g.fill(); g.strokeStyle = alpha(shade(PAL.ember, 0.3), 0.8); g.lineWidth = k.lw(0.7); g.stroke();
   g.restore();
   // timber frame: posts stand proud of the face, a lintel and braces tie them
   const wood = PAL.wood2, dark = PAL.woodDark, pd = 0.32;
@@ -180,27 +187,41 @@ export function drawYardRails(ctx, y, Pc, k) {
   ctx.restore();
 }
 
-// An ore cart drawn from its heading: a flared hopper on four wheels that sit on the rails (the same gauge as the track).
-// `c` is the cart (load, phase); (hx, hz) is the ground heading of the rail under it. Draws with the cart's ground point at the origin.
-export function drawOreCart(ctx, p, k, c, hx, hz, night = 0) {
+// Each axle follows its own point on the loop. A cart centered on a tight bend needs a different tangent at either end.
+export function oreCartAxles(yard, s) {
+  return [-0.34, 0.34].map(offset => {
+    const at = s + offset;
+    const [x, z] = yard.atS(at);
+    const a = yard.atS(at - 0.04), b = yard.atS(at + 0.04);
+    const dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz) || 1;
+    return { x, z, ux: dx / length, uz: dz / length };
+  });
+}
+
+export function drawOreCart(ctx, p, k, c, yard) {
   ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(k, k);
   const q = kit(ctx, 1 / k), G = MINE_GAUGE;
-  const ux = hx, uz = hz, vx = -uz, vz = ux;
+  const axles = oreCartAxles(yard, c.s || 0);
+  const [rear, front] = axles;
+  const dx = front.x - rear.x, dz = front.z - rear.z, length = Math.hypot(dx, dz) || 1;
+  const ux = dx / length, uz = dz / length, vx = -uz, vz = ux;
   const wood = PAL.wood, dark = PAL.woodDark, iron = mixHex(PAL.ink, PAL.stone2, 0.35);
   // contact shadow on the ballast
   q.castFoot([[-ux * 0.5 - vx * 0.3, -uz * 0.5 - vz * 0.3], [ux * 0.5 - vx * 0.3, uz * 0.5 - vz * 0.3], [ux * 0.5 + vx * 0.3, uz * 0.5 + vz * 0.3], [-ux * 0.5 + vx * 0.3, -uz * 0.5 + vz * 0.3]], 0.28, 0.3);
-  const wheel = (a, side) => {   // a vertical disc in the plane that holds the heading, rolling on the rail
-    const cx = ux * a + vx * side * G / 2, cz = uz * a + vz * side * G / 2, r = 0.17, spin = (c.phase || 0) * 4.5;
-    const rim = Array.from({ length: 16 }, (_, i) => { const t = (i / 16) * TAU; return pt(cx + ux * Math.cos(t) * r, cz + uz * Math.cos(t) * r, 0.17 + Math.sin(t) * r); });
+  const wheel = (axle, side) => {
+    const offset = side * G / 2, r = 0.17, spin = (c.phase || 0) * 4.5;
+    const cx = axle.x - c.x - axle.uz * offset, cz = axle.z - c.z + axle.ux * offset;
+    const at = (angle, radius) => pt(cx + axle.ux * Math.cos(angle) * radius, cz + axle.uz * Math.cos(angle) * radius, r + Math.sin(angle) * radius);
+    const rim = Array.from({ length: 16 }, (_, i) => at(i / 16 * TAU, r));
     q.trace(rim); ctx.closePath(); ctx.fillStyle = iron; ctx.fill(); ctx.strokeStyle = q.edge(iron, 0.8); ctx.lineWidth = q.lw(0.8); ctx.stroke();
     ctx.beginPath();
-    for (let s = 0; s < 2; s++) { const t = spin + s * Math.PI / 2; ctx.moveTo(...pt(cx - ux * Math.cos(t) * r * 0.78, cz - uz * Math.cos(t) * r * 0.78, 0.17 - Math.sin(t) * r * 0.78)); ctx.lineTo(...pt(cx + ux * Math.cos(t) * r * 0.78, cz + uz * Math.cos(t) * r * 0.78, 0.17 + Math.sin(t) * r * 0.78)); }
+    for (let s = 0; s < 2; s++) { const t = spin + s * Math.PI / 2; ctx.moveTo(...at(t + Math.PI, r * 0.78)); ctx.lineTo(...at(t, r * 0.78)); }
     ctx.strokeStyle = alpha(PAL.cream, 0.5); ctx.lineWidth = q.lw(0.5); ctx.stroke();
     const hub = pt(cx, cz, 0.17); ctx.beginPath(); ctx.arc(hub[0], hub[1], 0.045, 0, TAU); ctx.fillStyle = PAL.gold; ctx.fill();
   };
   // the wheels on the far side of the cart first, the near side after the body
   const nearSide = (vx * TOWARD[0] + vz * TOWARD[1]) > 0 ? 1 : -1;
-  for (const a of [-0.34, 0.34]) wheel(a, -nearSide);
+  for (const axle of axles) wheel(axle, -nearSide);
   q.obox({ cx: 0, cz: 0, ux, uz, len: 0.92, wid: 0.56, y0: 0.2, h: 0.42, col: wood, top: false });
   q.obox({ cx: 0, cz: 0, ux, uz, len: 1.14, wid: 0.72, y0: 0.58, h: 0.2, col: tint(wood, 0.06), top: false });
   // inside the hopper, then the heap
@@ -214,10 +235,9 @@ export function drawOreCart(ctx, p, k, c, hx, hz, night = 0) {
     ctx.beginPath(); ctx.moveTo(base[0] - 0.02, base[1] - 0.46); ctx.lineTo(base[0] + 0.12, base[1] - 0.28); ctx.lineTo(base[0] - 0.01, base[1] - 0.16); ctx.lineTo(base[0] - 0.13, base[1] - 0.3); ctx.closePath();
     ctx.fillStyle = PAL.core; ctx.fill(); ctx.strokeStyle = q.edge(PAL.core, 0.7); ctx.lineWidth = q.lw(0.6); ctx.stroke();
   }
-  for (const a of [-0.34, 0.34]) wheel(a, nearSide);
+  for (const axle of axles) wheel(axle, nearSide);
   // iron straps on the near face and the little lantern at the front
   const fr = pt(ux * 0.5, uz * 0.5, 0.52);
-  void night;
   ctx.restore();
   return { lantern: [p[0] + fr[0] * k, p[1] + fr[1] * k - 0.1 * k] };
 }

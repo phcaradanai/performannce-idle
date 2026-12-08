@@ -313,7 +313,7 @@ export function cfProp(kind, fKey) {
       const roof = wpoly([[0.16, -1.8], [0.36, -1.98], [0.56, -1.8], [0.56, -1.76], [0.16, -1.76]], 6, 0.006); fill(g, roof, ir); stroke(g, roof, lw0 * 1.1);
       const plate = rect(0.21, -1.53, 0.3, 0.05, 7, 0.004); fill(g, plate, ir); stroke(g, plate, lw0 * 0.8);
       glint(g, 0.28, -1.74, 0.025, px);
-      return {};
+      return { emitter: [0.36, -1.67] };
     }
     if (kind === 'sign') {
       contact(g, 0.05, 0, 0.42, 0.11, 0.34);
@@ -440,7 +440,7 @@ export function cfRiftFrame(top) {
     const lw0 = LW(px);
     const stones = top ? [[-2.4, 0, 0.9], [2.4, 0, 0.9], [-1.6, -1.2, 0.8], [1.6, -1.2, 0.8], [0, -1.6, 0.75]]
       : [[-2.1, 0, 1.05], [2.1, 0, 1.05], [-2.35, -1.6, 0.95], [2.35, -1.6, 0.95], [-1.65, -3.35, 0.85], [1.65, -3.35, 0.85], [0, -4.05, 0.8]];
-    const col = mixHex(PAL.stone, PAL.lavender, 0.3);
+    const col = mixHex(PAL.stone, PAL.lavender, 0.15);   // closer to the plain stone: it stays visible against the lawn at night
     stones.forEach(([x, y, k], i) => {
       const w = 0.3 * k, h = 1.12 * k, d = 0.15 * k, lean = (x > 0 ? 0.07 : -0.07) * k, sl = (i % 2 ? 1 : -1);
       if (y === 0) contact(g, x + 0.1, y, 0.5 * k, 0.12 * k, 0.36);

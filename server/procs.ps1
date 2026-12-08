@@ -2,6 +2,7 @@
 # Started lazily by the companion server and stopped when idle. Talks JSON lines over stdin/stdout:
 #   {"id":1,"op":"snap"}                                         -> a snapshot of every process
 #   {"id":2,"op":"end","mode":"close|force","pid":N,"start":T,"name":"x"} -> one verified end-task attempt
+#   {"id":3,"op":"focus","pid":N,"start":T,"name":"x"}           -> bring that process's window forward (focused|flashed|nowindow|...)
 # Everything that decides what may be ended lives in the C# below and is recomputed on every call:
 # the caller's own claims are never trusted. Command lines are read only to recognise Core Defender's own
 # processes and are never sent anywhere; window titles are never read.
@@ -49,6 +50,15 @@ public static class CDP {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
   [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [StructLayout(LayoutKind.Sequential)] struct FLASHW { public uint cbSize; public IntPtr hwnd; public uint dwFlags, uCount, dwTimeout; }
+  [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHW f);
 
   class Stat { public long Start; public string Path; public int Mine; public bool Elev; }
   static Dictionary<int, Stat> stats = new Dictionary<int, Stat>();
@@ -261,6 +271,53 @@ public static class CDP {
       return WaitForSingleObject(h, 2500) == 0 ? "ended" : "pending";
     } finally { CloseHandle(h); }
   }
+
+  // "Switch to this app": bring the verified process's main window forward. Same identity check as End (pid + creation time +
+  // image name, on one handle); nothing is closed, ended or typed. Windows lets only the foreground process steal focus, so after
+  // trying the call the answer is read back from GetForegroundWindow: "focused" only when it really is in front, "flashed" when
+  // Windows refused and the taskbar button was flashed instead.
+  public static string Focus(int pid, long start, string name) {
+    Init();
+    if (pid <= 4) return "mismatch";
+    var rows = Toolhelp();
+    Row me = null; foreach (var r in rows) if (r.Pid == pid) { me = r; break; }
+    if (me == null) return "gone";
+    IntPtr h = OpenProcess(QUERY_LIMITED, false, pid);
+    if (h == IntPtr.Zero) return "denied";
+    try {
+      long c, e, k, u;
+      if (!GetProcessTimes(h, out c, out e, out k, out u)) return "denied";
+      if (c != start) return "mismatch";
+      var sbp = new StringBuilder(520); int sz = 520; string path = QueryFullProcessImageName(h, 0, sbp, ref sz) ? sbp.ToString() : null;
+      string img = path == null ? me.Name : System.IO.Path.GetFileNameWithoutExtension(path);
+      if (!string.Equals(img, name, StringComparison.OrdinalIgnoreCase) && !string.Equals(me.Name, name, StringComparison.OrdinalIgnoreCase)) return "mismatch";
+    } finally { CloseHandle(h); }
+    IntPtr target = IntPtr.Zero;
+    EnumWindows((hw, l) => {
+      int wp; GetWindowThreadProcessId(hw, out wp);
+      if (wp == pid && IsWindowVisible(hw) && GetWindow(hw, 4) == IntPtr.Zero && GetWindowTextLength(hw) > 0) { target = hw; return false; }
+      return true;
+    }, IntPtr.Zero);
+    if (target == IntPtr.Zero) return "nowindow";
+    if (IsIconic(target)) ShowWindow(target, 9);   // SW_RESTORE
+    if (InFront(target, pid)) return "focused";
+    int fgPid; IntPtr fg = GetForegroundWindow();
+    uint fgTid = fg == IntPtr.Zero ? 0 : (uint)GetWindowThreadProcessId(fg, out fgPid), myTid = GetCurrentThreadId();
+    bool att = fgTid != 0 && fgTid != myTid && AttachThreadInput(myTid, fgTid, true);
+    BringWindowToTop(target); SetForegroundWindow(target);
+    if (att) AttachThreadInput(myTid, fgTid, false);
+    System.Threading.Thread.Sleep(150);
+    if (InFront(target, pid)) return "focused";
+    var f = new FLASHW { cbSize = (uint)Marshal.SizeOf(typeof(FLASHW)), hwnd = target, dwFlags = 15, uCount = 3, dwTimeout = 0 };   // FLASHW_ALL | FLASHW_TIMERNOFG
+    FlashWindowEx(ref f);
+    return "flashed";
+  }
+  static bool InFront(IntPtr target, int pid) {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == target) return true;
+    int fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
+    return fp == pid;
+  }
 }
 '@
 
@@ -299,6 +356,9 @@ while ($true) {
     } elseif ($req.op -eq 'end') {
       Update-Extra $true
       $st = [CDP]::End($root, $extra, [int]$req.pid, [long]$req.start, [string]$req.name, ($req.mode -eq 'force'))
+      [Console]::Out.WriteLine('{"id":' + $id + ',"status":"' + $st + '"}')
+    } elseif ($req.op -eq 'focus') {
+      $st = [CDP]::Focus([int]$req.pid, [long]$req.start, [string]$req.name)
       [Console]::Out.WriteLine('{"id":' + $id + ',"status":"' + $st + '"}')
     }
   } catch {

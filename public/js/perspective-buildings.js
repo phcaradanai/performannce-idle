@@ -112,7 +112,7 @@ export function paintPerspectiveKeep(g, px, level) {
     }
     plane(contour, col);
   };
-  arch(1.08, 1.86, PAL.stone2, 0.43); arch(0.87, 1.73, PAL.wood2, 0.41);
+  arch(1.08, 1.86, PAL.stone2, 0.43); arch(0.87, 1.73, HEARTH ? mixHex(PAL.wood2, PAL.woodDark, 0.7) : PAL.wood2, 0.41);   // Hearth: the keep's door is the darkest note on the pale stone, as the gate's is
   for (const x of [-0.62, -0.29, 0.03, 0.35, 0.64]) stroke([[x, 0.4, 0.15], [x, 0.4, 2.27]], PAL.woodDark, 0.04);
   flags.push(turret(3.33, 0.56, 5.45, 1.62, PAL.roofRed));
   const [u0, v0] = point(-2.8, 0.37, 4.01), [u1, v1] = point(2.73, 0.37, 4.01);
@@ -139,7 +139,7 @@ export function paintPerspectiveGate(g, px, level, damaged, open) {
   if (open) {
     stroke([[0.58, -0.88, 2.83], [0.59, 0.87, 2.83]], PAL.woodDark, 0.19);
   } else {
-    const face = mixHex(PAL.wood, PAL.ink, damaged * 0.5);
+    const face = mixHex(mixHex(PAL.wood, PAL.woodDark, HEARTH ? 0.3 : 0), PAL.ink, damaged * 0.5);   // Hearth: the door is the darkest, warmest note on the gatehouse
     plane([[0.64, -1.17, 0.04], [0.64, 1.17, 0.04], [0.64, 1.17, 2.75], [0.64, -1.17, 2.75]], face);
     for (let z = -0.92; z < 1.11; z += 0.27) stroke([[0.653, z, 0.05], [0.653, z, 2.75]], PAL.woodDark, 0.037);
     for (const y of [0.58, 2.09]) stroke([[0.664, -1.15, y], [0.664, 1.15, y]], PAL.stoneDark, 0.105);
@@ -159,11 +159,16 @@ export function paintPerspectiveGate(g, px, level, damaged, open) {
 export function paintPerspectiveHouse(g, px, o) {
   const p = brush(g, px), { stroke, plane, box, front, shadow } = p;
   const { kind, wall, roof, seed, paintDoor, paintWindow } = o;
+  const windows = [];
   const facade = (x, z, y, side, paint) => {
     g.save();
     g.transform(side ? AZ : AX, side ? BZ : BX, 0, LIFT, ...point(x, z, y));
     paint();
     g.restore();
+  };
+  const pane = (x, z, y, side, w, h, frame) => {
+    facade(x, z, y, side, () => paintWindow(w, h, frame));
+    windows.push({ origin: point(x, z, y), side, w, h, frame });
   };
   if (kind === 'round') {
     const z = 0.72, r = 1.16, h = 2.8, sides = 12;
@@ -181,11 +186,11 @@ export function paintPerspectiveHouse(g, px, o) {
     }
     box(-0.57, -0.85, 0, 1.1, 0.42, 0.13, PAL.stone2);
     facade(0, -0.46, 0.12, false, () => paintDoor(0.86, 1.88));
-    facade(0, -0.46, 2.06, false, () => paintWindow(0.45, 0.55, PAL.wood2));
+    pane(0, -0.46, 2.06, false, 0.45, 0.55, PAL.wood2);
     roofCap(p, 0, z, h, r * 1.2, 1.82, roof);
     const chimney = [0.38, z + 0.48, h + 1.64];
     box(chimney[0] - 0.14, chimney[1] - 0.13, h + 0.54, 0.32, 0.31, 1.10, PAL.stone2);
-    return { projected: true, lights: [point(0, -0.46, 2.18)], chimney: point(...chimney) };
+    return { projected: true, lights: [point(0, -0.46, 2.18)], windows, chimney: point(...chimney) };
   }
   const tall = kind === 'tall', thatch = kind === 'thatch', barn = kind === 'barn';
   const forge = kind === 'forge', granary = kind === 'granary';
@@ -241,7 +246,7 @@ export function paintPerspectiveHouse(g, px, o) {
     [x + width * 0.83, -0.026, y + height], [x + width * 0.2, -0.026, y + height], [x, -0.026, y + height * 0.74]], col);
   if (forge || barn || granary) {
     arch(doorway - 0.055, 0.23, doorW + 0.11, dh, masonry ? PAL.stoneDark : timberDark);
-    arch(doorway + 0.05, 0.28, doorW - 0.1, dh - 0.16, forge ? PAL.ink : shade(PAL.coral, 0.18));
+    arch(doorway + 0.05, 0.28, doorW - 0.1, dh - 0.16, forge ? PAL.ink : shade(PAL.coral, HEARTH && barn ? 0.6 : 0.18));   // Hearth: the barn's door is the darkest note on its coral wall (the granary, which shares this painter, keeps its door)
   } else facade(doorway + doorW / 2, -0.04, 0.24, false, () => paintDoor(doorW, dh));
   if (barn || granary) {
     stroke([[doorway + 0.07, -0.048, 0.36], [doorway + doorW - 0.07, -0.048, dh]], PAL.cream, 0.077);
@@ -256,10 +261,10 @@ export function paintPerspectiveHouse(g, px, o) {
     const wz = 0.56, wh = tall ? 0.71 : 0.64;
     if (side) {
       const edge = b + 0.026;
-      facade(edge, x + wz / 2, y, true, () => paintWindow(wz, wh, timber));
+      pane(edge, x + wz / 2, y, true, wz, wh, timber);
       lights.push(point(edge, x + wz / 2, y + wh / 2));
     } else {
-      facade(x + wz / 2, -0.042, y, false, () => paintWindow(wz, wh, timber));
+      pane(x + wz / 2, -0.042, y, false, wz, wh, timber);
       lights.push(point(x + wz / 2, 0, y + wh / 2));
       if (hasTimber) {
         box(x - 0.04, -0.21, y - 0.14, wz + 0.08, 0.17, 0.16, PAL.wood);
@@ -309,7 +314,7 @@ export function paintPerspectiveHouse(g, px, o) {
     box(cx - q * 0.65, cz - q * 0.64, cy, q * 1.3, q * 1.28, 0.15, PAL.stoneDark);
   }
   const fire = point(doorway + doorW / 2, -0.07, 0.66);
-  return { projected: true, lights, chimney: point(chimney[0], chimney[1], chimney[2] + 0.12), fire };
+  return { projected: true, lights, windows, chimney: point(chimney[0], chimney[1], chimney[2] + 0.12), fire };
 }
 
 export function paintPerspectiveMarket(g, px, level) {
@@ -327,7 +332,7 @@ export function paintPerspectiveMarket(g, px, level) {
       g.beginPath(); g.ellipse(sx, sy, 0.14, 0.11, 0.35, 0, TAU); g.fill();
     }
     for (let i = 0; i < 8; i++) {
-      const a = x - 1.18 + i * 0.295, b = a + 0.295, col = i % 2 ? PAL.cream : color;
+      const a = x - 1.18 + i * 0.295, b = a + 0.295, col = i % 2 ? PAL.cream : HEARTH ? shade(color, 0.34) : color;   // Hearth: the awning's coloured stripes a shade deeper against the cream, so the market holds its own beside the keep
       plane([[a, z - 0.22, 2.24], [b, z - 0.22, 2.24], [b, z + 1.3, 2.87], [a, z + 1.3, 2.87]], col);
       front(a, z - 0.22, 2.02, 0.295, 0.22, shade(col, 0.10));
     }

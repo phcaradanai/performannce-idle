@@ -8,7 +8,8 @@ import { cam, sceneryScale } from './cam.js';
 import { PAL, pc, themeGen, shade, tint, alpha, mixHex, mulberry, TAU, clamp, lerp, hexToRgb, H as harmonize, theme } from './util.js';
 import { isWatercolor, watercolorizeSprite, wcWash, wcFoliage, wcInkStroke } from './watercolor.js';
 import { equipped } from './cosmetics.js';
-import { SB, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN } from './artdir.js';
+import { SB, CRAFT, VALLEY, OVERLOOK, WORKSHOP, LANTERN, HEARTH } from './artdir.js';
+import { AX, AZ, BX, BZ, LIFT } from './perspective.js';
 import { paintPerspectiveMine, paintPerspectiveArcher, paintPerspectiveMage } from './perspective-landmarks.js';
 import { paintPerspectiveMill, paintPerspectiveBell } from './perspective-works.js';
 import { contourWidth } from './contours.js';
@@ -29,6 +30,7 @@ const puffCache = new Map();
 export function clearSprites() { spriteCache.clear(); glowCache.clear(); puffCache.clear(); }
 
 const SPRITE_LODS = [12, 18, 28, 44];
+const CLOSE_SHOWCASE_LOD = 56; // the 3.6× camera can present sprites at 54 CSS px per unit
 // The cache is a least-recently-used list, so a scene that asks for more distinct sprites than it holds misses on every one of
 // them, every frame. The vale's overview asks for about 270 (87 tree shapes in two parts, houses, props, bushes): keep room above that.
 const MAX_SPRITES = 420;
@@ -38,7 +40,9 @@ const CONFORM = /^(proj:|spire:|scaffold:|site|isle:|plot|flowers:|prop:|ornamen
 export function sprite(key, wU, hU, painter, foot = 0) {
   if (TRACE.on) TRACE.sprites.add(key);
   const dpr = cam.dpr;
-  const bakeKs = SPRITE_LODS.find((b) => b >= cam.ks * 0.9) || SPRITE_LODS[SPRITE_LODS.length - 1];
+  const closeArchitecture = cam.perspective && key.startsWith('perspective:');
+  const target = cam.ks * (closeArchitecture ? 0.92 : 0.9);
+  const bakeKs = SPRITE_LODS.find((b) => b >= target) ?? (closeArchitecture ? CLOSE_SHOWCASE_LOD : SPRITE_LODS.at(-1));
   const view = cam.perspective ? 'perspective' : VALLEY && cam.showcase ? 'showcase' : cam.view;
   const fk = key + '|' + view + '|' + bakeKs + '|' + dpr + (isWatercolor() ? '|wc' : '|cl');
   let s = spriteCache.get(fk);
@@ -111,6 +115,20 @@ export function blit(ctx, s, sx, sy, sc = 1, flip = false) {
     ctx.drawImage(s.c, -s.ax * sc, -s.ay * sc, s.w * sc, s.h * sc);
     ctx.restore();
   } else ctx.drawImage(s.c, sx - s.ax * sc, sy - s.ay * sc, s.w * sc, s.h * sc);
+}
+
+// The crown attaches inside the foliage and sways about the join with the trunk.
+export function blitTree(ctx, trunk, crown, x, y, scale = 1, sway = 0) {
+  const unit = cam.ks * scale;
+  const joint = y - trunk.meta.h * unit;
+  const offset = -(crown.meta.joinY ?? 0) * unit;
+  blit(ctx, trunk, x, y, scale);
+  if (!sway) { blit(ctx, crown, x, joint + offset, scale); return; }
+  ctx.save();
+  ctx.translate(x, joint);
+  ctx.transform(1, 0, -sway / unit, 1, 0, 0);
+  blit(ctx, crown, 0, offset, scale);
+  ctx.restore();
 }
 
 // soft glow sprites for the lighting pass (additive) and soft puffs for smoke/mist
@@ -267,12 +285,12 @@ function brickWall(g, rng, x0, x1, y0, y1, col, rowH = 0.32) {
     stonesRow(g, rng, x0 - (Math.round(y / rowH) % 2) * 0.17, x1, Math.max(y0, y - rowH), y, col);
   }
 }
-function windowShape(g, x, y, w, h, frame, px) {
+function windowShape(g, x, y, w, h, frame, px, lit = 0) {
   // soft recess shadow under the sill + recessed opening
   g.fillStyle = alpha(theme.shadeCol, 0.26);
   g.fillRect(x - w * 0.56, y + 0.05, w * 1.12, 0.09);
   rr(g, x - w / 2, y - h, w, h, w * 0.45);
-  g.fillStyle = vgrad(g, y - h, y, shade(PAL.glass, 0.22), PAL.glass); g.fill();
+  g.fillStyle = vgrad(g, y - h, y, mixHex(shade(PAL.glass, 0.22), PAL.ember, lit), mixHex(PAL.glass, PAL.glassLit, lit)); g.fill();
   // deep top-left reveal inside the window frame
   g.save(); rr(g, x - w / 2, y - h, w, h, w * 0.45); g.clip();
   g.fillStyle = alpha(theme.shadeCol, 0.35);
@@ -421,32 +439,32 @@ export function cosDoor(g, x, bottomY, dw, dh, dr, px) {
     g.fillStyle = PAL.gold; g.beginPath(); g.arc(x + dw * 0.28, bottomY - dh * 0.45, 0.05, 0, TAU); g.fill();
   }
 }
-export function cosWindow(g, x, y, w, h, frame, wn, px) {
+export function cosWindow(g, x, y, w, h, frame, wn, px, lit = 0) {
   if (wn === 'porthole') {
     const r = Math.min(w, h) * 0.48;
     g.beginPath(); g.arc(x, y - h * 0.5, r, 0, TAU);
-    g.fillStyle = PAL.glass; g.fill();
+    g.fillStyle = mixHex(PAL.glass, PAL.glassLit, lit); g.fill();
     g.strokeStyle = PAL.goldDark || frame; g.lineWidth = px * 2.1; g.stroke();
     g.fillStyle = 'rgba(255,248,234,0.35)'; g.beginPath(); g.arc(x - r * 0.3, y - h * 0.6, r * 0.24, 0, TAU); g.fill();
   } else if (wn === 'shoji') {
     rr(g, x - w / 2, y - h, w, h, 0.04);
-    g.fillStyle = mixHex(PAL.cream, PAL.wheat, 0.35); g.fill();
+    g.fillStyle = mixHex(mixHex(PAL.cream, PAL.wheat, 0.35), PAL.glassLit, lit); g.fill();
     g.strokeStyle = PAL.wood2; g.lineWidth = px * 1.5; g.stroke();
     g.beginPath(); g.moveTo(x, y - h); g.lineTo(x, y); g.moveTo(x - w / 2, y - h * 0.5); g.lineTo(x + w / 2, y - h * 0.5);
     g.lineWidth = px * 0.9; g.stroke();
   } else if (wn === 'stained') {
     rr(g, x - w / 2, y - h, w, h, w * 0.45);
-    g.fillStyle = vgrad(g, y - h, y, PAL.rose, PAL.sky); g.fill();
+    g.fillStyle = vgrad(g, y - h, y, mixHex(PAL.rose, PAL.glassLit, lit * 0.48), mixHex(PAL.sky, PAL.ember, lit * 0.55)); g.fill();
     g.strokeStyle = frame; g.lineWidth = px * 1.6; g.stroke();
     g.beginPath(); g.moveTo(x, y - h); g.lineTo(x, y); g.moveTo(x - w / 2, y - h * 0.5); g.lineTo(x + w / 2, y - h * 0.5); g.lineWidth = px; g.stroke();
   } else if (wn === 'roseGlass') {
     const r = Math.min(w, h) * 0.52;
     g.beginPath(); g.arc(x, y - h * 0.5, r, 0, TAU);
-    g.fillStyle = vgrad(g, y - h, y, PAL.gold, PAL.rose); g.fill();
+    g.fillStyle = vgrad(g, y - h, y, mixHex(PAL.gold, PAL.glassLit, lit * 0.5), mixHex(PAL.rose, PAL.ember, lit * 0.55)); g.fill();
     g.strokeStyle = PAL.goldDark; g.lineWidth = px * 1.8; g.stroke();
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(x - Math.cos(a) * r, y - h * 0.5 - Math.sin(a) * r); g.lineTo(x + Math.cos(a) * r, y - h * 0.5 + Math.sin(a) * r); g.lineWidth = px * 0.8; g.stroke(); }
   } else {
-    windowShape(g, x, y, w, h, frame, px);
+    windowShape(g, x, y, w, h, frame, px, lit);
     if (wn === 'flowerbox') {
       g.fillStyle = PAL.teal;
       g.fillRect(x - w / 2 - 0.14, y - h + 0.04, 0.12, h - 0.06);
@@ -454,6 +472,29 @@ export function cosWindow(g, x, y, w, h, frame, wn, px) {
       flowerBox(g, x, y, w + 0.14);
     }
   }
+}
+
+// Repaint selected panes on their actual facade, before nearer objects and the world grade.
+// Keep the frame, mullions and cosmetic window shape from the daytime painter.
+export function paintHouseWindows(ctx, sprite, sx, sy, scale, night, seed, light) {
+  const windows = sprite.meta.windows;
+  if (!HEARTH || !windows?.length) return false;
+  const glow = clamp((night - 0.19) / 0.65, 0, 1);
+  if (!glow) return true;
+  const k = cam.ks * scale, px = 1 / k, style = equipped('window');
+  windows.forEach(({ origin: [ox, oy], side, w, h, frame }, i) => {
+    // Leave a mix of occupied and dark rooms across the street, stable through motion and reloads.
+    const room = ((seed + i * 3) % 5 + 5) % 5;
+    if (room === 0) return;
+    const x = sx + ox * k, y = sy + oy * k;
+    const lit = glow * (room === 1 || side ? 0.44 : 0.94);
+    ctx.save();
+    ctx.transform((side ? AZ : AX) * k, (side ? BZ : BX) * k, 0, LIFT * k, x, y);
+    cosWindow(ctx, 0, 0, w, h, frame, style, px, lit);
+    ctx.restore();
+    if (i === 0 && lit > 0.2) light(x, y - LIFT * h * k * 0.5, k * 0.76, PAL.emberHot, lit * 0.31, 0.82);
+  });
+  return true;
 }
 
 // ------------------------------------------------------------------ buildings
@@ -1031,7 +1072,7 @@ export function projectSprite(k, lvl = 1) {
       g.fillStyle = alpha(PAL.moss, 0.6); g.beginPath(); g.ellipse(-0.15, -0.15, 0.4, 0.14, 0, 0, TAU); g.fill();
       g.strokeStyle = PAL.core; g.lineWidth = 0.08;
       g.beginPath(); g.moveTo(0, -0.6 * f); g.lineTo(0, -1.8 * f); g.moveTo(-0.2, -1.5 * f); g.lineTo(0.2, -1.1 * f); g.moveTo(0.2, -1.5 * f); g.lineTo(-0.2, -1.1 * f); g.stroke();
-      if (t2) { g.strokeStyle = alpha(PAL.core, 0.8); g.lineWidth = 0.06; g.beginPath(); g.ellipse(0, -2.7 * f, 0.45, 0.14, 0, 0, TAU); g.stroke(); g.beginPath(); g.ellipse(0, -2.95 * f, 0.3, 0.09, 0, 0, TAU); g.stroke(); }
+      if (t2) { g.strokeStyle = alpha(PAL.core, HEARTH ? 0.5 : 0.8); g.lineWidth = 0.06; g.beginPath(); g.ellipse(0, -2.7 * f, 0.45, 0.14, 0, 0, TAU); g.stroke(); g.beginPath(); g.ellipse(0, -2.95 * f, 0.3, 0.09, 0, 0, TAU); g.stroke(); }
       if (t3) { g.fillStyle = PAL.coreHot; g.beginPath(); g.moveTo(0, -3.4 * f); g.lineTo(0.14, -3.15 * f); g.lineTo(0, -2.92 * f); g.lineTo(-0.14, -3.15 * f); g.closePath(); g.fill(); }
       return { glow: [0, -1.3 * f], ring: t2 };
     }],
@@ -2309,6 +2350,11 @@ export function propSprite(kind) {
         poly(g, [[0.14, -1.86], [0.36, -2.04], [0.58, -1.86]]); g.fillStyle = PAL.stoneDark; g.fill();
         g.fillStyle = alpha('#fff8ea', 0.72); g.fillRect(0.27, -1.80, 0.06, 0.20);
       }
+      const emitter = {
+        paperGlobe: [0.36, -1.70], fireflyJar: [0.36, -1.66], brassLamp: [0.42, -1.77],
+        crystalLamp: [0, -1.88], mirageLantern: [0.42, -1.78], moonChandelier: [0.44, -1.92],
+      }[fKey] || [0.36, -1.69];
+      return { emitter };
     } else if (kind === 'logs') {
       groundShadow(g, 1.05);
       for (const [x, y] of [[-0.42, -0.20], [-0.02, -0.20], [0.38, -0.20], [-0.22, -0.54], [0.18, -0.54]]) {
@@ -3559,13 +3605,14 @@ export function drawRift(ctx, sx, sy, s, t, power, top, col = null) {
   else ctx.translate(0, -r * 1.05);
   for (let i = 0; i < 6; i++) {
     const a0 = t * (0.4 + i * 0.1) * (i % 2 ? -1 : 1) + i;
-    ctx.strokeStyle = alpha(i % 2 ? ca : cb, 0.35 + power * 0.3);
-    ctx.lineWidth = Math.max(1.5, s * (0.35 - i * 0.04));
+    ctx.strokeStyle = alpha(i % 2 ? ca : cb, 0.5 + power * 0.3);   // the rings carry the portal's shape: strong enough to read against grass by day
+    ctx.lineWidth = Math.max(1.5, s * (0.4 - i * 0.045));
     ctx.beginPath(); ctx.ellipse(0, 0, r * (1 - i * 0.12), r * (top ? 1 - i * 0.12 : 1.15 - i * 0.12), 0, a0, a0 + Math.PI * 1.3); ctx.stroke();
   }
   const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.88);
-  gr.addColorStop(0, alpha(mixHex(cc, ca, 0.28), 0.58 + power * 0.22));
-  gr.addColorStop(0.38, alpha(ca, 0.42));
+  gr.addColorStop(0, alpha(cc, 0.86 + power * 0.1));   // a bright heart, so the portal is a lit opening and not a haze
+  gr.addColorStop(0.3, alpha(mixHex(cc, ca, 0.4), 0.66));
+  gr.addColorStop(0.52, alpha(ca, 0.46));
   gr.addColorStop(0.78, alpha(cb, 0.12));
   gr.addColorStop(1, alpha(cb, 0));
   ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.88, r * (top ? 0.88 : 1.02), 0, 0, TAU); ctx.fill();
